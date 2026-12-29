@@ -8,8 +8,8 @@ the fixture and seals it. Later runs verify the seal and use a separate copy.
 Results are written to measurements.jsonl as each request or stage completes.
 Set SAKKA_BENCH_REVISION, SAKKA_BENCH_TOOLCHAIN, and SAKKA_BENCH_SCHEDULER
 to identify the binary build, especially when it came from another checkout.
-Set SAKKA_BENCH_MANAGED_SUBSET=1 on the comparison run if the first run used
-the five sequential and ten concurrent operation limits.
+Set SAKKA_BENCH_BASELINE_RESULTS to the baseline's measurements.jsonl on the
+comparison run to use its managed request counts and concurrency.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 import uuid
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
@@ -43,6 +43,8 @@ SEED_FORMAT = "sakka-build-lock-seed-1"
 ROUND_LIMIT = 15 * 60
 MANAGED_LIMIT = 30 * 60
 SLOW_MANAGED = 60
+DRAIN_LIMIT = 120
+HOLD_SPACING = 2
 READ_TIMEOUT = 45
 WRITE_TIMEOUT = 90
 PENDING = {"queued", "building"}
@@ -168,7 +170,7 @@ class Results:
     def record(self, event: str, **fields: object) -> None:
         with self.lock, self.path.open("a", encoding="utf-8") as output:
             print(json.dumps({"event": event, "at_s": self.elapsed(), **fields}), file=output)
-        if event != "request":
+        if event not in {"request", "request_phase"}:
             print(event, json.dumps(fields), flush=True)
 
 
@@ -196,8 +198,12 @@ class Server:
         self.lock = threading.Lock()
 
     def call(self, method: str, path: str, session: str = "", body: object = None,
-             timeout: float = READ_TIMEOUT, *, read_body: bool = True) -> Reply:
+             timeout: float = READ_TIMEOUT, *, read_body: bool = True, deadline: float | None = None) -> Reply:
         started = time.monotonic()
+        if deadline is not None:
+            timeout = min(timeout, deadline - started)
+            if timeout <= 0:
+                return Reply("deadline", 0)
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
         headers = {"Host": f"localhost:{self.port}", "Origin": f"http://localhost:{self.port}"}
         if session:
@@ -206,20 +212,40 @@ class Server:
         if body is not None:
             headers["Content-Type"] = "application/json"
             data = json.dumps(body).encode()
+        timer = None
+
+        def interrupt(sock: socket.socket) -> None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        def response_time() -> float:
+            return round(time.monotonic() - started, 3)
+
         try:
+            if deadline is not None:
+                connection.connect()
+                timer = threading.Timer(max(0, deadline - time.monotonic()), interrupt, (connection.sock,))
+                timer.start()
             connection.request(method, path, body=data, headers=headers)
             response = connection.getresponse()
             payload = response.read(2_000_001) if read_body else b""
+            if deadline is not None and time.monotonic() >= deadline:
+                return Reply("deadline", response_time())
             if len(payload) > 2_000_000:
-                return Reply("response_too_large", round(time.monotonic() - started, 3))
+                return Reply("response_too_large", response_time())
             cookie = next((value.split(";", 1)[0] for name, value in response.getheaders()
                            if name.lower() == "set-cookie" and value.startswith("sakka_session=")), "")
-            return Reply(response.status, round(time.monotonic() - started, 3), payload, cookie)
+            return Reply(response.status, response_time(), payload, cookie)
         except TimeoutError:
-            return Reply("timeout", round(time.monotonic() - started, 3))
+            return Reply("timeout", response_time())
         except (OSError, http.client.HTTPException) as error:
-            return Reply(type(error).__name__, round(time.monotonic() - started, 3))
+            status = "deadline" if deadline is not None and time.monotonic() >= deadline else type(error).__name__
+            return Reply(status, response_time())
         finally:
+            if timer is not None:
+                timer.cancel()
             connection.close()
 
     def login(self, timeout: float = WRITE_TIMEOUT) -> str:
@@ -275,7 +301,7 @@ def wait_for_server(process: subprocess.Popen, server: Server) -> None:
 
 
 @contextmanager
-def serve(binary: Path, site: Path, output: Path, results: Results):
+def serve(binary: Path, site: Path, output: Path, results: Results, workload: str):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
@@ -298,9 +324,9 @@ def serve(binary: Path, site: Path, output: Path, results: Results):
     reader = threading.Thread(target=server.read_log, args=(process.stdout,), daemon=True)
     reader.start()
     try:
-        results.record("server_started")
+        results.record("server_started", workload=workload)
         wait_for_server(process, server)
-        results.record("server_ready", startup_s=round(time.monotonic() - start, 3))
+        results.record("server_ready", workload=workload, startup_s=round(time.monotonic() - start, 3))
         yield server
     finally:
         if process.poll() is None:
@@ -312,13 +338,13 @@ def serve(binary: Path, site: Path, output: Path, results: Results):
                 process.wait()
         reader.join(timeout=5)
         process.stdout.close()
-        results.record("server_stopped", status=process.returncode, log_counts=server.log_counts())
+        results.record("server_stopped", workload=workload, status=process.returncode, log_counts=server.log_counts())
 
 
 @contextmanager
-def database(site: Path, mode: str = "ro"):
+def database(site: Path, mode: str = "ro", timeout: float = 5):
     uri = f"{(site / 'sakka.sqlite').as_uri()}?mode={mode}"
-    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db, db:
+    with closing(sqlite3.connect(uri, uri=True, timeout=timeout)) as db, db:
         yield db
 
 
@@ -364,120 +390,198 @@ def changed_counts(before: dict, after: dict) -> dict:
     return {key: after[key] - before[key] for key in before}
 
 
+def provision_logouts(server: Server, results: Results, name: str, count: int) -> deque[str]:
+    cookies = deque()
+    attempts = 0
+    for attempts in range(1, count + 1):
+        try:
+            cookies.append(server.login())
+        except RuntimeError:
+            break
+        if attempts % 50 == 0:
+            results.record("logout_provisioning", round=name, available=len(cookies), required=count)
+    if len(set(cookies)) != len(cookies):
+        raise RuntimeError("logout provisioning returned duplicate sessions")
+    results.record("logout_provisioned", round=name, available=len(cookies), required=count,
+                   failed_attempts=attempts - len(cookies))
+    return cookies
+
+
+def timed_probe(server: Server, results: Results, name: str, probe: str, method: str, path: str,
+                cookie: str = "", *, timeout: float = READ_TIMEOUT) -> dict:
+    begin = time.monotonic()
+    started_s = results.elapsed()
+    try:
+        reply = server.call(method, path, cookie, timeout=timeout)
+    except Exception as error:
+        reply = Reply(f"worker_error:{type(error).__name__}", round(time.monotonic() - begin, 3))
+    row = {"probe": probe, "status": reply.status, "took_s": reply.seconds, "started_s": started_s}
+    results.record("request", round=name, **row)
+    return row | {"sent_at": begin}
+
+
+def cold_phase(sent_at: float, states: dict) -> str:
+    if sent_at < states["requested_at"]:
+        return "pre_build"
+    if sent_at >= states.get("ended_at", float("inf")):
+        return "post_build"
+    if states.get("building_at", float("inf")) <= sent_at <= states.get("last_building_at", 0):
+        return "building"
+    return "unconfirmed"
+
+
+def watch_build(server: Server, results: Results, session: str, name: str, states: dict,
+                stop: threading.Event, deadline: float) -> None:
+    states["requested_at"] = time.monotonic()
+    reply = server.call("POST", "/api/build", session, timeout=WRITE_TIMEOUT, deadline=deadline)
+    results.record("build_requested", round=name, status=reply.status, took_s=reply.seconds)
+    build = reply.require("request build", 202).json()["id"]
+    while not stop.is_set() and (sent := time.monotonic()) < deadline:
+        reply = server.call("GET", f"/api/build/{build}", session, timeout=5, deadline=deadline)
+        now = time.monotonic()
+        state = reply.json()["status"] if reply.status == 200 else None
+        if state == "building":
+            states.setdefault("building_at", now)
+            # The request started after any probe we can independently confirm overlapped.
+            states["last_building_at"] = sent
+        if state in TERMINAL:
+            states.update(end=state, ended_at=now)
+        results.record("request", round=name, probe="build_status", status=reply.status,
+                       state=state, took_s=reply.seconds)
+        if state in TERMINAL:
+            return
+        stop.wait(0.5)
+
+
+def summarize_cold(results: Results, name: str, rows: list[dict], states: dict,
+                   counts: dict, missed: int) -> None:
+    probe_names = list(PROBES) + ({"writer": ["writer_logout"], "holds": ["hold_logout"]}.get(name, []))
+    groups = {phase: {probe: [] for probe in probe_names}
+              for phase in ("pre_build", "building", "unconfirmed", "post_build")}
+    for row in rows:
+        sent = row["sent_at"]
+        phase = cold_phase(sent, states)
+        groups[phase][row["probe"]].append(row)
+        results.record("request_phase", round=name, **{key: value for key, value in row.items() if key != "sent_at"},
+                       phase=phase, build_offset_s=round(sent - states["building_at"], 3)
+                       if "building_at" in states else None)
+    overlapping = groups["building"]
+    missing = [probe for probe in probe_names
+               if not any(isinstance(row["status"], int) or row["status"] == "timeout"
+                          for row in overlapping[probe])]
+    results.record(
+        "cold_round_finished", round=name, status=states.get("end", "unfinished"),
+        build_s=round(states["ended_at"] - states["requested_at"], 3) if "ended_at" in states else None,
+        observed_building_s=round(max(0, states["last_building_at"] - states["building_at"]), 3)
+        if "building_at" in states else None,
+        probes={phase: {probe: latency([row["took_s"] for row in samples]) | {
+            "statuses": dict(Counter(str(row["status"]) for row in samples)),
+        } for probe, samples in by_probe.items()} for phase, by_probe in groups.items()},
+        missed_logout_attempts=missed, missing_overlapping_probes=missing,
+        measurement="insufficient" if missing or missed or states.get("end") != "succeeded" else "observed",
+        log_counts=counts,
+    )
+
+
 def sample_build(server: Server, site: Path, results: Results, session: str, name: str) -> None:
+    required = {"writer": 1, "holds": ROUND_LIMIT // HOLD_SPACING}.get(name, 0)
+    cookies = provision_logouts(server, results, name, required) if required else deque()
     reset_caches(site)
-    writer = server.login() if name == "writer" else ""
-    rows = []
     counts = server.log_counts()
     started = time.monotonic()
     deadline = started + ROUND_LIMIT
+    states = {}
+    stop = threading.Event()
     results.record("cold_round_started", round=name)
+    pending = []
+    missed = 0
+    dispatched_logouts = 0
 
-    def request(probe: str, method: str, path: str, cookie: str = "", *, timeout: float = READ_TIMEOUT):
-        begin = results.elapsed()
-        reply = server.call(method, path, cookie, timeout=timeout)
-        row = {"probe": probe, "status": reply.status, "took_s": reply.seconds, "started_s": begin}
-        rows.append(row)
-        results.record("request", round=name, **row)
-
-    def hold_logout() -> None:
-        try:
-            cookie = server.login()
-        except RuntimeError:
-            results.record("request", round=name, probe="hold_login", status="failed")
-            return
-        request("hold_logout", "POST", "/api/auth/logout", cookie, timeout=WRITE_TIMEOUT)
-
-    def probe_tick(pool: ThreadPoolExecutor) -> None:
-        for probe, (path, auth) in PROBES.items():
-            pool.submit(request, probe, "GET", path, session if auth else "")
-
-    # A slow probe never delays the next tick. Separate worker pools leave space for
-    # every one-second sample even when all reads or all hold logouts time out.
-    with ThreadPoolExecutor(max_workers=len(PROBES) * (READ_TIMEOUT + 2)) as reads, \
+    with ThreadPoolExecutor(max_workers=len(PROBES) * (READ_TIMEOUT + 2) + 1) as reads, \
             ThreadPoolExecutor(max_workers=WRITE_TIMEOUT + 2) as logouts:
-        for second in range(5):
-            probe_tick(reads)
-            time.sleep(max(0, started + second + 1 - time.monotonic()))
-        queued_at = time.monotonic()
-        reply = server.call("POST", "/api/build", session, timeout=WRITE_TIMEOUT)
-        results.record("build_requested", round=name, status=reply.status, took_s=reply.seconds)
-        build = reply.require("request build", 202).json()["id"]
-        build_path = f"/api/build/{build}"
-
-        # Independently poll build status so a delayed status response cannot block sampling.
-        started_build = threading.Event()
-        ended_build = threading.Event()
-        stop_polling = threading.Event()
-        states = {}
-
-        def watch_build() -> None:
-            while not stop_polling.is_set() and time.monotonic() < deadline:
-                status = server.call("GET", build_path, session, timeout=5)
-                state = status.json()["status"] if status.status == 200 else None
-                now = time.monotonic()
-                if state == "building" and not started_build.is_set():
-                    states["building_at"] = now
-                    started_build.set()
-                    results.record("build_status", round=name, status=state)
-                if state in {"succeeded", "failed"}:
-                    states.update(end=state, ended_at=now)
-                    ended_build.set()
-                    results.record("build_status", round=name, status=state)
-                    return
-                stop_polling.wait(0.5)
-
-        watcher = reads.submit(watch_build)
-        tick_at = time.monotonic()
-        hold_at = tick_at
-        try:
-            while (now := time.monotonic()) < deadline:
-                if ended_build.is_set() and now >= states["ended_at"] + 20:
-                    break
-                if now >= tick_at:
-                    probe_tick(reads)
-                    tick_at += 1
-                if name == "holds" and now >= hold_at:
-                    logouts.submit(hold_logout)
-                    hold_at += 2
-                if writer and started_build.is_set() and now >= states["building_at"] + 5:
-                    logouts.submit(request, "writer_logout", "POST", "/api/auth/logout", writer,
-                                   timeout=WRITE_TIMEOUT)
-                    writer = ""
-                time.sleep(0.05)
-        finally:
-            stop_polling.set()
+        tick_at = started
+        logout_at = float("inf")
+        watcher = None
+        while (now := time.monotonic()) < deadline:
+            if watcher and watcher.done():
+                watcher.result()
+            observed = states.copy()
+            if now >= observed.get("ended_at", float("inf")) + 20:
+                break
+            if now >= tick_at:
+                for probe, (path, auth) in PROBES.items():
+                    pending.append(reads.submit(timed_probe, server, results, name, probe, "GET", path,
+                                                session if auth else ""))
+                tick_at += 1
+            if watcher is None and now >= started + 5:
+                watcher = reads.submit(watch_build, server, results, session, name, states, stop, deadline)
+            if required and "building_at" in observed and "ended_at" not in observed:
+                if logout_at == float("inf"):
+                    logout_at = observed["building_at"] + (5 if name == "writer" else 0)
+                if now >= logout_at:
+                    probe = "writer_logout" if name == "writer" else "hold_logout"
+                    if cookies:
+                        pending.append(logouts.submit(timed_probe, server, results, name, probe, "POST",
+                                                      "/api/auth/logout", cookies.popleft(), timeout=WRITE_TIMEOUT))
+                        dispatched_logouts += 1
+                    else:
+                        missed += 1
+                    logout_at += HOLD_SPACING
+                    if name == "writer":
+                        required = 0
+            time.sleep(0.05)
+        stop.set()
+        if watcher:
             watcher.result()
-
-    summary = {}
-    expected_probes = list(PROBES)
-    if name == "writer":
-        expected_probes.append("writer_logout")
-    if name == "holds":
-        expected_probes.append("hold_logout")
-    for probe in expected_probes:
-        samples = [row for row in rows if row["probe"] == probe]
-        summary[probe] = latency([row["took_s"] for row in samples]) | {
-            "statuses": dict(Counter(str(row["status"]) for row in samples)),
-        }
-    results.record(
-        "cold_round_finished", round=name, status=states.get("end", "unfinished"),
-        build_s=round(states["ended_at"] - queued_at, 3) if ended_build.is_set() else None,
-        observed_building_s=(round(states["ended_at"] - states["building_at"], 3)
-                             if ended_build.is_set() and started_build.is_set() else None),
-        probes=summary, missing_probes=[probe for probe in expected_probes if not summary[probe]["n"]],
-        log_counts=changed_counts(counts, server.log_counts()),
-    )
+    states.setdefault("requested_at", time.monotonic())
+    if name != "plain" and not dispatched_logouts and not missed:
+        missed = 1
+    summarize_cold(results, name, [future.result() for future in pending], states,
+                   changed_counts(counts, server.log_counts()), missed)
     if states.get("end") != "succeeded":
         raise RuntimeError(f"cold build {name} did not succeed")
 
 
-def category(server: Server, session: str, name: str) -> str:
-    reply = server.call("POST", f"/api/spaces/{SPACE}/categories", session, {"name": name}, WRITE_TIMEOUT)
+def category(server: Server, session: str, name: str, deadline: float | None = None) -> str:
+    reply = server.call("POST", f"/api/spaces/{SPACE}/categories", session, {"name": name},
+                        WRITE_TIMEOUT, deadline=deadline)
     return reply.require("create fixture category", 200).json()["slug"]
 
 
-def legacy_run(server: Server, site: Path, results: Results, session: str, name: str, width: int) -> None:
+def settle(rows: list[dict], observe, *, limit: float = DRAIN_LIMIT) -> bool:
+    deadline = time.monotonic() + limit
+    pending = rows
+    while pending:
+        for row in pending:
+            try:
+                row["durable"] = observe(row)
+            except sqlite3.OperationalError as error:
+                if getattr(error, "sqlite_errorcode", None) not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+                    raise
+                row["durable"] = "unknown"
+        pending = [row for row in pending if row["durable"] == "unknown"]
+        left = deadline - time.monotonic()
+        if not pending or left <= 0:
+            break
+        time.sleep(min(1, left))
+    return not pending
+
+
+def rejected(status: int | str | None) -> bool:
+    return isinstance(status, int) and 400 <= status < 500 and status != 408
+
+
+def rebuild_barrier(server: Server, results: Results, session: str, name: str) -> bool:
+    states = {}
+    try:
+        watch_build(server, results, session, name + " drain", states, threading.Event(),
+                    time.monotonic() + DRAIN_LIMIT)
+    except RuntimeError as error:
+        results.record("drain_failed", run=name, error=str(error))
+    return states.get("end") == "succeeded"
+
+
+def legacy_run(server: Server, site: Path, results: Results, session: str, name: str, width: int) -> bool:
     counts = server.log_counts()
     started = time.monotonic()
     slug_prefix = category(server, session, name)
@@ -498,18 +602,25 @@ def legacy_run(server: Server, site: Path, results: Results, session: str, name:
     with ThreadPoolExecutor(max_workers=width) as pool:
         rows = list(pool.map(post, range(1, 121)))
     publish_s = round(time.monotonic() - started, 3)
-    time.sleep(5)
-
-    def verify(row: dict) -> dict:
+    def observe(row: dict) -> str:
         slug = row["slug"]
-        api = server.call("GET", f"{url}/{slug}", session, read_body=False)
-        with database(site) as db:
+        with database(site, timeout=0.1) as db:
             stored = db.execute(
                 "SELECT 1 FROM posts WHERE space = ? AND category = ? AND slug = ? "
                 "AND draft = 0 AND visibility = 'public'", (SPACE, slug_prefix, slug),
             ).fetchone()
         exists_file = (site / "content" / SPACE / slug_prefix / f"{slug}.typ").is_file()
-        return row | {"exists_api": api.status, "exists_file": exists_file, "stored": bool(stored)}
+        row.update(exists_file=exists_file, stored=bool(stored))
+        if stored and exists_file:
+            return "stored"
+        return "rejected" if rejected(row["status"]) and not (stored or exists_file) else "unknown"
+
+    settled = settle(rows, observe)
+    drained = settled and rebuild_barrier(server, results, session, name)
+
+    def verify(row: dict) -> dict:
+        api = server.call("GET", f"{url}/{row['slug']}", session, read_body=False)
+        return row | {"exists_api": api.status}
 
     with ThreadPoolExecutor(max_workers=20) as pool:
         rows = list(pool.map(verify, rows))
@@ -519,8 +630,11 @@ def legacy_run(server: Server, site: Path, results: Results, session: str, name:
         "legacy_finished", run=name, publish_s=publish_s, latency=latency([r["took_s"] for r in rows]),
         statuses=dict(Counter(str(r["status"]) for r in rows)), stored=sum(r["stored"] for r in rows),
         file_storage_disagreements=sum(r["stored"] != r["exists_file"] for r in rows),
-        counts=classify_outcomes(rows, []), log_counts=changed_counts(counts, server.log_counts()),
+        counts=classify_outcomes(rows, []), durable=dict(Counter(r["durable"] for r in rows)),
+        drain="settled" if drained else "inconclusive",
+        log_counts=changed_counts(counts, server.log_counts()),
     )
+    return drained
 
 
 def article(title: str) -> dict:
@@ -543,31 +657,32 @@ def managed_post(server: Server, results: Results, session: str, name: str, cate
         return row | {"not_started": True}
 
     def call(method: str, path: str, body: object = None) -> Reply:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return Reply("deadline", 0)
-        return server.call(method, path, session, body, min(left, WRITE_TIMEOUT))
+        return server.call(method, path, session, body, WRITE_TIMEOUT, deadline=deadline)
 
+    row["create_request_id"] = str(uuid.uuid4())
     create = call("POST", f"/api/spaces/{SPACE}/post-documents", {
-        "requestId": str(uuid.uuid4()), "draftSessionId": str(uuid.uuid4()), "category": category_slug,
+        "requestId": row["create_request_id"], "draftSessionId": str(uuid.uuid4()), "category": category_slug,
         "kind": "automatic", "editSession": str(uuid.uuid4()), "document": article(f"{name} {index}"),
     })
     row.update(create_status=create.status, create_s=create.seconds)
     results.record("request", run=name, probe="managed_create", index=index,
                    status=create.status, took_s=create.seconds)
-    if create.status != 200:
-        return row | {"end": "not created" if time.monotonic() < deadline else "unfinished"}
+    if create.status != 200 or time.monotonic() >= deadline:
+        return row
     draft = create.json()
     post = draft["postId"]
     path = f"/api/post-documents/{post}"
     sent = time.monotonic()
-    request_id = str(uuid.uuid4())
-    publish = call("POST", f"{path}/publish", {"expectedRevision": draft["draftRevision"], "requestId": request_id})
-    row.update(post_id=post, request_id=request_id, publish_status=publish.status, publish_s=publish.seconds)
+    if sent >= deadline:
+        return row | {"post_id": post}
+    row.update(post_id=post, publish_request_id=str(uuid.uuid4()))
+    publish = call("POST", f"{path}/publish",
+                   {"expectedRevision": draft["draftRevision"], "requestId": row["publish_request_id"]})
+    row.update(publish_status=publish.status, publish_s=publish.seconds)
     results.record("request", run=name, probe="managed_publish", index=index,
                    status=publish.status, took_s=publish.seconds)
     if publish.status not in (200, 202):
-        return row | {"end": "not queued" if time.monotonic() < deadline else "unfinished"}
+        return row
     operation = publish.json()
     updates_path = f"{path}/publications/{operation['id']}"
     while operation["status"] in PENDING and time.monotonic() < deadline:
@@ -575,74 +690,145 @@ def managed_post(server: Server, results: Results, session: str, name: str, cate
         reply = call("GET", updates_path)
         if reply.status == 200:
             operation = reply.json()
-    if operation["status"] in TERMINAL:
-        row.update(end=operation["status"], to_end_s=round(time.monotonic() - sent, 3))
+    finished = time.monotonic()
+    if operation["status"] in TERMINAL and finished < deadline:
+        row.update(end=operation["status"], to_end_s=round(finished - sent, 3))
     return row
 
 
 def record_managed(results: Results, name: str, row: dict, **fields: object) -> None:
-    safe_row = {key: value for key, value in row.items() if key not in {"post_id", "request_id"}}
+    safe_row = {key: value for key, value in row.items()
+                if key not in {"post_id", "create_request_id", "publish_request_id"}}
     results.record("request", run=name, **safe_row, **fields)
 
 
-def summarize_managed(server: Server, site: Path, results: Results, name: str, rows: list[dict],
-                      subset_size: int, started: float, counts: dict) -> None:
-    with database(site) as db:
-        for row in rows:
-            stored = db.execute("SELECT 1 FROM post_published_sources WHERE post_id = ?", (row.get("post_id"),))
-            operation = db.execute(
-                "SELECT status FROM publication_operations WHERE resource_kind = 'post' AND request_id = ?",
-                (row.get("request_id"),),
-            ).fetchone()
-            row.update(stored=stored.fetchone() is not None, end_db=operation[0] if operation else None)
-            record_managed(results, name, row, probe="managed_verify")
+def observe_managed(site: Path, row: dict) -> str:
+    if row.get("not_started"):
+        row.update(stored=False, end_db=None)
+        return "not_started"
+    with database(site, timeout=0.1) as db:
+        receipt = db.execute(
+            "SELECT post_id FROM post_document_creation_receipts WHERE space = ? AND request_id = ?",
+            (SPACE, row["create_request_id"]),
+        ).fetchone()
+        stored = db.execute(
+            "SELECT 1 FROM post_published_sources WHERE post_id = ?", (receipt[0] if receipt else None,),
+        ).fetchone()
+        operation = db.execute(
+            "SELECT status FROM publication_operations WHERE resource_kind = 'post' AND request_id = ?",
+            (row.get("publish_request_id"),),
+        ).fetchone()
+    state = operation[0] if operation else None
+    row.update(stored=bool(stored), end_db=state)
+    if state in TERMINAL:
+        return state
+    if operation:
+        return "unknown"
+    if "publish_request_id" in row:
+        return "rejected" if rejected(row["publish_status"]) else "unknown"
+    if receipt:
+        return "draft_only"
+    return "rejected" if rejected(row["create_status"]) else "unknown"
 
-    def summary(mine: list[dict]) -> dict:
-        return {
-            "count": len(mine),
-            "publish_latency": latency([r["publish_s"] for r in mine if "publish_s" in r]),
-            "terminal_latency": latency([r["to_end_s"] for r in mine if "to_end_s" in r]),
-            "ends": dict(Counter(r["end"] for r in mine)),
-            "durable_ends": dict(Counter(r["end_db"] or "no operation" for r in mine)),
-            "terminal_disagreements": sum(r["end"] in TERMINAL and r["end"] != r["end_db"] for r in mine),
-            "stored": sum(r["stored"] for r in mine),
-            "counts": classify_outcomes([], mine),
-        }
 
+def managed_plan(first: dict, inherited: tuple[int, int] | None) -> tuple[int, int]:
+    if inherited is not None:
+        return inherited
+    return (5, 10) if first.get("to_end_s", float("inf")) > SLOW_MANAGED else (20, 20)
+
+
+def read_baseline(path: str | None) -> tuple[tuple[int, int] | None, dict]:
+    if not path:
+        return None, {}
+    plan = None
+    stages = {}
+    with Path(path).open(encoding="utf-8") as source:
+        for line in source:
+            row = json.loads(line)
+            if row["event"] == "managed_size_selected":
+                plan = (row["serial"], row["concurrent"])
+            if row["event"] == "managed_finished":
+                stages[row["run"]] = row["full"]
+    if plan not in {(5, 10), (20, 20)}:
+        raise ValueError("the baseline has no recognized managed run sizes")
+    return plan, stages
+
+
+def managed_comparison(candidate: dict, baseline: dict | None) -> str:
+    if baseline is None:
+        return "baseline_unavailable"
+    if any(candidate[key] != baseline[key] for key in ("count", "parallel")):
+        return "inconclusive"
+    for run in (baseline, candidate):
+        if run["completed_in_window"] != run["count"] or run["attempted"] != run["count"]:
+            return "inconclusive"
+    return "matched"
+
+
+def summarize_managed(server: Server, results: Results, name: str, rows: list[dict],
+                      width: int, started: float, counts: dict, baseline: dict | None) -> bool:
+    for row in rows:
+        record_managed(results, name, row, probe="managed_verify")
+    summary = {
+        "count": len(rows),
+        "parallel": width,
+        "attempted": sum(not r.get("not_started") for r in rows),
+        "publish_attempted": sum("publish_request_id" in r for r in rows),
+        "completed_in_window": sum(r["end"] in TERMINAL and r["end"] == r["end_db"] for r in rows),
+        "succeeded_in_window": sum(r["end"] == r["end_db"] == "succeeded" for r in rows),
+        "publish_latency": latency([r["publish_s"] for r in rows if "publish_s" in r]),
+        "terminal_latency": latency([r["to_end_s"] for r in rows if "to_end_s" in r]),
+        "ends": dict(Counter(r["end"] for r in rows)),
+        "durable_ends": dict(Counter(r["durable"] for r in rows)),
+        "stored": sum(r["stored"] for r in rows),
+        "counts": classify_outcomes([], rows),
+    }
+
+    unknown = any(row["durable"] == "unknown" for row in rows)
     results.record(
-        "managed_finished", run=name, total_s=round(time.monotonic() - started, 3), full=summary(rows),
-        matched_subset=summary([row for row in rows if row["index"] <= subset_size]),
+        "managed_finished", run=name, total_s=round(time.monotonic() - started, 3), full=summary,
+        comparison=managed_comparison(summary, baseline), drain="inconclusive" if unknown else "settled",
         log_counts=changed_counts(counts, server.log_counts()),
     )
+    return not unknown
 
 
-def managed_runs(server: Server, site: Path, results: Results, session: str) -> None:
+def managed_serial(server: Server, site: Path, results: Results, session: str,
+                   inherited: tuple[int, int] | None, baseline: dict) -> tuple[int, bool]:
     name = "Managed Serial"
     counts = server.log_counts()
     started = time.monotonic()
     deadline = started + MANAGED_LIMIT
-    slug = category(server, session, name)
-    results.record("managed_started", run=name, limit_s=MANAGED_LIMIT, parallel=1, initial_count=20)
+    slug = category(server, session, name, deadline)
+    results.record("managed_started", run=name, limit_s=MANAGED_LIMIT, parallel=1)
     first = managed_post(server, results, session, name, slug, 1, deadline)
     record_managed(results, name, first, probe="managed_end")
-    requested_subset = os.getenv("SAKKA_BENCH_MANAGED_SUBSET") == "1"
-    shrunk = requested_subset or first.get("to_end_s", float("inf")) > SLOW_MANAGED
-    serial_count, parallel_count = (5, 10) if shrunk else (20, 20)
+    serial_count, parallel_count = managed_plan(first, inherited)
     results.record("managed_size_selected", first_end=first["end"], first_to_end_s=first.get("to_end_s"),
-                   serial=serial_count, concurrent=parallel_count, forced_subset=requested_subset)
+                   serial=serial_count, concurrent=parallel_count, inherited=inherited is not None)
+
+    def reconcile(rows: list[dict], limit: float) -> bool:
+        return settle(rows, lambda row: observe_managed(site, row), limit=limit)
+
     rows = [first]
+    drained = reconcile(rows, max(0, deadline - time.monotonic()))
     for index in range(2, serial_count + 1):
-        row = managed_post(server, results, session, name, slug, index, deadline)
+        row = (managed_post(server, results, session, name, slug, index, deadline) if drained
+               else {"index": index, "end": "unfinished", "not_started": True})
         rows.append(row)
         record_managed(results, name, row, probe="managed_end")
-    summarize_managed(server, site, results, name, rows, 5, started, counts)
+        drained = reconcile([row], max(0, deadline - time.monotonic())) and drained
+    settled = summarize_managed(server, results, name, rows, 1, started, counts, baseline.get(name))
+    return parallel_count, settled
 
-    time.sleep(5)
+
+def managed_parallel(server: Server, site: Path, results: Results, session: str,
+                     parallel_count: int, baseline: dict) -> bool:
     name = "Managed Parallel"
     counts = server.log_counts()
     started = time.monotonic()
     deadline = started + MANAGED_LIMIT
-    slug = category(server, session, name)
+    slug = category(server, session, name, deadline)
     results.record("managed_started", run=name, limit_s=MANAGED_LIMIT, parallel=parallel_count,
                    initial_count=parallel_count)
     with ThreadPoolExecutor(max_workers=parallel_count) as pool:
@@ -653,7 +839,19 @@ def managed_runs(server: Server, site: Path, results: Results, session: str) -> 
             row = future.result()
             rows.append(row)
             record_managed(results, name, row, probe="managed_end")
-    summarize_managed(server, site, results, name, rows, 10, started, counts)
+    settle(rows, lambda row: observe_managed(site, row), limit=max(0, deadline - time.monotonic()))
+    return summarize_managed(server, results, name, rows, parallel_count, started, counts, baseline.get(name))
+
+
+@contextmanager
+def fixture(binary: Path, output: Path, seed: Path, results: Results, manifest: dict, workload: str):
+    site = output / "site"
+    shutil.copytree(seed / "site", site, symlinks=True)
+    if source_manifest(site) != manifest["files"]:
+        raise ValueError("the benchmark seed changed while it was being copied")
+    with serve(binary, site, output, results, workload) as server:
+        verify_seed(server, site)
+        yield site, server
 
 
 def run(binary: Path, output: Path, seed: Path) -> None:
@@ -668,6 +866,7 @@ def run(binary: Path, output: Path, seed: Path) -> None:
     if sys.platform != "linux" or not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("use an executable Sakka binary and run this driver under Linux")
     binary = binary.resolve(strict=True)
+    inherited, baseline = read_baseline(os.getenv("SAKKA_BENCH_BASELINE_RESULTS"))
     output.mkdir()
     results = Results(output / "measurements.jsonl")
     results.record(
@@ -677,13 +876,9 @@ def run(binary: Path, output: Path, seed: Path) -> None:
         read_timeout_s=READ_TIMEOUT, write_timeout_s=WRITE_TIMEOUT,
     )
     manifest, fresh_seed = prepare_seed(seed)
-    site = output / "site"
-    shutil.copytree(seed / "site", site, symlinks=True)
-    if source_manifest(site) != manifest["files"]:
-        raise ValueError("the benchmark seed changed while it was being copied")
     source_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
-    with serve(binary, site, output, results) as server:
-        verify_seed(server, site)
+    inconclusive = []
+    with fixture(binary, output, seed, results, manifest, "Cold Builds") as (site, server):
         results.record("seed_verified", posts=POST_COUNT, sha256=source_digest, created=fresh_seed)
         if fresh_seed:
             if source_manifest(seed / "site") != manifest["files"]:
@@ -692,12 +887,34 @@ def run(binary: Path, output: Path, seed: Path) -> None:
                 json.dump(manifest, seal, sort_keys=True)
         session = bootstrap(server, site)
         for name in ("plain", "writer", "holds"):
-            sample_build(server, site, results, session, name)
+            try:
+                sample_build(server, site, results, session, name)
+            except RuntimeError as error:
+                results.record("cold_round_failed", round=name, error=str(error))
+                inconclusive.append("Cold Builds")
+                break
             time.sleep(10)
-        for name, width in (("Publish Serial", 1), ("Publish Parallel", 20)):
-            legacy_run(server, site, results, session, name, width)
-        managed_runs(server, site, results, session)
-    results.record("run_finished")
+
+    for folder, name, width in (("legacy-serial", "Publish Serial", 1), ("legacy-parallel", "Publish Parallel", 20)):
+        stage = output / folder
+        stage.mkdir()
+        with fixture(binary, stage, seed, results, manifest, name) as (site, server):
+            if not legacy_run(server, site, results, bootstrap(server, site), name, width):
+                inconclusive.append(name)
+
+    serial = output / "managed-serial"
+    serial.mkdir()
+    with fixture(binary, serial, seed, results, manifest, "Managed Serial") as (site, server):
+        parallel_count, settled = managed_serial(server, site, results, bootstrap(server, site), inherited, baseline)
+    if not settled:
+        inconclusive.append("Managed Serial")
+
+    parallel = output / "managed-parallel"
+    parallel.mkdir()
+    with fixture(binary, parallel, seed, results, manifest, "Managed Parallel") as (site, server):
+        if not managed_parallel(server, site, results, bootstrap(server, site), parallel_count, baseline):
+            inconclusive.append("Managed Parallel")
+    results.record("run_finished", inconclusive_workloads=inconclusive)
 
 
 if __name__ == "__main__":

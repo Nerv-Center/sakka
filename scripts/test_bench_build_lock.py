@@ -2,13 +2,21 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import sqlite3
 import tempfile
+import time
 import unittest
+from contextlib import closing, contextmanager, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from _bench_build_lock import classify_outcomes, prepare_seed, reset_caches, run
+from _bench_build_lock import (
+    Reply, classify_outcomes, cold_phase, managed_comparison, managed_plan,
+    managed_post, observe_managed, prepare_seed, provision_logouts, read_baseline,
+    reset_caches, run, settle, timed_probe, watch_build,
+)
 
 
 class BenchBuildLockTests(unittest.TestCase):
@@ -71,6 +79,149 @@ class BenchBuildLockTests(unittest.TestCase):
                 seal.write_text(json.dumps(manifest), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "provenance"):
                     prepare_seed(seed)
+
+    def test_logouts_are_provisioned_before_probing_and_used_once(self) -> None:
+        server = Mock()
+        server.login.side_effect = ["session-one", "session-two"]
+        results = Mock()
+        results.elapsed.return_value = 1.0
+        server.call.return_value = Reply(204, 0.1)
+        cookies = provision_logouts(server, results, "holds", 2)
+        self.assertEqual(list(cookies), ["session-one", "session-two"])
+        self.assertFalse(server.call.called)
+        for _ in range(2):
+            timed_probe(server, results, "holds", "hold_logout", "POST", "/api/auth/logout", cookies.popleft())
+        self.assertEqual(server.login.call_count, 2)
+        self.assertEqual([call.args[2] for call in server.call.call_args_list], ["session-one", "session-two"])
+
+    def test_build_window_excludes_acceptance_and_unconfirmed_edge(self) -> None:
+        states = {"requested_at": 5, "building_at": 8, "last_building_at": 12, "ended_at": 14}
+        self.assertEqual([cold_phase(t, states) for t in (1, 6, 9, 13, 15)],
+                         ["pre_build", "unconfirmed", "building", "unconfirmed", "post_build"])
+        self.assertEqual(cold_phase(7, {"requested_at": 5, "ended_at": 8}), "unconfirmed")
+
+    def test_worker_exception_is_recorded_with_latency(self) -> None:
+        server = Mock()
+        server.call.side_effect = BrokenPipeError()
+        results = Mock()
+        results.elapsed.return_value = 2.0
+        row = timed_probe(server, results, "holds", "hold_logout", "POST", "/api/auth/logout")
+        self.assertEqual(row["status"], "worker_error:BrokenPipeError")
+        self.assertGreaterEqual(row["took_s"], 0)
+        results.record.assert_called_once()
+
+    def test_build_watcher_records_failed_status_requests_and_transitions(self) -> None:
+        server = Mock()
+        server.call.side_effect = [
+            Reply(202, 0.01, b'{"id":"job"}'),
+            Reply(504, 1.1),
+            Reply(200, 0.02, b'{"status":"building"}'),
+            Reply(200, 0.01, b'{"status":"succeeded"}'),
+        ]
+        results, stop = Mock(), Mock()
+        stop.is_set.return_value = False
+        states = {}
+        watch_build(server, results, "session", "writer", states, stop, time.monotonic() + 1)
+        polls = [event.kwargs for event in results.record.call_args_list if event.args[0] == "request"]
+        self.assertEqual([(p["status"], p["state"]) for p in polls],
+                         [(504, None), (200, "building"), (200, "succeeded")])
+        self.assertEqual(polls[0]["took_s"], 1.1)
+        self.assertEqual(states["end"], "succeeded")
+
+    def test_candidate_keeps_baseline_full_width_even_after_a_slow_operation(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "measurements.jsonl"
+            path.write_text('{"event":"managed_size_selected","serial":20,"concurrent":20}\n', encoding="utf-8")
+            inherited, stages = read_baseline(str(path))
+            self.assertEqual(stages, {})
+        self.assertEqual(managed_plan({"end": "unfinished"}, inherited), (20, 20))
+        self.assertEqual(managed_plan({"end": "unfinished"}, None), (5, 10))
+        baseline = {"count": 5, "parallel": 1, "attempted": 1, "completed_in_window": 0}
+        candidate = {"count": 5, "parallel": 1, "attempted": 5, "completed_in_window": 5}
+        self.assertEqual(managed_comparison(candidate, baseline), "inconclusive")
+        self.assertEqual(managed_comparison(candidate, candidate), "matched")
+
+    def test_bounded_settling_distinguishes_late_receipt_from_unknown(self) -> None:
+        rows = [{"index": 1}, {"index": 2}]
+        observations = {1: iter(["unknown", "stored"]), 2: iter(["unknown", "unknown"])}
+        with patch("_bench_build_lock.time.monotonic", side_effect=[0, 0, 2]), \
+                patch("_bench_build_lock.time.sleep"):
+            settle(rows, lambda row: next(observations[row["index"]]), limit=1)
+        self.assertEqual([row["durable"] for row in rows], ["stored", "unknown"])
+
+    def test_managed_late_completion_is_censored_for_latency(self) -> None:
+        server = Mock()
+        server.call.side_effect = [
+            Reply(200, 0.1, b'{"postId":"post","draftRevision":"1"}'),
+            Reply(202, 0.1, b'{"id":"job","status":"succeeded"}'),
+        ]
+        results = Mock()
+        with patch("_bench_build_lock.time.monotonic", side_effect=[0, 0, 1, 3]):
+            row = managed_post(server, results, "session", "Managed Serial", "fixture", 1, 2)
+        self.assertEqual(row["end"], "unfinished")
+        self.assertNotIn("to_end_s", row)
+        self.assertIn("create_request_id", row)
+        self.assertIn("publish_request_id", row)
+
+    def test_timed_out_create_and_publish_use_sqlite_receipts(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            create = {"create_request_id": "create", "create_status": 504, "end": "unfinished"}
+            publish = create | {"publish_request_id": "publish", "publish_status": 504}
+            database = site / "sakka.sqlite"
+            with closing(sqlite3.connect(database)) as conn:
+                conn.executescript(
+                    "CREATE TABLE post_document_creation_receipts (space, request_id, post_id);"
+                    "CREATE TABLE publication_operations (resource_kind, request_id, status);"
+                    "CREATE TABLE post_published_sources (post_id);"
+                )
+                self.assertEqual(observe_managed(site, create), "unknown")
+                conn.executescript(
+                    "INSERT INTO post_document_creation_receipts VALUES ('example', 'create', 'post');"
+                    "INSERT INTO publication_operations VALUES ('post', 'publish', 'building');"
+                )
+                self.assertEqual(observe_managed(site, create), "draft_only")
+                self.assertEqual(observe_managed(site, publish), "unknown")
+                conn.executescript(
+                    "UPDATE publication_operations SET status = 'succeeded';"
+                    "INSERT INTO post_published_sources VALUES ('post');"
+                )
+                self.assertEqual(observe_managed(site, publish), "succeeded")
+                self.assertEqual(publish["end"], "unfinished")
+                self.assertTrue(publish["stored"])
+
+    def test_inconclusive_workloads_stop_before_other_fixtures_start(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)
+            binary = path / "sakka"
+            binary.touch()
+            started, stopped = [], []
+
+            @contextmanager
+            def fixture(_, output, _seed, _results, _manifest, name):
+                self.assertEqual(started, stopped)
+                started.append(name)
+                try:
+                    yield output / "site", Mock()
+                finally:
+                    stopped.append(name)
+
+            with redirect_stdout(io.StringIO()), patch("_bench_build_lock.sys.platform", "linux"), \
+                    patch("_bench_build_lock.os.access", return_value=True), \
+                    patch("_bench_build_lock.read_baseline", return_value=(None, {})), \
+                    patch("_bench_build_lock.prepare_seed", return_value=({"files": {}}, False)), \
+                    patch("_bench_build_lock.fixture", side_effect=fixture), \
+                    patch("_bench_build_lock.bootstrap", return_value="session"), \
+                    patch("_bench_build_lock.sample_build"), patch("_bench_build_lock.time.sleep"), \
+                    patch("_bench_build_lock.legacy_run", side_effect=[False, True]), \
+                    patch("_bench_build_lock.managed_serial", return_value=(10, False)), \
+                    patch("_bench_build_lock.managed_parallel", return_value=True):
+                run(binary, path / "run", path / "seed")
+            self.assertEqual(started, ["Cold Builds", "Publish Serial", "Publish Parallel",
+                                       "Managed Serial", "Managed Parallel"])
+            self.assertEqual(stopped, started)
+            lines = (path / "run" / "measurements.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(json.loads(lines[-1])["inconclusive_workloads"], ["Publish Serial", "Managed Serial"])
 
 
 if __name__ == "__main__":
