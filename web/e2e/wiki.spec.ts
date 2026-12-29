@@ -199,18 +199,21 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
     await titleInput.press('Enter')
     await expect(page.locator('[data-testid="wikihead-title"]')).toContainText('Sessions')
 
-    // Type a body — CodeMirror takes the focus from .cm-content.
+    // A new wiki page starts with a Typst import and a blank line.
     const editor = page.locator('.cm-content')
-    await editor.click()
-    const body = 'Auth sessions live in the sakka_session cookie.'
-    await saveWikiPage(page, { slug: 'sessions', title: 'Sessions', body }, undefined,
-      () => editor.pressSequentially(body, { delay: 10 }))
+    const prelude = '#import "sakka.typ": youtube, media, accordion, sort-table'
+    await expect(editor.locator('.cm-line')).toHaveText([prelude, '', ''])
+    await editor.press('Control+End')
+    const sentence = 'Auth sessions live in the sakka_session cookie.'
+    const lines = [prelude, '', sentence]
+    await saveWikiPage(page, { slug: 'sessions', title: 'Sessions', body: lines.join('\n') }, undefined,
+      () => editor.pressSequentially(sentence, { delay: 10 }))
 
     // Reload and confirm UI reflects the saved state.
     await expect(page).toHaveURL(new RegExp(`/_kanri/write/${SPACE_SLUG}/general/sessions$`))
     await page.reload()
     await expect(page.locator('[data-testid="wikihead-title"]')).toHaveText('Sessions', { timeout: 10_000 })
-    await expect(page.locator('.cm-content')).toHaveText(body, { timeout: 5_000 })
+    await expect(editor.locator('.cm-line')).toHaveText(lines)
   })
 
   test('the address of a missing page says so and creates nothing', async ({ page }) => {
