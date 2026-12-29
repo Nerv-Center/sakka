@@ -72,12 +72,18 @@ async fn build_lock_one_config() {
         .await
         .unwrap();
     let output = project.join("public");
-    let queue = BuildQueue::new(project.to_path_buf(), output.clone(), pool);
+    let queue = BuildQueue::new(project.to_path_buf(), output.clone(), pool.clone());
     let (started, resume) = install("build-compile", &project.to_string_lossy());
     let building_queue = queue.clone();
     let building = tokio::spawn(async move { building_queue.build().await });
     timeout(HANG_LIMIT, started).await.unwrap().unwrap();
-    fs::write(&config_file, NEW_CONFIG).unwrap();
+    let edit = timeout(std::time::Duration::from_secs(1), async {
+        let _writer = crate::mutation_store::recovery::acquire(project, &pool)
+            .await
+            .unwrap();
+        fs::write(&config_file, NEW_CONFIG).unwrap();
+    })
+    .await;
     resume.send(()).unwrap();
     timeout(HANG_LIMIT, building)
         .await
@@ -85,6 +91,7 @@ async fn build_lock_one_config() {
         .unwrap()
         .unwrap();
 
+    edit.expect("config writer blocked during compilation");
     let first = Snapshot::open(&output).unwrap();
     let html = published_post(&first);
     assert!(

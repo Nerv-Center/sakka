@@ -1,0 +1,276 @@
+//! Race real admitted writers against a cold server build. The first page
+//! boundary tells a rejected capture apart from a late activation failure.
+use super::file_edits::{fixture, page, path, publish};
+use crate::api::auth::credential_race_tests::install;
+use crate::builder::{BuildQueue, BuildReport};
+use crate::mutation_store::{gate_observe::counts, recovery, test_support};
+use crate::publication::Snapshot;
+use axum::http::StatusCode;
+use sakka_content::content::source_envelope::SourceEnvelope;
+use sakka_db::{Pool, test_support::HANG_LIMIT};
+use std::{fs, path::Path, time::Duration};
+use tokio::time::timeout;
+
+async fn during_compile(
+    project: &Path,
+    pool: &Pool,
+    attempts: u32,
+    edit: impl Future<Output = ()>,
+) -> BuildReport {
+    let queue = BuildQueue::new(project.into(), project.join("public"), pool.clone());
+    let (started, resume) = install("build-compile", &project.to_string_lossy());
+    let build = tokio::spawn({
+        let queue = queue.clone();
+        async move { queue.build().await }
+    });
+    timeout(HANG_LIMIT, started).await.unwrap().unwrap();
+    let progress = timeout(Duration::from_secs(1), async {
+        let _writer = recovery::acquire(project, pool).await.unwrap();
+        edit.await;
+    })
+    .await;
+    let (pages, render) = install("build-pages", &project.to_string_lossy());
+    resume.send(()).unwrap();
+    timeout(HANG_LIMIT, pages).await.unwrap().unwrap();
+    let first_render = queue.attempts();
+    let pending = test_support::pending_journals(project);
+    let held = counts(project).shared_held;
+    render.send(()).unwrap();
+    let report = timeout(HANG_LIMIT, build).await.unwrap().unwrap().unwrap();
+    progress.expect("writer blocked during compilation");
+    assert_eq!(first_render, attempts);
+    assert_eq!(queue.attempts(), attempts);
+    assert_eq!(pending, 0);
+    assert!(held > 0);
+    assert_eq!(counts(project), Default::default());
+    report
+}
+
+async fn legacy(project: &Path, pool: &Pool, body: &str) {
+    let file = project.join("content/news/articles/legacy.typ");
+    let initial = !file.exists();
+    fs::write(
+        &file,
+        format!("---\ntitle='Legacy'\ndate='2026-10-27'\n---\n{body}"),
+    )
+    .unwrap();
+    // The index skips matching mtimes. Keep the first observation distinct
+    // from an immediate rewrite, including on coarse filesystem clocks.
+    if initial {
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_600_000_000))
+            .unwrap();
+    }
+    sakka_db::posts::sync_from_dir(pool, &project.join("content"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn build_lock_retries_before_pages() {
+    let (tmp, pool, actor, first) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "Oldtext").await;
+    sakka_db::publications::posts::enqueue_post(
+        &pool,
+        actor.grant(),
+        &first.post_id,
+        &first.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    // Only the changed file can miss. The managed post includes virtual CSV data.
+    let (mut mixed, pass) = install("build-counts", &format!("{}:1:1", project.display()));
+    pass.send(()).unwrap();
+    during_compile(project, &pool, 2, legacy(project, &pool, "Newtext")).await;
+    mixed
+        .try_recv()
+        .expect("expected one cache hit and one miss");
+    let (status, html) = page(project, "legacy").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Newtext") && !html.contains("Oldtext"));
+    assert!(page(project, "entry").await.1.contains("CAPTURED"));
+    assert!(
+        fs::read_to_string(path(project))
+            .unwrap()
+            .contains("Body A")
+    );
+}
+
+#[tokio::test]
+async fn build_lock_theme_edit() {
+    let (tmp, pool, _, _) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "News").await;
+    sqlx::query("INSERT INTO spaces(slug,name,space_type) VALUES('other','Other','blog')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    fs::create_dir_all(project.join("content/other/articles")).unwrap();
+    fs::copy(
+        project.join("content/news/articles/legacy.typ"),
+        project.join("content/other/articles/story.typ"),
+    )
+    .unwrap();
+    sakka_db::theme_assignments::set(&pool, "space.news", "gone")
+        .await
+        .unwrap();
+    let theme = project.join("themes/vanilla-base");
+    let report = during_compile(project, &pool, 2, async {
+        let manifest = theme.join("theme.toml");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            manifest,
+            text.replace("default = \"comfy\"", "default = \"compact\""),
+        )
+        .unwrap();
+    })
+    .await;
+    assert!(report.theme_exclusions.iter().any(|e| e.theme == "gone"));
+    let site = Snapshot::open(&project.join("public")).unwrap();
+    for route in ["news/articles/legacy", "other/articles/story"] {
+        let html =
+            fs::read_to_string(site.path().join(format!("blogs/{route}/index.html"))).unwrap();
+        assert!(html.contains("data-density=\"compact\""), "{route}");
+    }
+    drop(site);
+    legacy(project, &pool, "Fresh").await;
+    during_compile(project, &pool, 1, async {
+        let template = theme.join("base.html");
+        let text = fs::read_to_string(&template).unwrap();
+        fs::write(
+            template,
+            text.replace("</head>", "<meta name='fresh-template'></head>"),
+        )
+        .unwrap();
+        fs::write(theme.join("identity.css"), ".fresh-style { color: red; }").unwrap();
+    })
+    .await;
+    let site = Snapshot::open(&project.join("public")).unwrap();
+    assert!(page(project, "legacy").await.1.contains("fresh-template"));
+    assert!(
+        fs::read_to_string(site.path().join("static/style.css"))
+            .unwrap()
+            .contains(".fresh-style")
+    );
+}
+
+#[tokio::test]
+async fn build_lock_rollback() {
+    let (tmp, pool, _, _) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "News").await;
+    let config = project.join("sakka.toml");
+    let original = fs::read(&config).unwrap();
+    let replacement = b"title='Uncommitted'\nbase_url='https://uncommitted.test'\n";
+    during_compile(project, &pool, 1, async {
+        test_support::leave_pending_settings(project, replacement);
+        assert_eq!(fs::read(&config).unwrap(), replacement);
+        assert_eq!(test_support::pending_journals(project), 1);
+    })
+    .await;
+    assert_eq!(fs::read(config).unwrap(), original);
+    let (status, html) = page(project, "legacy").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!html.contains("uncommitted.test"));
+}
+
+#[tokio::test]
+async fn build_lock_withdrawal() {
+    let (tmp, pool, actor, first) = fixture().await;
+    let project = tmp.path();
+    publish(project, &pool, &actor, &first).await;
+    let state = sakka_db::post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+    legacy(project, &pool, "News").await;
+    assert_eq!(page(project, "entry").await.0, StatusCode::OK);
+    during_compile(project, &pool, 2, async {
+        let before = sakka_db::build_revision::read(&pool).await.unwrap();
+        sakka_db::publications::posts::enqueue_unpublish(
+            &pool,
+            actor.grant(),
+            &first.post_id,
+            state.live_version.unwrap(),
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .await
+        .unwrap();
+        assert!(sakka_db::build_revision::read(&pool).await.unwrap() > before);
+    })
+    .await;
+    let source = SourceEnvelope::parse(fs::read_to_string(path(project)).unwrap()).unwrap();
+    assert!(source.metadata().draft);
+    assert_eq!(page(project, "entry").await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn build_lock_category_move() {
+    let (tmp, pool, _, _) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "Movedtext").await;
+    let old = project.join("content/news/articles");
+    let new = project.join("content/news/archive");
+    during_compile(project, &pool, 2, async {
+        fs::rename(old, new).unwrap();
+        // The index carries both the managed draft and the public file.
+        assert_eq!(
+            sakka_db::posts::move_category_posts(&pool, "news", "articles", "news", "archive")
+                .await
+                .unwrap(),
+            2
+        );
+    })
+    .await;
+    let site = Snapshot::open(&project.join("public")).unwrap();
+    assert!(
+        !site
+            .path()
+            .join("blogs/news/articles/legacy/index.html")
+            .exists()
+    );
+    let moved: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT slug, draft FROM posts WHERE space='news' AND category='archive' ORDER BY slug",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        moved,
+        vec![("entry".into(), true), ("legacy".into(), false)]
+    );
+    assert!(
+        !site
+            .path()
+            .join("blogs/news/archive/entry/index.html")
+            .exists()
+    );
+    let html =
+        fs::read_to_string(site.path().join("blogs/news/archive/legacy/index.html")).unwrap();
+    assert!(html.contains("Movedtext"));
+}
+
+#[tokio::test]
+async fn build_lock_compile_error_keeps_published_generation() {
+    let (tmp, pool, _, _) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "Firsttext").await;
+    let output = project.join("public");
+    let queue = BuildQueue::new(project.into(), output.clone(), pool.clone());
+    timeout(HANG_LIMIT, queue.build()).await.unwrap().unwrap();
+    let before = Snapshot::open(&output).unwrap();
+    legacy(project, &pool, "#no-such-function()").await;
+    let error = timeout(HANG_LIMIT, queue.build())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(error.to_string().contains("Failed to compile"));
+    assert_eq!(queue.attempts(), 2);
+    assert_eq!(Snapshot::open(&output).unwrap().path(), before.path());
+    assert!(page(project, "legacy").await.1.contains("Firsttext"));
+    assert_eq!(counts(project), Default::default());
+}
