@@ -101,6 +101,7 @@ fn source_is_current(
 
 mod queue;
 pub use queue::list_jobs;
+pub(crate) use queue::{HubView, VisibleCache, job_view, proxied_views, source_visible};
 
 /// `POST /api/admin/baitai/render`
 ///
@@ -505,14 +506,14 @@ mod job_source_access_tests;
 /// and Sakka re-enriches the hub's rows with its byte-plane derivations.
 #[cfg(test)]
 #[cfg(feature = "serve")]
-mod hub_proxy_tests {
+pub(crate) mod hub_proxy_tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tempfile::TempDir;
     use tower::ServiceExt;
 
     /// Spawn a real hub with submit + admin keys on an ephemeral port.
-    async fn spawn_hub() -> (String, baitai_hub::db::Pool, String, String) {
+    pub(crate) async fn spawn_hub() -> (String, baitai_hub::db::Pool, String, String) {
         let pool = baitai_hub::db::init_in_memory().await.unwrap();
         let st = baitai_hub::HubState::new(pool.clone());
         let submit = "sub".to_string();
@@ -533,7 +534,7 @@ mod hub_proxy_tests {
 
     /// Keep the Sakka media row and record for a job submitted straight to
     /// the hub, as Sakka's own submit would.
-    async fn record_hub_job(
+    pub(crate) async fn record_hub_job(
         pool: &sakka_db::Pool,
         media_filename: &str,
         sha256: &str,

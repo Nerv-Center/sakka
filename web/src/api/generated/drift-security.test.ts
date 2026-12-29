@@ -12,8 +12,24 @@ import { describe, it, expect } from 'vitest'
 import { Value } from '@sinclair/typebox/value'
 import {
   FirewallStatus, AllowEntry, BlocklistEntry, AllowlistResponse, BlocklistResponse, ConnectionLogResponse,
-  HoneypotListResponse, RobotsPreviewResponse, CanaryVerifyResponse, AuditEntry,
+  HoneypotListResponse, RobotsPreviewResponse, CanaryVerifyResponse, AuditEntry, LogsResponse,
 } from './index'
+
+it('LogsResponse accepts every row category and refuses an unknown one', () => {
+  const timestamp = '2026-01-02T00:00:00Z'
+  const response = {
+    list: 'L1', total: 4, next_cursor: null, failed: [], encode_newest_only: false,
+    totals: { audit: 1, firewall: 1, honeypot: 1, encode: 1 },
+    entries: [
+      { category: 'audit', severity: 'info', at: 1, audit: { id: 1, action: 'user.login', created_at: 1 } },
+      { category: 'firewall', severity: 'error', at: 2, firewall: { id: 1, ip: '203.0.113.9', reason: 'tor', provider: 'tor', hits: 1, first_seen: timestamp, last_seen: timestamp } },
+      { category: 'honeypot', severity: 'warning', at: 3, honeypot: { ip: '198.51.100.4', user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } },
+      { category: 'encode', severity: 'notice', at: 4, encode: { id: 1, media_filename: 'test.mp4', backend: 'local', kind: 'video', status: 'canceled', progress: 0, attempts: 1, created_at: 1 } },
+    ],
+  }
+  expect(Value.Check(LogsResponse, response)).toBe(true)
+  expect(Value.Check(LogsResponse, { ...response, entries: [{ ...response.entries[0], category: 'other' }] })).toBe(false)
+})
 
 describe('FirewallStatus (getFirewallStatus)', () => {
   const blockEvent = {

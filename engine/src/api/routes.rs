@@ -581,6 +581,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route("/admin/settings/export", get(settings::export_settings))
         .route("/admin/settings/import", post(settings::import_settings))
         .route("/admin/audit", get(audit_handler::list))
+        .route("/admin/logs", get(super::logs_handler::list))
         .route("/admin/audit/user/{id}", get(audit_handler::list_for_user))
         .route(
             "/admin/audit/resource",

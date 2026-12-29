@@ -5828,6 +5828,7 @@ dependencies = [
  "baitai-media",
  "baitai-types",
  "banpei",
+ "base64 0.22.1",
  "brotli",
  "bs58",
  "bytes",

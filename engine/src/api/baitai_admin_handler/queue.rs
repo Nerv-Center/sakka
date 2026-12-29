@@ -2,15 +2,16 @@
 //! Access decisions are enforced before job details are returned.
 use super::*;
 
+pub(crate) type VisibleCache = std::collections::HashMap<(String, bool), bool>;
+
 /// Cache the source gate per space and privacy class while walking a bounded
 /// queue page. A private unscoped upload remains file-specific.
-async fn source_visible(
-    state: &Arc<AppState>,
-    user: &AuthUser,
+pub(crate) async fn source_visible<E>(
     filename: &str,
     row: Option<&sakka_db::media::MediaRow>,
-    scoped: &mut std::collections::HashMap<(String, bool), bool>,
-) -> Result<bool, ApiError> {
+    scoped: &mut VisibleCache,
+    check: impl std::future::Future<Output = Result<bool, E>>,
+) -> Result<bool, E> {
     let key = sakka_media::scoped_prefix(filename)
         .map(|space| (space.to_owned(), row.is_some_and(|row| row.is_private)));
     if let Some(key) = &key
@@ -18,16 +19,28 @@ async fn source_visible(
     {
         return Ok(*visible);
     }
-    let visible =
-        match crate::api::access::require_media_filename_read(state, user, filename, row).await {
-            Ok(()) => true,
-            Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => false,
-            Err(error) => return Err(error),
-        };
+    let visible = check.await?;
     if let Some(key) = key {
         scoped.insert(key, visible);
     }
     Ok(visible)
+}
+
+async fn pool_source_visible(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+    scoped: &mut VisibleCache,
+) -> Result<bool, ApiError> {
+    source_visible(filename, row, scoped, async {
+        match crate::api::access::require_media_filename_read(state, user, filename, row).await {
+            Ok(()) => Ok(true),
+            Err(error) if error.0 == axum::http::StatusCode::NOT_FOUND => Ok(false),
+            Err(error) => Err(error),
+        }
+    })
+    .await
 }
 
 /// `GET /api/admin/baitai/jobs[?limit=N]`
@@ -67,7 +80,7 @@ pub async fn list_jobs(
     let mut scoped = std::collections::HashMap::new();
     let mut visible_rows = Vec::new();
     for row in rows {
-        if source_visible(
+        if pool_source_visible(
             &state,
             &auth_user,
             &row.media_filename,
@@ -85,66 +98,7 @@ pub async fn list_jobs(
 
     let jobs = visible_rows
         .into_iter()
-        .map(|r| {
-            // Parse params_json into a generic JSON Value for any kind.
-            // The shape is kind-specific but the frontend renders it generically,
-            // so we don't need a typed struct here.  None for image jobs (no
-            // params) or when params_json is absent / unparseable.
-            let params: Option<serde_json::Value> = r
-                .params_json
-                .as_deref()
-                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
-
-            // Derive the variant output path from the job kind and params.
-            let output_path = derive_output_path(&r.kind, params.as_ref(), &r.media_filename);
-
-            // Parse the per-attempt error log from its stored JSON string into the
-            // same typed shape `mark_failed_detailed` wrote it in.
-            let error_log: Option<Vec<AttemptFailure>> = r
-                .error_log
-                .as_deref()
-                .and_then(|s| serde_json::from_str(s).ok());
-
-            // For video jobs, parse probe_json from the batched media map into the
-            // same typed shape `baitai_media::video::VideoProbe` wrote it in.
-            let source_specs: Option<VideoSourceSpecs> = if r.kind == "video" {
-                media_map
-                    .get(&r.media_filename)
-                    .and_then(|m| m.probe_json.as_deref())
-                    .and_then(|s| serde_json::from_str(s).ok())
-            } else {
-                None
-            };
-
-            let outputs = if r.status == "done" {
-                output_views(r.id, &r.kind, params.as_ref(), &r.media_filename)
-            } else {
-                Vec::new()
-            };
-            BaitaiJobView {
-                outputs,
-                id: r.id,
-                media_filename: r.media_filename,
-                space: r.space,
-                backend: r.backend,
-                kind: r.kind,
-                // Every write to this column (sakka_db::baitai_jobs) sets one of the
-                // five known lifecycle literals; the fallback below is unreachable
-                // outside direct DB tampering, so `Failed` (the loudest signal) is
-                // the safe default rather than failing the whole admin listing.
-                status: JobStatus::parse(&r.status).unwrap_or(JobStatus::Failed),
-                progress: r.progress,
-                attempts: r.attempts,
-                last_error: r.last_error,
-                created_at: r.created_at,
-                completed_at: r.completed_at,
-                claimed_at: r.claimed_at,
-                params,
-                output_path,
-                error_log,
-                source_specs,
-            }
-        })
+        .map(|row| job_view(row, &media_map))
         .collect();
     let now = sakka_content::dates::now_seconds();
     let encoder_online = sakka_db::api_tokens::latest_used_at_for_scope(&state.pool, "baitai")
@@ -154,6 +108,70 @@ pub async fn list_jobs(
         jobs,
         encoder_online,
     }))
+}
+
+pub(crate) fn job_view(
+    r: sakka_db::baitai_jobs::JobRow,
+    media_map: &std::collections::HashMap<String, sakka_db::media::MediaRow>,
+) -> BaitaiJobView {
+    // Parse params_json into a generic JSON Value for any kind.
+    // The shape is kind-specific but the frontend renders it generically,
+    // so we don't need a typed struct here.  None for image jobs (no
+    // params) or when params_json is absent / unparseable.
+    let params: Option<serde_json::Value> = r
+        .params_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+
+    // Derive the variant output path from the job kind and params.
+    let output_path = derive_output_path(&r.kind, params.as_ref(), &r.media_filename);
+
+    // Parse the per-attempt error log from its stored JSON string into the
+    // same typed shape `mark_failed_detailed` wrote it in.
+    let error_log: Option<Vec<AttemptFailure>> = r
+        .error_log
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok());
+
+    // For video jobs, parse probe_json from the batched media map into the
+    // same typed shape `baitai_media::video::VideoProbe` wrote it in.
+    let source_specs: Option<VideoSourceSpecs> = if r.kind == "video" {
+        media_map
+            .get(&r.media_filename)
+            .and_then(|m| m.probe_json.as_deref())
+            .and_then(|s| serde_json::from_str(s).ok())
+    } else {
+        None
+    };
+
+    let outputs = if r.status == "done" {
+        output_views(r.id, &r.kind, params.as_ref(), &r.media_filename)
+    } else {
+        Vec::new()
+    };
+    BaitaiJobView {
+        outputs,
+        id: r.id,
+        media_filename: r.media_filename,
+        space: r.space,
+        backend: r.backend,
+        kind: r.kind,
+        // Every write to this column (sakka_db::baitai_jobs) sets one of the
+        // five known lifecycle literals; the fallback below is unreachable
+        // outside direct DB tampering, so `Failed` (the loudest signal) is
+        // the safe default rather than failing the whole admin listing.
+        status: JobStatus::parse(&r.status).unwrap_or(JobStatus::Failed),
+        progress: r.progress,
+        attempts: r.attempts,
+        last_error: r.last_error,
+        created_at: r.created_at,
+        completed_at: r.completed_at,
+        claimed_at: r.claimed_at,
+        params,
+        output_path,
+        error_log,
+        source_specs,
+    }
 }
 
 /// Proxy the hub's admin queue and re-enrich it as Sakka's `BaitaiJobView`.
@@ -173,6 +191,42 @@ async fn list_jobs_proxied(
     admin_key: &str,
     limit: i64,
 ) -> Result<Json<BaitaiJobsResponse>, ApiError> {
+    let (jobs, encoder_online) = proxied_views(
+        state,
+        user,
+        hub_url,
+        admin_key,
+        HubView::Queue {
+            limit: limit as usize,
+        },
+    )
+    .await?;
+    Ok(Json(BaitaiJobsResponse {
+        jobs,
+        encoder_online,
+    }))
+}
+
+/// Only the queue reconciles job status. Reading logs must not complete
+/// local jobs or trigger retention of older records.
+pub(crate) enum HubView {
+    Queue { limit: usize },
+    Logs,
+}
+
+/// Read the hub queue and enrich the jobs visible to this caller.
+#[cfg(feature = "serve")]
+pub(crate) async fn proxied_views(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    hub_url: &str,
+    admin_key: &str,
+    view: HubView,
+) -> Result<(Vec<BaitaiJobView>, bool), ApiError> {
+    let limit = match view {
+        HubView::Queue { limit } => limit,
+        HubView::Logs => 100,
+    };
     let hub = crate::api::baitai_client::list_jobs(hub_url, admin_key)
         .await
         .map_err(|e| {
@@ -198,15 +252,17 @@ async fn list_jobs_proxied(
         else {
             continue;
         };
-        crate::api::hub_jobs::follow_hub_status(
-            state,
-            record.id,
-            &job.status,
-            job.last_error.as_deref(),
-        )
-        .await?;
+        if matches!(view, HubView::Queue { .. }) {
+            crate::api::hub_jobs::follow_hub_status(
+                state,
+                record.id,
+                &job.status,
+                job.last_error.as_deref(),
+            )
+            .await?;
+        }
         job.id = record.id;
-        if source_visible(
+        if pool_source_visible(
             state,
             user,
             &job.media_filename,
@@ -216,7 +272,7 @@ async fn list_jobs_proxied(
         .await?
         {
             visible_jobs.push(job);
-            if visible_jobs.len() == limit as usize {
+            if visible_jobs.len() == limit {
                 break;
             }
         }
@@ -267,8 +323,5 @@ async fn list_jobs_proxied(
             }
         })
         .collect();
-    Ok(Json(BaitaiJobsResponse {
-        jobs,
-        encoder_online: hub.encoder_online,
-    }))
+    Ok((jobs, hub.encoder_online))
 }
