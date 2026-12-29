@@ -75,7 +75,7 @@ fn key_time_and_milliseconds_convert_both_ways() {
 #[test]
 fn keys_sort_by_time_then_source_then_row() {
     let key = |at, category, row| LogKey { at, category, row };
-    let mut keys = vec![
+    let mut keys = [
         key(2, LogCategory::Audit, RowKey::Id(1)),
         key(1, LogCategory::Encode, RowKey::Id(9)),
         key(2, LogCategory::Honeypot, RowKey::Ip("b".into())),
