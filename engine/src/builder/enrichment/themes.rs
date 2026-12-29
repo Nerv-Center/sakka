@@ -3,6 +3,7 @@
 //! by the public revision.
 use crate::builder::ThemeExclusion;
 use anyhow::Result;
+use sakka_content::content::graph::ContentGraph;
 use sakka_content::render::manifest::ThemeManifest;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -81,6 +82,18 @@ impl ThemeInputs {
     pub(super) fn include_structures(&mut self, names: Vec<&str>, pages: &[String]) {
         self.used.extend(names.into_iter().map(str::to_owned));
         self.used.extend(pages.iter().cloned());
+    }
+
+    /// Only retained spaces consume the captured card defaults. Availability
+    /// still controls dangling assignment notices for every preloaded space.
+    pub(super) fn retain_space_cards(&mut self, graph: &ContentGraph) {
+        let space_themes: HashSet<_> = graph
+            .spaces()
+            .into_iter()
+            .filter_map(|(_, space)| space.config.theme.as_deref())
+            .collect();
+        self.manifest_cards
+            .retain(|name| space_themes.contains(name.as_str()));
     }
 
     pub(super) fn available(&self, name: &str) -> bool {

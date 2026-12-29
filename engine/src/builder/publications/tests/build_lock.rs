@@ -163,6 +163,59 @@ async fn build_lock_theme_edit() {
 }
 
 #[tokio::test]
+async fn build_lock_private_card_manifest_does_not_retry() {
+    edit_space_card_manifest(false, 1).await;
+}
+
+#[tokio::test]
+async fn build_lock_shared_card_manifest_retries() {
+    edit_space_card_manifest(true, 2).await;
+}
+
+async fn edit_space_card_manifest(shared: bool, attempts: u32) {
+    let (tmp, pool, _, _) = fixture().await;
+    let project = tmp.path();
+    legacy(project, &pool, "News").await;
+    sqlx::query(
+        "INSERT INTO spaces(slug,name,space_type,visibility) VALUES('secret','Secret','blog','private')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    fs::create_dir_all(project.join("content/secret/articles")).unwrap();
+    fs::copy(
+        project.join("content/news/articles/legacy.typ"),
+        project.join("content/secret/articles/story.typ"),
+    )
+    .unwrap();
+    let theme = project.join("themes/editorial");
+    fs::create_dir(&theme).unwrap();
+    let manifest = theme.join("theme.toml");
+    let write = |style| {
+        fs::write(
+            &manifest,
+            format!("name='Editorial'\ninherits='vanilla-base'\n[components.cards]\nimage_style='{style}'\n"),
+        )
+        .unwrap();
+    };
+    write("dominant");
+    sakka_db::theme_assignments::set(&pool, "space.secret", "editorial")
+        .await
+        .unwrap();
+    if shared {
+        sakka_db::theme_assignments::set(&pool, "space.news", "editorial")
+            .await
+            .unwrap();
+    }
+
+    let report = during_compile(project, &pool, attempts, async { write("tint") }).await;
+    assert!(report.theme_exclusions.is_empty());
+    assert_eq!(page(project, "legacy").await.0, StatusCode::OK);
+    let site = Snapshot::open(&project.join("public")).unwrap();
+    assert!(!site.path().join("blogs/secret").exists());
+}
+
+#[tokio::test]
 async fn build_lock_rollback() {
     let (tmp, pool, _, _) = fixture().await;
     let project = tmp.path();

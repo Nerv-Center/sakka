@@ -429,8 +429,11 @@ pub(super) async fn build_in_generation(
                 drop(sources);
                 let compiled = compilation::compile(loaded, &spoiler_labels_json, &video_variants);
                 let page_themes = crate::builder::render::page_themes(&standalone_pages);
-                if let (Ok(result), Ok(names)) = (&compiled, &page_themes) {
-                    themes.include_structures(result.graph.unique_themes(), names);
+                if let Ok(result) = &compiled {
+                    themes.retain_space_cards(&result.graph);
+                    if let Ok(names) = &page_themes {
+                        themes.include_structures(result.graph.unique_themes(), names);
+                    }
                 }
                 let sources = stages::resume_render(
                     &cover_rows.handle,
