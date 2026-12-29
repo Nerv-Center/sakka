@@ -479,6 +479,34 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
   })
 })
 
+const treeRoot = '[data-testid="nav-section-tree"] > ul'
+const rootParent = treeRoot + ' > [data-testid="nav-tree-node-dnd-parent"]'
+const rootChild = treeRoot + ' > [data-testid="nav-tree-node-dnd-child"]'
+const nestedChild = rootParent + ' > ul > [data-testid="nav-tree-node-dnd-child"]'
+
+async function moveWikiNode(page: Page, slug: string, parent: string | null, status: 200 | 409) {
+  const path = `/spaces/${SPACE_SLUG}/general/posts/${slug}`
+  const url = apiBase() + path
+  const [response] = await Promise.all([
+    page.waitForResponse(response => {
+      const request = response.request()
+      if (request.method() !== 'PUT' || response.url() !== url) return false
+      // Only a two-field move counts, even if an editor save includes the same parent.
+      const data = request.postDataJSON()
+      return data?.parent_category === (parent === null ? '' : 'general')
+        && data.parent_slug === (parent ?? '')
+        && Object.keys(data).length === 2
+    }),
+    parent === null ? dragNodeToTopLevel(page, slug) : dragNodeOntoNode(page, slug, parent),
+  ])
+  expect(response.status()).toBe(status)
+  const res = await apiFetch(path)
+  expect(res.ok).toBe(true)
+  const post = await res.json()
+  expect(post.slug).toBe(slug)
+  return post
+}
+
 test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
   test.beforeAll(async () => { await ensureWikiSpace() })
   test.afterAll(async () => { await cleanupWikiPosts() })
@@ -501,23 +529,13 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
     await expect(page.locator('[data-testid="nav-tree-node-dnd-child"]')).toBeVisible()
     await expect(page.locator('[data-testid="nav-tree-node-dnd-parent"]')).toBeVisible()
 
-    // Drag dnd-child onto dnd-parent.
-    await dragNodeOntoNode(page, 'dnd-child', 'dnd-parent')
-    await page.waitForTimeout(1000)  // optimistic mutation + PATCH round-trip
-
-    // Verify via API that dnd-child now has dnd-parent as its parent.
-    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-child`)
-    const post = await res.json()
+    await expect(page.locator(rootChild)).toBeVisible()
+    const post = await moveWikiNode(page, 'dnd-child', 'dnd-parent', 200)
+    await expect(page.locator(nestedChild)).toBeVisible()
     expect(post.parent_category).toBe('general')
     expect(post.parent_slug).toBe('dnd-parent')
   })
 
-  // BLOCKED on the same clear-parent app bug as 'clearing a parent emits null'.
-  // Promoting to root sends parent_category/parent_slug = null, but the engine
-  // only clears a parent on an explicit empty string (""); a JSON null (and an
-  // absent field) is treated as "no change" (engine/src/api/posts.rs update_post
-  // Promote-to-root must send "" (an absent field is treated as no-change);
-  // NavigatorPanel.applyReparent now sends "" on promote-to-root.
   test('drag a child onto the top-level zone promotes it to root', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed parent with a child.
@@ -536,17 +554,10 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/dnd-parent`)
     await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
 
-    // The top-level drop zone is v-if-gated on an active drag; the helper
-    // dispatches dragstart, waits for the zone to render, then drops on it.
-    await expect(page.locator('[data-testid="nav-tree-node-dnd-child"]')).toBeVisible()
-    await dragNodeToTopLevel(page, 'dnd-child')
-    await page.waitForTimeout(1000)
-
-    // Verify via API. A promoted-to-root page reports its parent fields as
-    // absent on the single-post GET (skip_serializing_if), so normalize
-    // undefined→null.
-    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-child`)
-    const post = await res.json()
+    await expect(page.locator(nestedChild)).toBeVisible()
+    const post = await moveWikiNode(page, 'dnd-child', null, 200)
+    await expect(page.locator(rootChild)).toBeVisible()
+    // Single-post reads omit unset parent fields.
     expect(post.parent_category ?? null).toBeNull()
     expect(post.parent_slug ?? null).toBeNull()
   })
@@ -569,25 +580,22 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/dnd-parent`)
     await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
 
-    // dnd-child is dnd-parent's child; the tree shows it nested, so expand the
-    // parent to expose the child node before targeting it.
-    await expect(page.locator('[data-testid="nav-tree-node-dnd-parent"]')).toBeVisible()
-    await expect(page.locator('[data-testid="nav-tree-node-dnd-child"]')).toBeVisible()
-
-    // Drag dnd-parent onto dnd-child — cycle (parent becomes its own descendant's child).
-    await dragNodeOntoNode(page, 'dnd-parent', 'dnd-child')
-    await page.waitForTimeout(1500)  // optimistic, then 409 from backend, then revert
-
-    // Verify the cycle was NOT persisted — dnd-parent stays at root. The
-    // single-post GET omits parent_category/parent_slug entirely when a page is
-    // top-level (the engine serializes them with skip_serializing_if), so an
-    // absent field is the correct "no parent" state — normalize undefined→null.
-    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-parent`)
-    const post = await res.json()
+    const parent = page.locator(rootParent)
+    const error = page.getByTestId('nav-tree-reparent-error')
+    await expect(parent).toBeVisible()
+    await expect(page.locator(nestedChild)).toBeVisible()
+    await expect(error).toBeHidden()
+    // The optimistic cycle has no root. Keep the original element so even a
+    // fast rollback must have removed it before rendering the restored branch.
+    const original = await parent.evaluateHandle(node => node)
+    const post = await moveWikiNode(page, 'dnd-parent', 'dnd-child', 409)
     expect(post.parent_category ?? null).toBeNull()
     expect(post.parent_slug ?? null).toBeNull()
 
-    // Verify the error banner appeared.
-    await expect(page.locator('[data-testid="nav-tree-reparent-error"]')).toBeVisible()
+    await expect(error).toBeVisible()
+    await expect(parent).toBeVisible()
+    await expect(page.locator(nestedChild)).toBeVisible()
+    expect(await original.evaluate(node => node.isConnected)).toBe(false)
+    await original.dispose()
   })
 })
