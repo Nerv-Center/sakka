@@ -113,6 +113,7 @@ async function saveWikiPage(
   expected: { slug: string; title: string; body: string },
   parent: { parent_category: string; parent_slug: string } | undefined,
   action: () => Promise<void>,
+  mode: 'create-or-update' | 'update' = 'create-or-update',
 ) {
   const posts = `/spaces/${SPACE_SLUG}/general/posts`
   const path = `${posts}/${expected.slug}`
@@ -121,7 +122,7 @@ async function saveWikiPage(
     page.waitForResponse(response => {
       const request = response.request()
       // The title may already have created the page before typing finishes.
-      const create = !parent && request.method() === 'POST' && response.url() === base + posts
+      const create = mode !== 'update' && !parent && request.method() === 'POST' && response.url() === base + posts
       const update = request.method() === 'PUT' && response.url() === base + path
       if (!create && !update) return false
       const data = request.postDataJSON()
@@ -381,6 +382,38 @@ test.describe('Wiki phase 2 — hierarchy', () => {
   })
 })
 
+async function editAsContributor(page: Page, slug: string, title: string) {
+  await page.goto(`/_kanri/write/${SPACE_SLUG}/general/${slug}`)
+  const heading = page.getByTestId('wikihead-title')
+  await expect(heading).toBeVisible({ timeout: 15_000 })
+  await saveWikiPage(page, { slug, title, body: 'x' }, undefined, async () => {
+    await heading.click()
+    const input = page.getByTestId('wikihead-title-input')
+    await input.fill(title)
+    await input.press('Enter')
+  }, 'update')
+
+  const url = apiBase() + `/spaces/${SPACE_SLUG}/general/posts/${slug}/contributors`
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+    page.reload(),
+  ])
+  expect(response.ok()).toBe(true)
+  const { contributors, last_editor } = await response.json()
+  expect(last_editor).toMatchObject({ identity: expect.stringMatching(/^e2e_admin@.+$/), is_local: true })
+  // Creating the seed already recorded one edit, even before opting in.
+  expect(last_editor.edit_count).toBeGreaterThan(1)
+  expect(contributors).toContainEqual(last_editor)
+  await expect(heading).toBeVisible({ timeout: 15_000 })
+  await expect(heading).toHaveText(title)
+  const stack = page.getByTestId('wikihead-contributors')
+  await expect(stack).toBeVisible({ timeout: 5_000 })
+  const identity = last_editor.identity
+  const avatar = stack.getByTestId(`wikihead-contrib-${identity}`)
+  await expect(avatar).toBeVisible({ timeout: 5_000 })
+  return { avatar, identity }
+}
+
 test.describe('Wiki phase 3 — contributor tracking', () => {
   test.beforeAll(async () => { await ensureWikiSpace() })
   test.afterAll(async () => { await cleanupWikiPosts() })
@@ -409,19 +442,7 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     expect((await optedIn).ok()).toBe(true)
     await expect(preference.getByRole('switch')).toBeChecked()
 
-    // Edit the post so a fresh contributor row gets written with the opted-in state.
-    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/contrib-test`)
-    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
-    await page.locator('[data-testid="wikihead-title"]').click()
-    await page.locator('[data-testid="wikihead-title-input"]').fill('Contributor Test (edited)')
-    await page.locator('[data-testid="wikihead-title-input"]').press('Enter')
-    await page.waitForTimeout(1500)  // wait for live-mode autosave + contributor write
-
-    // Reload and verify the admin now appears in the contributor stack.
-    await page.reload()
-    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
-    const stack = page.locator('[data-testid="wikihead-contributors"]')
-    await expect(stack).toBeVisible({ timeout: 5_000 })
+    await editAsContributor(page, 'contrib-test', 'Contributor Test (edited)')
 
     // Toggle opt-in back off so other tests don't leak state.
     await page.goto('/_kanri/profile')
@@ -448,20 +469,9 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     expect((await optedIn).ok()).toBe(true)
     await expect(preference.getByRole('switch')).toBeChecked()
 
-    // Edit so a contributor row is written.
-    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/contrib-test-2`)
-    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
-    await page.locator('[data-testid="wikihead-title"]').click()
-    await page.locator('[data-testid="wikihead-title-input"]').fill('Click Target (edited)')
-    await page.locator('[data-testid="wikihead-title-input"]').press('Enter')
-    await page.waitForTimeout(1500)
-    await page.reload()
-    await expect(page.locator('[data-testid="wikihead-contributors"]')).toBeVisible({ timeout: 5_000 })
-
-    // Click the first contributor avatar (button) — should navigate to /u/...
-    const firstContrib = page.locator('[data-testid="wikihead-contributors"] button').first()
-    await firstContrib.click()
-    await expect(page).toHaveURL(/\/u\//, { timeout: 5_000 })
+    const { avatar, identity } = await editAsContributor(page, 'contrib-test-2', 'Click Target (edited)')
+    await avatar.click()
+    await expect(page).toHaveURL(`/u/${encodeURIComponent(identity)}`, { timeout: 5_000 })
     // Profile page should show "Local user" since the admin is the only contributor.
     await expect(page.locator('text=Local user')).toBeVisible({ timeout: 5_000 })
 
