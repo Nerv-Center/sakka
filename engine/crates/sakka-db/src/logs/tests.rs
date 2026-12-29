@@ -2,6 +2,7 @@ mod audit;
 mod encode;
 mod firewall;
 mod honeypot;
+mod indexes;
 mod isolation;
 
 use super::severity::*;
