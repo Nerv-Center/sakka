@@ -529,21 +529,18 @@ fn build_lock_card_read_and_worker_failures() {
         }
     }
 
-    let (done, finished) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        let site = card_site(&[("crashed", None)], &[], None);
-        let cards = CompilerService::fixture_limited(
-            probe_path(),
-            vec!["--fault-worker".into(), "crash".into()],
-            crate::compiler_process::ProcessLimits::RASTER,
-            std::time::Duration::from_secs(10),
-        );
-        let read = site.build_with_rows(&cards, &FailedRead).unwrap_err();
-        let crash = site.build(&cards).unwrap_err();
-        done.send((read.to_string(), crash.to_string())).unwrap();
-    });
-    let (read, error) = finished.recv_timeout(HANG_LIMIT).unwrap();
-    worker.join().unwrap();
+    let site = card_site(&[("crashed", None)], &[], None);
+    let cards = CompilerService::fixture_limited(
+        probe_path(),
+        vec!["--fault-worker".into(), "crash".into()],
+        crate::compiler_process::ProcessLimits::RASTER,
+        std::time::Duration::from_secs(10),
+    );
+    let read = site
+        .build_with_rows(&cards, &FailedRead)
+        .unwrap_err()
+        .to_string();
+    let error = site.build(&cards).unwrap_err().to_string();
     assert_eq!(read, "cover rows unavailable");
     assert!(error.contains("social card for post '"), "{error}");
     assert!(error.contains("crashed"), "{error}");

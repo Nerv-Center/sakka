@@ -365,6 +365,33 @@ async fn build_lock_retries_superseded_compile_error() {
 }
 
 #[tokio::test]
+async fn build_lock_empty_hooks_skip_read_admission() {
+    let (tmp, pool, _, _) = fixture().await;
+    let project = tmp.path();
+    let queue = BuildQueue::new(project.into(), project.join("public"), pool.clone());
+    // Warm the card cache so the progress limit measures admission, not rendering.
+    timeout(HANG_LIMIT, queue.build()).await.unwrap().unwrap();
+    let (cards, draw) = install("build-cards", &project.to_string_lossy());
+    let (compress, finish) = install("build-compress", &project.to_string_lossy());
+    let build = tokio::spawn(async move { queue.build().await });
+    timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
+    let writer = timeout(Duration::from_secs(1), recovery::acquire(project, &pool))
+        .await
+        .unwrap()
+        .unwrap();
+    draw.send(()).unwrap();
+    let progress = timeout(Duration::from_secs(1), compress).await;
+    // Unblock both preparation and exclusive finalization even on timeout.
+    drop(writer);
+    drop(finish);
+    timeout(HANG_LIMIT, build).await.unwrap().unwrap().unwrap();
+    progress
+        .expect("empty hooks waited for the project writer")
+        .unwrap();
+    assert_eq!(counts(project), Default::default());
+}
+
+#[tokio::test]
 async fn build_lock_hook() {
     let (tmp, pool, _, _) = fixture().await;
     let project = tmp.path();

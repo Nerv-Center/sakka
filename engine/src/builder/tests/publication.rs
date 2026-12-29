@@ -156,11 +156,7 @@ async fn build_lock_card_override() {
     assert!(fs::read(site.path().join("og-image.png")).unwrap() == b"authored card");
 }
 
-#[test]
-fn build_lock_card_failure_precedes_sync_cache_save() {
-    let tmp = project();
-    let project = tmp.path();
-    let output = project.join("public");
+fn invalid_card_cover(project: &Path) {
     fs::create_dir(project.join("media")).unwrap();
     fs::write(
         project.join("media/wide.png"),
@@ -172,6 +168,63 @@ fn build_lock_card_failure_precedes_sync_cache_save() {
         "---\ntitle='Article'\ndate='2026-01-01'\ncover='wide.png'\n---\n= Cold compile",
     )
     .unwrap();
+}
+
+#[tokio::test]
+async fn build_lock_card_failure_releases_server_generation() {
+    use crate::api::auth::credential_race_tests::install;
+    use crate::builder::enrichment::build_in_generation;
+    use crate::mutation_store::gate_observe::counts;
+    use sakka_db::test_support::HANG_LIMIT;
+    use tokio::time::timeout;
+
+    let tmp = project();
+    let project = tmp.path();
+    invalid_card_cover(project);
+    let output = project.join("public");
+    let previous = seed(&output);
+    let pool = sakka_db::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug, name, space_type) VALUES ('blog', 'Blog', 'blog')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let generation = BuildGeneration::begin(&output).unwrap();
+    let owner = std::sync::Arc::downgrade(&generation.keep_writer());
+    let (cards, draw) = install("build-cards", &project.to_string_lossy());
+    let build = tokio::spawn(build_in_generation(
+        project.into(),
+        generation,
+        false,
+        pool,
+        None,
+        None,
+    ));
+    timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
+    let retained = owner.upgrade().is_some();
+    let paused = counts(project);
+    draw.send(()).unwrap();
+    let error = timeout(HANG_LIMIT, build)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("failed to decode cover image"),
+        "{error}"
+    );
+    assert!(retained);
+    assert_eq!(paused, Default::default());
+    assert!(owner.upgrade().is_none());
+    assert_eq!(counts(project), Default::default());
+    assert_eq!(Snapshot::open(&output).unwrap().path(), previous.path());
+}
+
+#[test]
+fn build_lock_card_failure_precedes_sync_cache_save() {
+    let tmp = project();
+    let project = tmp.path();
+    let output = project.join("public");
+    invalid_card_cover(project);
     let error = sync_build(project, &output).unwrap_err();
     assert!(
         error.to_string().contains("failed to decode cover image"),
