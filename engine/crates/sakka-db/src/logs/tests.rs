@@ -8,6 +8,29 @@ mod isolation;
 use super::severity::*;
 use super::*;
 
+/// Count work on the fixture's single connection in hundreds of SQLite VM steps.
+#[cfg(feature = "sqlite")]
+async fn count_steps(pool: &Pool) -> impl Fn() -> usize {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counter = steps.clone();
+    pool.acquire()
+        .await
+        .unwrap()
+        .lock_handle()
+        .await
+        .unwrap()
+        .set_progress_handler(100, move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+            true
+        });
+    move || steps.swap(0, Ordering::Relaxed)
+}
+
 #[test]
 fn bounds_on_stored_columns_round_toward_the_bound() {
     let s = AT_PER_SECOND;

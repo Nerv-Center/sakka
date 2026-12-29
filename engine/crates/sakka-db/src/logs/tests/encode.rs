@@ -118,3 +118,63 @@ async fn an_encode_job_that_ends_after_the_list_opened_is_left_out() {
     assert_eq!(ids(&mut reader, &[], None).await, [done_early]);
     reader.finish().await.unwrap();
 }
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn deep_encode_batches_seek_to_the_cursor_in_both_orders() {
+    use crate::logs::{LogCategory, LogKey, RowKey};
+
+    let pool = pool().await;
+    // Each group shares an end time, including jobs using the creation time.
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+         INSERT INTO baitai_jobs(id, media_filename, backend, kind, status, created_at, completed_at)
+         SELECT i, 'job-' || i, 'local', 'video', 'done', $1 + i/8,
+                CASE WHEN i%2 = 0 THEN $1 + i/8 END FROM n",
+    )
+    .bind(T - 1_250)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("ANALYZE baitai_jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let take_steps = super::count_steps(&pool).await;
+    let mut reader = LogReader::begin(&pool).await.unwrap();
+    for (order, near, far, step) in [
+        (LogOrder::Desc, 9_900, 100, -1),
+        (LogOrder::Asc, 100, 9_900, 1),
+    ] {
+        let mut work = Vec::new();
+        for id in [near, far] {
+            let key = LogKey {
+                at: (T - 1_250 + id / 8) * AT_PER_SECOND,
+                category: LogCategory::Encode,
+                row: RowKey::Id(id),
+            };
+            let rows = reader
+                .encode_batch(&LogPage {
+                    after: Some(&key),
+                    order,
+                    ..page(FILTER)
+                })
+                .await
+                .unwrap();
+            work.push(take_steps());
+            assert_eq!(rows.len(), 50);
+            assert!(
+                rows.iter()
+                    .map(|r| r.row.id)
+                    .eq((1..=50).map(|i| id + step * i))
+            );
+        }
+        eprintln!("{order:?} near and far batch work in hundreds of SQLite VM steps: {work:?}");
+        assert!(
+            work[0] > 0 && work[1] < work[0] * 3,
+            "{order:?} per 100 VM steps, near and far {work:?}"
+        );
+    }
+    reader.finish().await.unwrap();
+}

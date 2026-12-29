@@ -77,15 +77,7 @@ fn key(time: i64, id: i64) -> LogKey {
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn a_deep_page_seeks_to_the_cursor_instead_of_scanning_earlier_pages() {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
     let pool = crate::test_support::pool().await;
-    sqlx::query("CREATE INDEX test_log_order ON audit_log(created_at, id)")
-        .execute(&pool)
-        .await
-        .unwrap();
     sqlx::query(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
         INSERT INTO audit_log(action, created_at, scope_key)
@@ -95,24 +87,12 @@ async fn a_deep_page_seeks_to_the_cursor_instead_of_scanning_earlier_pages() {
     .execute(&pool)
     .await
     .unwrap();
-    let steps = Arc::new(AtomicUsize::new(0));
-    let counter = steps.clone();
-    pool.acquire()
-        .await
-        .unwrap()
-        .lock_handle()
-        .await
-        .unwrap()
-        .set_progress_handler(100, move || {
-            counter.fetch_add(1, Ordering::Relaxed);
-            true
-        });
+    let take_steps = super::count_steps(&pool).await;
     let mut reader = LogReader::begin(&pool).await.unwrap();
     let r = &mut reader;
     for (order, near, far) in [(LogOrder::Desc, 100, 9900), (LogOrder::Asc, 9900, 100)] {
         let mut work = Vec::new();
         for offset in [near, far] {
-            steps.store(0, Ordering::Relaxed);
             let rows = page(
                 r,
                 7,
@@ -123,7 +103,7 @@ async fn a_deep_page_seeks_to_the_cursor_instead_of_scanning_earlier_pages() {
             )
             .await;
             assert_eq!(rows.len(), 50);
-            work.push(steps.load(Ordering::Relaxed));
+            work.push(take_steps());
         }
         eprintln!("{order:?} near and far page work in hundreds of SQLite VM steps: {work:?}");
         assert!(

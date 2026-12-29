@@ -76,11 +76,16 @@ pub(super) fn push_window(
         }
         let time = key.at.div_euclid(col.unit);
         let same_source = col.rank == key.category;
+        // SQLite uses the COALESCE index for ordering but cannot seek on
+        // the expression inside a row comparison. Give it the inclusive
+        // cursor time as well. The strict row bound still breaks ties.
+        let seek_time =
+            (cfg!(feature = "sqlite") && col.rank == LogCategory::Encode).then_some(time);
         match order {
             LogOrder::Desc if upper.is_none_or(|until| time <= until) => {
                 if same_source {
                     push_row_bound(query, col, key, time, " < ")?;
-                    upper = None;
+                    upper = seek_time;
                 } else {
                     upper = Some(if col.rank < key.category {
                         time
@@ -92,7 +97,7 @@ pub(super) fn push_window(
             LogOrder::Asc if lower.is_none_or(|since| time >= since) => {
                 if same_source {
                     push_row_bound(query, col, key, time, " > ")?;
-                    lower = None;
+                    lower = seek_time;
                 } else {
                     lower = Some(if col.rank > key.category {
                         at_least(key.at, col.unit)
