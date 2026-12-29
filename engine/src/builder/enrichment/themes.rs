@@ -199,7 +199,14 @@ impl ThemeInputs {
             return Ok(false);
         }
         for name in &self.used {
-            if self.directories.contains(name) != now.directories.contains(name)
+            // A new directory had no overrides in the preload. Only a valid
+            // manifest could make a dormant override take effect.
+            let uncaptured_override = !self.directories.contains(name)
+                && now
+                    .manifests
+                    .get(name)
+                    .is_some_and(|defaults| defaults.structure.is_some());
+            if uncaptured_override
                 || self.effective_structure(name, &self.structure_overrides)
                     != now.effective_structure(name, &self.structure_overrides)
             {
@@ -352,5 +359,30 @@ mod tests {
     #[tokio::test]
     async fn build_lock_empty_manifest_activates_dormant_override() {
         adding_empty_manifest(true).await;
+    }
+
+    #[test]
+    fn build_lock_standalone_directory_without_manifest_keeps_structure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let folder = dir.join("editorial");
+        let capture = || {
+            let mut themes = ThemeInputs::read(dir).unwrap();
+            themes.include_structures(vec![], &["editorial".into()]);
+            themes
+        };
+        let missing = capture();
+        fs::create_dir(&folder).unwrap();
+        assert!(missing.unchanged(dir).unwrap());
+        fs::write(folder.join("theme.toml"), "invalid = [").unwrap();
+        assert!(missing.unchanged(dir).unwrap());
+        let malformed = capture();
+        fs::rename(&folder, dir.join("unused")).unwrap();
+        assert!(malformed.unchanged(dir).unwrap());
+
+        // A newly valid manifest can activate an override outside the capture.
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("theme.toml"), "name='Editorial'").unwrap();
+        assert!(!missing.unchanged(dir).unwrap());
     }
 }
