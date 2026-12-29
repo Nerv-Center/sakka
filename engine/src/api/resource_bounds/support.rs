@@ -338,7 +338,13 @@ pub(super) fn alone_with(
     let module = module.split_once("::").map_or(module, |(_, path)| path);
     let name = format!("{module}::{test}");
     let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
-        .args([name.as_str(), "--exact", "--test-threads=1", "--nocapture"])
+        .args([
+            name.as_str(),
+            "--exact",
+            "--test-threads=1",
+            "--nocapture",
+            "--include-ignored",
+        ])
         .env(ALONE, "1")
         .envs(prepare())
         .output()

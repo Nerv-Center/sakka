@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CategoryDeletion",
+  "type": "object",
+  "properties": {
+    "acting_name": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string"
+    },
+    "ended_at": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "moved_to_general": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "moved_to_target": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "phase": {
+      "type": "string"
+    },
+    "remaining": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "space": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "state": {
+      "type": "string"
+    },
+    "stop_detail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stop_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_category": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_category_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_space": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_space_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "waiting_since": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    }
+  },
+  "required": [
+    "id",
+    "space",
+    "category",
+    "state",
+    "phase",
+    "acting_name",
+    "started_at",
+    "moved_to_general",
+    "moved_to_target",
+    "remaining"
+  ]
+}

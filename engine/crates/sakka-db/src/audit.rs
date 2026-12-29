@@ -52,6 +52,7 @@ pub mod actions {
     pub const CATEGORY_CREATE: &str = "category.create";
     pub const CATEGORY_UPDATE: &str = "category.update";
     pub const CATEGORY_DELETE: &str = "category.delete";
+    pub const CATEGORY_DELETE_KEPT: &str = "category.delete_kept";
     pub const THEME_CREATE: &str = "theme.create";
     pub const THEME_DELETE: &str = "theme.delete";
     pub const THEME_UPDATE: &str = "theme.update";

@@ -284,3 +284,8 @@ describe('audit user identity', () => {
     expect(auditToLogEntries([{ ...row, user_id: 4 }], t)[0]!.actor).toBe('User #3')
   })
 })
+
+it('has a sentence for a kept category delete', () => {
+  expect(AUDIT_EVENT_KEYS).toContain('category.delete_kept')
+  expect(auditEventMessageKey('category.delete_kept')).toBe('pages.logsPage.events.category_delete_kept')
+})

@@ -396,6 +396,73 @@ async fn text_is_saved_after_the_first_publication_failed() {
     assert_eq!(json(response).await["draft"], false);
 }
 
+#[tokio::test]
+async fn quick_edit_after_a_failed_first_publication() {
+    async fn entry(state: &Arc<AppState>, token: &str) -> serde_json::Value {
+        let request = crate::api::rbac_http_test::get_request("/spaces/news/posts", Some(token));
+        let response = crate::api::router(state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let rows = json(response).await;
+        assert_eq!(rows[0]["slug"], "entry");
+        rows[0].clone()
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, first) = fixture(&tmp, "public", false).await;
+    let _builds = hold_builds(&state);
+    let response = quick_edit(&state, &token, serde_json::json!({"draft": false})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json(response).await["draft"], false);
+    let operation: String = sqlx::query_scalar(
+        "SELECT o.id FROM publication_operations o \
+         JOIN post_publication_claims c ON c.operation_id=o.id \
+         WHERE c.post_id=$1 AND o.status='queued'",
+    )
+    .bind(&first.post_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+
+    let queued = document(&state, owner, &first.post_id).await;
+    assert!(!queued.document.metadata.draft);
+    assert_eq!(queued.status.state, post_documents::PostState::Draft);
+    assert!(queued.live_version.is_none());
+    assert!(queued.published_revision.is_none());
+    assert!(queued.schedule.is_none());
+    let row = entry(&state, &token).await;
+    assert_eq!(row["status"], serde_json::json!(queued.status));
+
+    fail_build(&state, &operation).await;
+    assert_eq!(waiting_publications(&state).await, 0);
+    assert_eq!(document(&state, owner, &first.post_id).await, queued);
+    assert_eq!(entry(&state, &token).await, row);
+
+    // Quick Edit sends only the title. The answer carries the working copy's draft flag.
+    let text = serde_json::json!({"title": "Edited"});
+    let response = quick_edit(&state, &token, text).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json(response).await["draft"], false);
+    let after_quick_edit = document(&state, owner, &first.post_id).await;
+    assert!(!after_quick_edit.document.metadata.draft);
+    let edited = entry(&state, &token).await;
+    assert_eq!(edited["title"], "Edited");
+    assert_eq!(edited["status"]["state"], "draft");
+
+    // A sender that still expects a published post learns it is a draft.
+    let text = serde_json::json!({"title": "Edited again", "expected_state": just_published()});
+    let response = quick_edit(&state, &token, text).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json(response).await["draft"], true);
+    let head = document(&state, owner, &first.post_id).await;
+    assert!(!head.document.metadata.draft);
+    assert_eq!(head.document.metadata.title, "Edited again");
+    assert_eq!(head.status.state, post_documents::PostState::Draft);
+    assert_eq!(publications(&state).await, 1);
+}
+
 /// Somebody else published the draft from before the save of a post, between that
 /// save and its publication, so this publication waits for theirs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
-use std::time::Duration;
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 pub(crate) struct WriteGate {
@@ -83,7 +82,7 @@ async fn wait(mut file: File, exclusive: bool) -> Result<File> {
         match result {
             Ok(()) => return Ok(file),
             Err(error) if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
-                tokio::time::sleep(Duration::from_millis(25)).await;
+                tokio::time::sleep(crate::project_lock::LOCK_POLL).await;
             }
             Err(error) => return Err(error.into()),
         }

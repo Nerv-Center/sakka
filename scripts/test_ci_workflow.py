@@ -34,6 +34,37 @@ class VerdictTests(unittest.TestCase):
     def test_a_workflow_whose_named_steps_succeeded_passes(self):
         self.assertEqual('pass', verdict(pipeline(), 'postgres', STEPS)[0])
 
+    def test_duplicates_and_failures_of_unrequired_steps_are_ignored(self):
+        answer = pipeline()
+        answer['workflows'][1]['children'].append({'name': 'clone', 'state': 'failure'})
+        self.assertEqual(('pass', ''), verdict(answer, 'postgres', STEPS))
+
+    def test_invalid_workflow_and_step_lists_fail(self):
+        for value in (1, {}, 'steps'):
+            with self.subTest(value=value):
+                answer = pipeline()
+                answer['workflows'][1]['children'] = value
+                self.assertEqual(('fail', 'invalid workflow postgres: children must be a list'),
+                                 verdict(answer, 'postgres', STEPS))
+                self.assertEqual(('fail', 'invalid pipeline: workflows must be a list'),
+                                 verdict({'workflows': value}, 'postgres', STEPS))
+
+    def test_invalid_entries_fail_even_alongside_valid_results(self):
+        for entry in (None, {}, {'name': [], 'state': 'success'}, {'name': ' ', 'state': 'success'},
+                      {'name': 'postgres', 'state': []}, {'name': 'other', 'state': ''},
+                      {'name': 'other'}, {'state': 'success'}):
+            with self.subTest(entry=entry):
+                answer = pipeline()
+                answer['workflows'].append(entry)
+                result, message = verdict(answer, 'postgres', STEPS)
+                self.assertEqual('fail', result)
+                self.assertIn('invalid workflow', message)
+                answer = pipeline()
+                answer['workflows'][1]['children'].append(entry)
+                result, message = verdict(answer, 'postgres', STEPS)
+                self.assertEqual('fail', result)
+                self.assertIn('invalid step', message)
+
     def test_a_workflow_that_ended_otherwise_fails_with_its_state(self):
         for state in ('failure', 'killed', 'error', 'skipped', 'declined', 'canceled'):
             with self.subTest(state=state):
@@ -73,6 +104,19 @@ class WaitTests(unittest.TestCase):
             return answer
         code = main(list(argv), environ, fetch=fetch, sleep=sleeps.append, out=out)
         return code, urls, sleeps, out.getvalue()
+
+    def test_duplicate_required_steps_fail_immediately_in_either_order(self):
+        for first, last in (('failure', 'success'), ('success', 'failure'), ('success', 'success')):
+            with self.subTest(first=first, last=last):
+                answer = pipeline(steps={STEPS[0]: first, STEPS[1]: 'success'})
+                children = answer['workflows'][1]['children']
+                children.append({'name': STEPS[0], 'state': last})
+                self.assertEqual((1, [URL], [], f'workflow postgres has duplicate step {STEPS[0]}\n'),
+                                 self.run_main([answer]))
+
+    def test_invalid_workflow_state_ends_the_wait(self):
+        self.assertEqual((1, [URL], [], 'invalid workflow: expected a nonblank name and state\n'),
+                         self.run_main([pipeline([])]))
 
     def test_it_reads_this_pipeline_until_the_workflow_passes(self):
         code, urls, sleeps, out = self.run_main([pipeline('pending'), pipeline('running'), pipeline('running'),

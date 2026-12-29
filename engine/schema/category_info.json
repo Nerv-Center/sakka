@@ -9,6 +9,9 @@
         "null"
       ]
     },
+    "deleting": {
+      "type": "boolean"
+    },
     "description": {
       "type": [
         "string",

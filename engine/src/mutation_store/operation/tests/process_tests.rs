@@ -3,74 +3,21 @@
 
 use super::*;
 use crate::mutation_store::recovery;
+use crate::mutation_store::test_support::{child_pool, child_test_command, pending_journals};
 use std::io::Write;
-use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 const DIRECTORY: &str = "SAKKA_TEST_MUTATION_CHILD_DIR";
 const PHASE: &str = "SAKKA_TEST_MUTATION_CHILD_PHASE";
-#[cfg(feature = "postgres")]
-const DATABASE: &str = "SAKKA_TEST_MUTATION_CHILD_DATABASE";
-#[cfg(feature = "postgres")]
-const SCHEMA: &str = "SAKKA_TEST_MUTATION_CHILD_SCHEMA";
 
-async fn child_command(project: &Path, _pool: &Pool, phase: &str) -> tokio::process::Command {
-    let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+async fn child_command(project: &Path, pool: &Pool, phase: &str) -> tokio::process::Command {
+    let mut command = child_test_command(
+        "mutation_store::operation::tests::process_tests::process_child",
+        pool,
+    )
+    .await;
+    command.env(DIRECTORY, project).env(PHASE, phase);
     command
-        .args([
-            "--exact",
-            "mutation_store::operation::tests::process_tests::process_child",
-            "--nocapture",
-        ])
-        .env(DIRECTORY, project)
-        .env(PHASE, phase)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(feature = "postgres")]
-    {
-        let (database, schema): (String, String) =
-            sqlx::query_as("SELECT current_database(), current_schema()")
-                .fetch_one(_pool)
-                .await
-                .unwrap();
-        command.env(DATABASE, database).env(SCHEMA, schema);
-    }
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    command
-}
-
-async fn existing_pool(project: &Path) -> Pool {
-    #[cfg(feature = "sqlite")]
-    {
-        sakka_db::init(project).await.unwrap()
-    }
-    #[cfg(feature = "postgres")]
-    {
-        let _ = project;
-        let database = std::env::var(DATABASE).unwrap();
-        let schema = std::env::var(SCHEMA).unwrap();
-        let identifier = |name: &str| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-        // The parent's fixture is a database of its own or a schema in the
-        // shared test database.
-        assert!(
-            identifier(&database)
-                && identifier(&schema)
-                && (database.starts_with("owned_test_") || schema.starts_with("owned_test_"))
-        );
-        let options = std::env::var("SAKKA_TEST_DATABASE_URL")
-            .unwrap()
-            .parse::<sqlx::postgres::PgConnectOptions>()
-            .unwrap()
-            .database(&database)
-            .options([("search_path", schema.as_str())]);
-        sqlx::postgres::PgPoolOptions::new()
-            .max_connections(4)
-            .connect_with(options)
-            .await
-            .unwrap()
-    }
 }
 
 #[tokio::test]
@@ -101,11 +48,11 @@ async fn process_exit_before_and_after_commit_recovers_from_sql_receipts() {
             "before"
         };
         assert_eq!(value(&pool).await, expected);
-        assert_eq!(journal::pending(tmp.path()).unwrap().len(), 1);
+        assert_eq!(pending_journals(tmp.path()), 1);
         recovery::recover(tmp.path(), &pool).await.unwrap();
         assert_eq!(std::fs::read(&source).unwrap(), expected.as_bytes());
         assert_eq!(value(&pool).await, expected);
-        assert!(journal::pending(tmp.path()).unwrap().is_empty());
+        assert_eq!(pending_journals(tmp.path()), 0);
     }
 }
 
@@ -154,7 +101,7 @@ async fn unavailable_database_retains_ownership_until_process_restart() {
         b"before"
     );
     assert_eq!(value(&pool).await, "before");
-    assert!(journal::pending(tmp.path()).unwrap().is_empty());
+    assert_eq!(pending_journals(tmp.path()), 0);
 }
 
 #[tokio::test]
@@ -163,7 +110,7 @@ async fn process_child() {
         return;
     };
     let phase = std::env::var(PHASE).unwrap();
-    let pool = existing_pool(&project).await;
+    let pool = child_pool(&project).await;
     let db = pool.clone();
     run(project, pool, move |operation| async move {
         let mut tx = begin(&db, &operation).await;

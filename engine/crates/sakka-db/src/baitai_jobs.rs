@@ -450,7 +450,7 @@ pub async fn claim_next(
     // needs FOR UPDATE SKIP LOCKED so two polling workers never select one row.
     let sql = format!(
         "UPDATE baitai_jobs
-            SET status = 'processing', claimed_by = $2, claimed_at = $3, claim_token = $4
+            SET status = 'processing', progress = 0, claimed_by = $2, claimed_at = $3, claim_token = $4
           WHERE id = (
               SELECT j.id FROM baitai_jobs j
                WHERE {claimable}{kind_clause}

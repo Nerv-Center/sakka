@@ -3,6 +3,7 @@ import { ref, watch, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SpaceInfo, CategoryInfo } from '@/api/types'
 import { listSpaces, listCategories, createCategory } from '@/api/client'
+import { destinationCategories } from '@/api/categories'
 import { useAuth } from '@/composables/useAuth'
 import { getWritableSpaceSlugs } from '@/composables/useSpaceRole'
 import { spaceOptions } from '@/utils/space-options'
@@ -68,7 +69,7 @@ watch(selectedSpace, async (space) => {
     return
   }
   try {
-    categories.value = await listCategories(space)
+    categories.value = destinationCategories(await listCategories(space))
     // Auto-select initial category if it matches
     if (props.initialCategory) {
       const match = categories.value.find(c => c.slug === props.initialCategory)
