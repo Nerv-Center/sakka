@@ -108,6 +108,7 @@ async fn check_posts(
         .join(target_space)
         .join(target_category);
     check_destinations(&slugs, &selected, &target_dir, &general_dir)
+        .await
         .map_err(|reason| reason.request_error())?;
 
     let mut conn = state.pool.acquire().await?;
@@ -119,16 +120,9 @@ async fn check_posts(
         .collect::<Vec<_>>();
     let managed = sakka_db::posts::managed_slugs_in_category_in(&mut conn, space, slug).await?;
     drop(conn);
-    for post in &fileless {
-        let destination = if selected.contains(post) {
-            &target_dir
-        } else {
-            &general_dir
-        };
-        if destination.join(format!("{post}.typ")).exists() {
-            return Err(step::StopReason::AddressInUse(post.clone()).request_error());
-        }
-    }
+    check_destinations(&fileless, &selected, &target_dir, &general_dir)
+        .await
+        .map_err(|reason| reason.request_error())?;
     let cross_space = !selected.is_empty() && target_space != space;
     if let Some(reason) = step::find_conflict(
         &slugs,
