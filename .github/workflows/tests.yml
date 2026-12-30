@@ -352,7 +352,7 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors -o nasm.zip \
             https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip
           echo "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7 *nasm.zip" | sha256sum -c
-          unzip -q nasm.zip
+          python -m zipfile -e nasm.zip .
           cygpath -w "$PWD/nasm-3.02" >> "$GITHUB_PATH"
       - run: rustup component add clippy
       - run: python scripts/_cargo_snapshot.py restore
