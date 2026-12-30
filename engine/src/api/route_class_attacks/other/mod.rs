@@ -7,3 +7,4 @@
 //! or overwritten by a later save. The two-router setup in `quota_pair` is
 //! shared with the sign-in protocol tests.
 
+mod secrets_file;

@@ -307,7 +307,8 @@ pub fn try_commit(project_dir: &Path, message: &str) {
                 eprintln!("Warning: git commit failed: {}", e);
             }
         }
-        _ => {}
+        Ok(_) => {}
+        Err(e) => eprintln!("Warning: git commit skipped: {}", e),
     }
 }
 
@@ -320,7 +321,8 @@ pub fn try_squash_and_commit(project_dir: &Path, rel_path: &str, message: &str) 
                 eprintln!("Warning: git squash commit failed: {}", e);
             }
         }
-        _ => {}
+        Ok(_) => {}
+        Err(e) => eprintln!("Warning: git squash commit skipped: {}", e),
     }
 }
 
