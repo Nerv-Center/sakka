@@ -7,17 +7,22 @@
 //! row; asked for after rows the delete's cascade updates, it deadlocks with
 //! the delete. Each test races the user's request against the delete through
 //! the router, many rounds in both start orders, and fails on a 500 or on a
-//! pair that does not finish. They run on either database.
+//! pair that does not finish. From round to round the second request starts
+//! later, until the first has had the time it takes alone, so the two meet at
+//! every step of the first. They run on either database.
 
 use crate::api::rbac_http_test::{create_test_user, grant_space_role, make_state, seed_space};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use sakka_db::test_support::HANG_LIMIT;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tower::ServiceExt;
 
 /// Rounds per start order.
 const ROUNDS: usize = 150;
+/// Requests sent alone per start order, to see how long the first one takes.
+const ALONE: usize = 6;
 const SPACE: &str = "lockorder";
 
 struct Race {
@@ -90,28 +95,34 @@ impl Race {
         (id, session)
     }
 
-    /// Race `own` against deleting `user`, `own` started first when
-    /// `own_first`. Returns the status `own` got, or a failure.
+    fn delete_user(&self, user: i64) -> Request<Body> {
+        request(
+            Method::DELETE,
+            &format!("/admin/users/{user}"),
+            &self.admin,
+            None,
+        )
+    }
+
+    /// Race `own` against deleting `user`. `own` starts first when
+    /// `own_first`, the other one `delay` later. Returns the status `own` got,
+    /// or a failure.
     async fn race(
         &self,
         user: i64,
         own: Request<Body>,
         own_first: bool,
+        delay: Duration,
     ) -> Result<StatusCode, String> {
-        let delete = request(
-            Method::DELETE,
-            &format!("/admin/users/{user}"),
-            &self.admin,
-            None,
-        );
+        let delete = self.delete_user(user);
         let barrier = Arc::new(tokio::sync::Barrier::new(2));
-        let spawn = |request: Request<Body>, delay: bool| {
+        let spawn = |request: Request<Body>, delay: Duration| {
             let barrier = barrier.clone();
             let app = crate::api::router(self.state.clone());
             tokio::spawn(async move {
                 barrier.wait().await;
-                if delay {
-                    tokio::task::yield_now().await;
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
                 }
                 tokio::time::timeout(HANG_LIMIT, async {
                     use http_body_util::BodyExt;
@@ -123,8 +134,13 @@ impl Race {
                 .await
             })
         };
-        let own = spawn(own, !own_first);
-        let delete = spawn(delete, own_first);
+        let (own_delay, delete_delay) = if own_first {
+            (Duration::ZERO, delay)
+        } else {
+            (delay, Duration::ZERO)
+        };
+        let own = spawn(own, own_delay);
+        let delete = spawn(delete, delete_delay);
         let (own, delete) = (own.await.unwrap(), delete.await.unwrap());
         match (own, delete) {
             (Ok((own, _)), Ok((delete, _)))
@@ -142,10 +158,31 @@ async fn run(label: &str, prepare: impl AsyncFn(&Race, usize, &str, i64, &str) -
     let mut failures = Vec::new();
     let mut statuses = std::collections::BTreeMap::<u16, usize>::new();
     for (order, own_first) in [("own", true), ("delete", false)] {
+        let mut alone = Duration::ZERO;
+        for round in ROUNDS..ROUNDS + ALONE {
+            let (user, session) = race.member(round, order).await;
+            let own = prepare(&race, round, order, user, &session).await;
+            let first = if own_first {
+                own
+            } else {
+                race.delete_user(user)
+            };
+            let started = Instant::now();
+            let (status, body) = race.send(first).await;
+            assert!(
+                status.is_success(),
+                "{label}, {order} alone: {status} {body}"
+            );
+            // The first ones also open connections and prepare statements.
+            if round >= ROUNDS + ALONE / 2 {
+                alone = alone.max(started.elapsed());
+            }
+        }
         for round in 0..ROUNDS {
             let (user, session) = race.member(round, order).await;
             let own = prepare(&race, round, order, user, &session).await;
-            match race.race(user, own, own_first).await {
+            let delay = alone.mul_f64(round as f64 / (ROUNDS - 1) as f64);
+            match race.race(user, own, own_first, delay).await {
                 Ok(status) => *statuses.entry(status.as_u16()).or_default() += 1,
                 Err(failure) => failures.push(format!("{order} first, round {round}: {failure}")),
             }
