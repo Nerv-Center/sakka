@@ -11,3 +11,4 @@ mod global_token;
 pub(super) mod quota_pair;
 mod secret_inventory;
 mod secrets_file;
+mod svg_media;

@@ -303,6 +303,12 @@ pub(super) async fn serve_media(
         return StatusCode::NOT_FOUND.into_response();
     }
     let headers = response.headers_mut();
+    if can_run_scripts(&content_type) {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(STORED_DOCUMENT_CSP),
+        );
+    }
     headers.insert(header::CONTENT_TYPE, content_type);
     if is_convertible {
         headers.insert(header::VARY, HeaderValue::from_static("Accept"));
@@ -314,6 +320,20 @@ pub(super) async fn serve_media(
         );
     }
     response
+}
+
+/// The policy for a stored drawing or document that a reader opens by itself.
+/// It keeps its styles and embedded pictures, and runs no script even when the
+/// site's own policy allows scripts in pages.
+const STORED_DOCUMENT_CSP: &str =
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+
+/// Whether a browser runs the scripts in a file of this type: HTML, and XML
+/// such as SVG.
+fn can_run_scripts(content_type: &HeaderValue) -> bool {
+    content_type
+        .to_str()
+        .is_ok_and(|kind| kind.contains("html") || kind.contains("xml"))
 }
 
 /// The file at `path`, or the part of it that a `Range` header asks for.
