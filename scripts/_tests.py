@@ -35,7 +35,7 @@ The engine scope also runs the tests of S3 storages, in sakka-media and in
 sakka, with the s3 feature, which the workspace build leaves off: in a run
 without a part, and with --bin-tests other or all. Codeberg's test-engine
 step runs --no-bin-tests, so Codeberg never compiles those builds; the local
-release check runs them with --bin-tests other.
+release check and GitHub run them with --bin-tests other.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
@@ -92,13 +92,16 @@ ENGINE_PROBE = ("-p", "sakka")
 PROBE_VARIABLE = "SAKKA_TEST_COMPILER_PROBE"
 # The unit tests of binary targets, run by --bin-tests.
 BIN_TESTS = ("--bins",)
-# CI runs the binaries' unit tests in these groups, each in a step of its own
-# beside the others. A named group runs the tests whose names contain one of
-# its prefixes; OTHER_BIN_TESTS runs every test no named group selects, and
-# the one-worker pass for every isolated test, named groups included. Move a
-# module here when its tests make one group much longer than the rest.
+# The binaries' unit tests run in these groups: in the local release check each
+# in a step of its own, on GitHub each on its own machine. A named group
+# runs the tests whose names contain one of its prefixes, except those that an
+# earlier group selects, so a group inside another one's module comes first;
+# OTHER_BIN_TESTS runs every test no named group selects, and the one-worker
+# pass for every isolated test, named groups included. Move a module here when
+# its tests make one group much longer than the rest.
 BIN_TEST_GROUPS = {
     "read-access-walk": ("api::read_access_walk::",),
+    "write-after-cancellation": ("api::write_after_revocation::cancellation::",),
     "write-after-revocation": ("api::write_after_revocation::",),
 }
 ALL_BIN_TESTS = "all"

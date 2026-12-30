@@ -1,4 +1,8 @@
-# Sakka CI — test on every push, build + sign + release on tags.
+# Sakka CI — check, build, sign and release a version tag.
+#
+# A push starts nothing here. GitHub tests every branch pushed to Codeberg
+# (.github/workflows/tests.yml) and reads the checks' commands from this file
+# and .woodpecker/postgres.yml, so a change to a step changes both.
 #
 # Each pipeline runs two workflows side by side: this one, and
 # .woodpecker/postgres.yml with the PostgreSQL tests. Each workflow has its own
@@ -6,12 +10,7 @@
 # agent. A workflow cannot read the other's files or depend on its steps.
 #
 # Pipeline strategy:
-#   Every push:         editor WASM build; then web lint, tests and audit,
-#                       schema checks, frontend build
-#   Rust-side changes:  Rust format check, clippy, cargo audits and the
-#                       engine tests outside the binaries (paths under
-#                       variables), and the PostgreSQL workflow
-#   Tags only:          editor WASM and frontend builds; then all checks and the
+#   Tags:               editor WASM and frontend builds; then all checks and the
 #                       binary builds side by side; then the wait for the
 #                       PostgreSQL workflow; then sign; then release beside the
 #                       upload of tools built from source
@@ -19,7 +18,9 @@
 #                       tests and clippy run with its s3 feature, and the browser
 #                       tests run in `just check release` from ci/release-check.yml,
 #                       which Woodpecker never reads. Every push of main needs a
-#                       passed local check of its tree.
+#                       passed local check of its tree. GitHub runs the
+#                       binaries' unit tests too, with sakka-media's s3 tests.
+#   Manual, RELEASE_TAG: complete an existing version's image.
 #   Manual, COMPILE_CACHE=refresh or check: every tag step that neither signs
 #                       nor publishes, to fill the compile cache or to check
 #                       its hits (scripts/_compile_cache.py).
@@ -30,12 +31,6 @@
 # Tag runs must fit in the repository's 60-minute limit on Codeberg.
 
 when:
-  - event: push
-    # Skip docs-only commits (no code change to test) and chore(version)
-    # commits (cog's pre_bump_hooks already ran the full audit + test +
-    # build suite locally; CI re-runs them on the tag, so the push event
-    # for the bump commit is redundant).
-    evaluate: 'not (CI_COMMIT_MESSAGE matches "^(docs:|chore[(]version[)]:)")'
   - event: tag
     # Single-version monorepo: tags are X.Y.Z (no engine-/web- prefix).
     # The split-package cog config was collapsed; old engine-/web- tags
@@ -51,38 +46,9 @@ when:
     evaluate: 'COMPILE_CACHE in ["refresh", "check"]'
 
 variables:
-  # The Rust steps (check-format, check-clippy, audit-deps and test-engine)
-  # run on a push only when it changes one of these paths. The only file under
-  # web/ they read is web/e2e/data/css-standard.json, which a sakka-css test
-  # compares with the generated standard. Tags ignore path conditions and run
-  # every step.
-  # test-web has no path filter, because it reads engine/schema,
-  # engine/scaffold and engine/src/api/components.rs.
-  #
-  # Woodpecker takes a push's changed files from the Forgejo push webhook,
-  # which lists at most 15 commits by default. For a longer push, put [ALL] in
-  # the last commit's message to run every step.
-  #
-  # .woodpecker/postgres.yml runs on a push for the same paths; its workflow
-  # condition repeats this list, because YAML anchors do not reach another file.
-  - &rust_changes
+  # The checks and what they need. A compile cache run runs them as well.
+  - &release_checks
     - event: tag
-    - event: push
-      path:
-        include:
-          - 'engine/**'
-          - 'Cargo.toml'
-          - 'Cargo.lock'
-          - 'rust-toolchain.toml'
-          - '.cargo/**'
-          - 'clippy.toml'
-          - 'deny.toml'
-          - 'supply-chain/**'
-          - 'scripts/**'
-          - 'web/e2e/data/css-standard.json'
-          - '.woodpecker/**'
-          - 'ci/**'
-        ignore_message: '[ALL]'
     - *compile_cache_runs
 
   # Retry the initial workspace fetch and independent tool downloads.
@@ -90,19 +56,17 @@ variables:
     CARGO_NET_RETRY: "20"
 
 steps:
-  # Required even for web-only pushes. Both WASM builds need locked sources.
+  # Both WASM builds and every Rust step need the locked sources.
   fetch-cargo:
     image: rust:1.100.0-bookworm
-    when:
-      - event: [push, tag]
-      - *compile_cache_runs
+    when: *release_checks
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
       - python3 scripts/_cargo_snapshot.py prepare
     depends_on: []
 
-  # ── Editor WASM assets (push + tag) ────────────────────────────────────
+  # ── Editor WASM assets ───────────────────────────────────────────────
   # The frontend build, the web tests and the browser tests read both modules:
   # target/editor-syntax (the parser) and target/post-file (the post file
   # builder). The two steps build them side by side. The post file builds in
@@ -112,9 +76,7 @@ steps:
 
   build-editor-syntax:
     image: rust:1.100.0-bookworm
-    when:
-      - event: [push, tag]
-      - *compile_cache_runs
+    when: *release_checks
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq python3
@@ -129,9 +91,7 @@ steps:
 
   build-post-file:
     image: rust:1.100.0-bookworm
-    when:
-      - event: [push, tag]
-      - *compile_cache_runs
+    when: *release_checks
     environment:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/wasm-post-file
@@ -145,16 +105,16 @@ steps:
       - SAKKA_WASM_BINDGEN=target/tools/post-file/wasm-bindgen python3 scripts/_editor_syntax.py post-file
     depends_on: [fetch-cargo]
 
-  # ── Compile cache (Rust-side changes) ──────────────────────────────────
+  # ── Compile cache ─────────────────────────────────────────────────────
   # Unpacks the pinned sccache snapshots of the third-party crates that
-  # check-clippy and test-engine compile, and on a tag or a compile cache run
-  # the release builds', into target/compile-cache (scripts/_compile_cache.py). A snapshot that is
+  # check-clippy, test-engine and the release builds compile, into
+  # target/compile-cache (scripts/_compile_cache.py). A snapshot that is
   # missing or does not fit prints a warning and that build compiles every
   # crate; the script ends successfully either way. It runs beside the WASM
   # builds, which take longer, so its download costs no time.
   restore-compile-cache:
     image: rust:1.100.0-bookworm
-    when: *rust_changes
+    when: *release_checks
     failure: ignore
     environment:
       <<: *cargo_network
@@ -166,12 +126,10 @@ steps:
         from_secret: compile_cache_account_id
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3
-      - CONFIGURATIONS="clippy dev"
-      - if [ "$CI_PIPELINE_EVENT" != push ]; then CONFIGURATIONS="$CONFIGURATIONS release-amd64 release-arm64"; fi
-      - python3 scripts/_compile_cache.py restore $CONFIGURATIONS
+      - python3 scripts/_compile_cache.py restore clippy dev release-amd64 release-arm64
     depends_on: []
 
-  # ── Frontend for the release binaries (tags) ───────────────────────────
+  # ── Frontend for the release binaries ──────────────────────────────────
   # Cargo embeds web/dist while it compiles the sakka crate. If web/dist is
   # missing, engine/build.rs writes a placeholder page and the build still
   # succeeds, so no binary build may start before this step has finished.
@@ -188,24 +146,22 @@ steps:
       - pnpm run build
     depends_on: [build-editor-syntax, build-post-file]
 
-  # ── Checks (push + tag; Rust steps only for Rust-side changes) ─────────
+  # ── Checks ────────────────────────────────────────────────────────────
   # Only test-web reads the editor WASM modules, and it reads both.
   # check-format, check-clippy, audit-deps and test-engine read neither; they
   # wait for both as well so that they all share a stage: a check in an
   # earlier stage would delay everything after it until the check had
-  # finished. On a tag the same applies to build-web and the binary builds.
-  # build-web does not exist on a push, so that dependency is optional and
-  # drops away there.
+  # finished. The same applies to build-web and the binary builds.
 
   check-format:
     image: rust:1.100.0-bookworm
-    when: *rust_changes
+    when: *release_checks
     environment: *cargo_network
     commands:
       # The image installs the minimal rustup profile, which has no rustfmt.
       - rustup component add rustfmt
       - CARGO_NET_OFFLINE=true cargo fmt --all --check
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, build-web]
 
   # Lints every feature set CI builds with scripts/_clippy.py, among them
   # sakka with no features. It has its own target directory because
@@ -216,7 +172,7 @@ steps:
   # ci/release-check.yml makes them locally.
   check-clippy:
     image: rust:1.100.0-bookworm
-    when: *rust_changes
+    when: *release_checks
     environment:
       <<: *cargo_network
       CARGO_TARGET_DIR: target/clippy
@@ -228,11 +184,11 @@ steps:
       - eval "$(python3 scripts/_compile_cache.py env clippy)"
       - python3 scripts/_clippy.py --runs hosted
       - python3 scripts/_compile_cache.py stats clippy
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}, restore-compile-cache]
+    depends_on: [build-editor-syntax, build-post-file, build-web, restore-compile-cache]
 
   audit-deps:
     image: rust:1.100.0-bookworm
-    when: *rust_changes
+    when: *release_checks
     environment: *cargo_network
     commands:
       # A cargo-vet build from source audits its lockfile with cargo-audit.
@@ -247,11 +203,11 @@ steps:
       - cargo deny --offline check
       - cargo audit --db "$ADVISORY_DB" --no-fetch
       - cargo vet --locked
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, build-web]
 
   test-engine:
     image: rust:1.100.0-bookworm
-    when: *rust_changes
+    when: *release_checks
     environment: *cargo_network
     commands:
       - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml minisign nasm
@@ -269,22 +225,17 @@ steps:
       - python3 -W error -m unittest discover -s scripts -p 'test_web*.py'
       - python3 -W error -m unittest discover -s scripts -p 'test_helpers.py'
       - python3 scripts/_tests.py engine --no-bin-tests
-      # test-database-postgres in postgres.yml runs on a push only for the
-      # paths sakka-db compiles from; this build is the one to compare with.
-      - python3 scripts/_database_inputs.py --check
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
       - cargo test --workspace --locked export_ -- --ignored
       - python3 scripts/_compile_cache.py stats dev
       - git diff --exit-code -- engine/schema
       - test -z "$(git status --porcelain -- engine/schema)"
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}, restore-compile-cache]
+    depends_on: [build-editor-syntax, build-post-file, build-web, restore-compile-cache]
 
   test-web:
     image: node:22
-    when:
-      - event: [push, tag]
-      - *compile_cache_runs
+    when: *release_checks
     commands:
       - corepack enable
       - cd web
@@ -302,12 +253,7 @@ steps:
       # CSS health metrics for the project's theme CSS (Project Wallace).
       # Report-only — surfaces specificity/complexity/size, never fails the build.
       - pnpm analyze:css
-      # Building on every push catches frontend-side breakage before tag time.
-      # On a tag or a compile cache run, build-web has already run this build,
-      # and writing web/dist again would change what the binary builds embed
-      # while they compile.
-      - if [ "$CI_PIPELINE_EVENT" = push ]; then pnpm run build; fi
-    depends_on: [build-editor-syntax, build-post-file, {name: build-web, optional: true}]
+    depends_on: [build-editor-syntax, build-post-file, build-web]
 
   # ── Release builds (tags) ──────────────────────────────────────────────
   # Each build has its own Cargo target directory, because a cross build locks
@@ -531,25 +477,13 @@ steps:
       - python3 scripts/_compile_cache.py upload clippy dev release-amd64 release-arm64
     depends_on: [check-clippy, test-engine, build-amd64, build-arm64]
 
-  # The last step of a push: fails when more time has passed since this
-  # workflow started than TIME_BUDGET_MINUTES. The budgets are first estimates
-  # until pipelines with these steps have been measured; then each is about
-  # 1.3 times the slowest measured run. A change that makes CI faster lowers
-  # its budget in the same change; raising one needs the owner's approval.
-  check-ci-time:
-    image: alpine
-    when:
-      - event: push
-    environment:
-      TIME_BUDGET_MINUTES: "40"
-    commands:
-      - sh scripts/check-ci-time.sh
-    depends_on: [fetch-cargo, build-editor-syntax, build-post-file, test-web, {name: check-format, optional: true},
-                 {name: check-clippy, optional: true}, {name: audit-deps, optional: true},
-                 {name: test-engine, optional: true}, {name: restore-compile-cache, optional: true}]
-
-  # The same check on a tag runs after publication, so a failure marks only
-  # this step: the release is already out and is not built again over time.
+  # Fails when more time has passed since this workflow started than
+  # TIME_BUDGET_MINUTES. The budget is a first estimate until tag pipelines
+  # have been measured; then it is about 1.3 times the slowest measured run. A
+  # change that makes CI faster lowers the budget in the same change; raising
+  # it needs the owner's approval. The check runs after publication, so a
+  # failure marks only this step: the release is already out and is not built
+  # again over time.
   check-ci-time-tag:
     image: alpine
     when:
