@@ -3420,12 +3420,13 @@
     },
     "deleteCategoryModal": {
       "title": "Delete “{name}”",
-      "willBeRedistributed": "0 posts will be redistributed. | {n} post will be redistributed. | {n} posts will be redistributed.",
       "selectAll": "Select all",
       "draft": "Draft",
       "moveSelectedTo": "Move {count} selected to:",
-      "allMovedToGeneral": "0 posts will be moved to General. | {n} post will be moved to General. | {n} posts will be moved to General.",
-      "remainingMovedToGeneral": "0 remaining posts will be moved to General. | {n} remaining post will be moved to General. | {n} remaining posts will be moved to General.",
+      "posts": "{n} post | {n} posts",
+      "drafts": "{n} draft | {n} drafts",
+      "movedToGeneral": "{items} will be moved to General.",
+      "bothMovedToGeneral": "{posts} and {drafts} will be moved to General.",
       "cancel": "Cancel",
       "deleting": "Deleting...",
       "moveAndDelete": "Move & delete"
