@@ -8,19 +8,23 @@ use tower::ServiceExt;
 
 #[test]
 fn local_video_opt_in_is_exact_and_cannot_override_enforced_mode() {
-    use super::unconfined_video_allowed;
+    use super::local_video_tools_allowed;
     use baitai_media::confine::SandboxMode::{BestEffort, Enforced, Off};
     use std::ffi::OsStr;
 
     let enabled = Some(OsStr::new("1"));
     for mode in [Off, BestEffort] {
-        assert!(!unconfined_video_allowed(mode, None));
+        assert!(!local_video_tools_allowed(false, mode, None));
         for value in ["", "0", "true", "1 "] {
-            assert!(!unconfined_video_allowed(mode, Some(OsStr::new(value))));
+            let value = Some(OsStr::new(value));
+            assert!(!local_video_tools_allowed(false, mode, value));
         }
-        assert!(unconfined_video_allowed(mode, enabled));
+        assert!(local_video_tools_allowed(false, mode, enabled));
     }
-    assert!(!unconfined_video_allowed(Enforced, enabled));
+    assert!(!local_video_tools_allowed(false, Enforced, enabled));
+    for mode in [Off, BestEffort, Enforced] {
+        assert!(local_video_tools_allowed(true, mode, None));
+    }
 }
 
 #[tokio::test]
@@ -51,7 +55,7 @@ async fn video_upload_queues_the_worker_independently_of_local_tools() {
     let enforced =
         baitai_media::confine::sandbox_mode() == baitai_media::confine::SandboxMode::Enforced;
     let opted_in = std::env::var("SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS").as_deref() == Ok("1");
-    let local = !cfg!(any(windows, target_os = "macos")) || (opted_in && !enforced);
+    let local = cfg!(target_os = "linux") || (opted_in && !enforced);
     assert_eq!((work.thumbnail, work.probe), (local, local));
 }
 

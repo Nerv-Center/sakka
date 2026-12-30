@@ -258,10 +258,10 @@ pub enum SandboxMode {
     /// Confine when the kernel supports it; otherwise run unconfined with a
     /// warning (fail open). For old kernels that must still process media.
     BestEffort,
-    /// No confinement — run the tool as an ordinary child process. The default
-    /// off Linux: confinement is Linux-only by design (production runs on Linux;
-    /// other platforms are dev environments processing trusted local media), so
-    /// non-Linux development is never blocked.
+    /// No confinement: the tool runs as an ordinary child process. The default
+    /// off Linux, because confinement exists only there. On those systems the
+    /// server runs its video tools only when its environment sets
+    /// `SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS=1`.
     Off,
 }
 
@@ -272,8 +272,8 @@ pub enum SandboxMode {
 impl Default for SandboxMode {
     fn default() -> Self {
         // Linux is the only platform with a confinement mechanism wired up in
-        // this build, so it defaults closed. Other platforms default to Off so
-        // local development is not blocked by a sandbox that cannot be built.
+        // this build, so it defaults closed. Other platforms default to Off,
+        // because `Enforced` would refuse every tool there.
         #[cfg(target_os = "linux")]
         {
             SandboxMode::Enforced
