@@ -45,11 +45,13 @@ macro_rules! shards {
     };
 }
 
+mod access_loss;
 mod audit_failure;
 mod cancellation;
 pub(in crate::api) mod check_points;
 mod cover_scope;
 mod coverage;
+mod event_stream;
 mod fixtures;
 mod fixtures_access;
 mod fixtures_operations;
