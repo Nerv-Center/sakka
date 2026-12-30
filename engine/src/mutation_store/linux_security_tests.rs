@@ -156,3 +156,34 @@ fn only_a_filesystem_without_extended_attributes_may_refuse_the_names() {
     assert!(refused(libc::EOPNOTSUPP).unwrap().is_empty());
     assert!(refused(libc::EACCES).is_err());
 }
+
+#[test]
+fn names_that_cannot_be_read_after_their_size_are_an_error() {
+    // Taking them for no names would drop an ACL from the replacement. The
+    // kernel answers ERANGE when the list grew between the two calls.
+    for code in [libc::ERANGE, libc::EOPNOTSUPP] {
+        let error = crate::project_lock::linux::attribute_names(|buffer| {
+            if buffer.is_empty() {
+                return Ok(20);
+            }
+            Err(std::io::Error::from_raw_os_error(code).into())
+        })
+        .unwrap_err();
+        let error = error.downcast_ref::<std::io::Error>().unwrap();
+        assert_eq!(error.raw_os_error(), Some(code));
+    }
+}
+
+#[test]
+fn a_list_of_names_without_its_last_nul_is_an_error() {
+    let listed = b"user.note";
+    let error = crate::project_lock::linux::attribute_names(|buffer| {
+        if buffer.is_empty() {
+            return Ok(listed.len());
+        }
+        buffer.copy_from_slice(listed);
+        Ok(listed.len())
+    })
+    .unwrap_err();
+    assert!(error.to_string().contains("inventory"), "{error}");
+}
