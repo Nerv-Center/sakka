@@ -20,8 +20,8 @@
 #                       tests run in `just check release` from ci/release-check.yml,
 #                       which Woodpecker never reads. A clone with the hook of
 #                       `just install hooks` pushes main only after a passed
-#                       local check of its tree. GitHub runs all of these but
-#                       the browser tests.
+#                       local check of its tree. GitHub runs all of these for
+#                       every pushed branch.
 #   Manual, RELEASE_TAG: complete an existing version's image.
 #   Manual, COMPILE_CACHE=refresh or check: every tag step that neither signs
 #                       nor publishes, to fill the compile cache or to check

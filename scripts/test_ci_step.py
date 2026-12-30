@@ -35,10 +35,12 @@ steps:
       - mkdir sub
       - cd sub
       - export SHAPE="it's round"
-      - printf '%s %s %s %s %s' "$COLOR" "$JOBS" "$FAST" "$SHAPE" "$CI_PIPELINE_EVENT" > out
+      - printf '%s %s %s %s %s %s' "$COLOR" "$JOBS" "$FAST" "$SHAPE" "$CI" "$CI_PIPELINE_EVENT" > out
 """)
-        self.assertEqual(0, self.run_step("check"))
-        self.assertEqual("blue 4 true it's round tag", (self.root / "sub/out").read_text(encoding="utf-8"))
+        # GitHub sets CI to true. scripts/_web.py starts Podman unless it is woodpecker.
+        with mock.patch.dict("os.environ", CI="true"):
+            self.assertEqual(0, self.run_step("check"))
+        self.assertEqual("blue 4 true it's round woodpecker tag", (self.root / "sub/out").read_text(encoding="utf-8"))
 
     def test_the_first_failing_command_ends_the_step_with_its_exit_code(self):
         self.workflow("main.yml", """

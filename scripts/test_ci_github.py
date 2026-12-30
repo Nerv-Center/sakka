@@ -15,14 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ".github/workflows/tests.yml"
 # The jobs that run only for a change to something the Rust checks read.
 RUST_JOBS = ("check-rust", "check-postgres")
-CARGO_JOBS = ("build-editor", *RUST_JOBS)
+CARGO_JOBS = ("build-editor", "build-release", *RUST_JOBS)
+# The jobs that run for every change but one to documentation.
+CODE_JOBS = ("build-editor", "build-web", "build-release", "test-web", "test-browser")
 # The jobs that run steps of the release check.
-STEP_JOBS = (*CARGO_JOBS, "test-web")
-# The release checks that no job runs: fetch-cargo is a job of its own here,
-# the build steps and assemble-image make what a release ships, and the browser
-# tests need those builds or a browser.
-NOT_HERE = {"fetch-cargo", "build-amd64", "build-arm64", "build-sbom", "build-tinymist", "assemble-image",
-            "test-editor-browser", "test-browser"}
+STEP_JOBS = (*CODE_JOBS, *RUST_JOBS)
+# The release checks that no job runs: fetch-cargo is a job of its own here, and
+# no test reads what the others build for a release.
+NOT_HERE = {"fetch-cargo", "build-arm64", "build-sbom", "assemble-image"}
 
 
 def load(path: str):
@@ -85,21 +85,40 @@ class GitHubActionsTests(unittest.TestCase):
         # they do not wait for it. GitHub waits for a service with a health check.
         self.assertIn("--health-cmd", service["options"])
 
-    def test_the_web_tests_get_both_editor_modules_where_the_build_wrote_them(self):
-        built = {entry["step"]: entry["output"] for entry in self.jobs["build-editor"]["strategy"]["matrix"]["include"]}
-        upload = self.jobs["build-editor"]["steps"][-1]["with"]
-        self.assertEqual(("${{ matrix.step }}", "${{ matrix.output }}"), (upload["name"], upload["path"]))
-        downloads = {step["with"]["name"]: step["with"]["path"] for step in self.jobs["test-web"]["steps"]
-                     if step.get("uses", "").startswith("actions/download-artifact@")}
-        self.assertEqual(built, downloads)
-        self.assertEqual({"build-editor-syntax": PARSER.output, "build-post-file": POST_FILE.output}, built)
-        self.assertEqual(["changes", "build-editor"], self.jobs["test-web"]["needs"])
+    def test_a_job_reads_what_another_built_from_where_the_step_wrote_it(self):
+        built = {}
+        for name in ("build-editor", "build-web", "build-release"):
+            job = self.jobs[name]
+            upload = next(step["with"] for step in job["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
+            self.assertEqual("error", upload["if-no-files-found"])
+            for entry in job.get("strategy", {}).get("matrix", {}).get("include", [{}]):
+                artifact, path = (value.replace("${{ matrix.step }}", entry.get("step", ""))
+                                  .replace("${{ matrix.output }}", entry.get("output", ""))
+                                  for value in (upload["name"], upload["path"]))
+                built[artifact] = (name, path)
+        editor = {"build-editor-syntax": PARSER.output, "build-post-file": POST_FILE.output}
+        binaries = {"build-amd64": "dist/sakka-linux-x86_64", "build-tinymist": "dist/tinymist-sakka-linux-x86_64"}
+        self.assertEqual({**editor, "build-web": "web/dist", **binaries}, {name: path for name, (_, path) in built.items()})
+        steps = self.release_steps()
+        for name, path in binaries.items():
+            self.assertTrue(any(path in command for command in steps[name]["commands"]), name)
+        for name, reads in (("build-web", editor), ("test-web", editor), ("build-release", {"build-web": "web/dist"}),
+                            # An artifact of one file holds the file without its folder.
+                            ("test-browser", dict.fromkeys(binaries, "dist"))):
+            with self.subTest(job=name):
+                job = self.jobs[name]
+                self.assertEqual(reads, {step["with"]["name"]: step["with"]["path"] for step in job["steps"]
+                                         if step.get("uses", "").startswith("actions/download-artifact@")})
+                self.assertLessEqual({built[artifact][0] for artifact in reads}, set(job["needs"]))
+        # An artifact does not keep the permission to execute a file.
+        runs = [step.get("run") for step in self.jobs["test-browser"]["steps"]]
+        self.assertLess(runs.index("chmod +x dist/sakka-linux-x86_64"), runs.index("python3 scripts/_ci_step.py test-browser"))
 
     def test_the_containers_have_an_init_process(self):
         # GitHub starts a container with tail as its first process, which
         # leaves every orphan that ends in the process table. The test
         # linux_parent_death_kills_the_worker takes that entry for a live one.
-        for name in ("test-web", *RUST_JOBS):
+        for name in ("test-web", "test-browser", *RUST_JOBS):
             self.assertEqual("--init", self.jobs[name]["container"]["options"])
 
     def test_the_jobs_can_only_read_and_run_pinned_actions(self):
@@ -123,7 +142,7 @@ class GitHubActionsTests(unittest.TestCase):
         for name in CARGO_JOBS:
             with self.subTest(job=name):
                 steps = self.jobs[name]["steps"]
-                self.assertEqual(["changes", "fetch-cargo"], self.jobs[name]["needs"])
+                self.assertEqual(["changes", "fetch-cargo"], self.jobs[name]["needs"][:2])
                 download = next(step for step in steps if step.get("uses", "").startswith("actions/cache/restore@"))
                 self.assertEqual({**cache["with"], "fail-on-cache-miss": "true"}, download["with"])
 
@@ -143,7 +162,7 @@ class GitHubActionsTests(unittest.TestCase):
     def test_a_job_runs_only_for_a_change_to_its_inputs(self):
         for name in RUST_JOBS:
             self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs[name]["if"])
-        for name in ("fetch-cargo", "build-editor", "test-web"):
+        for name in ("fetch-cargo", *CODE_JOBS):
             self.assertEqual("needs.changes.outputs.code == 'true'", self.jobs[name]["if"])
         command = self.jobs["changes"]["steps"][-1]["run"]
         for changed, base, rust, code in (("engine/a.rs", True, "true", "true"), ("engine/README.md", True, "true", "true"),
