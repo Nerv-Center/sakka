@@ -7,8 +7,11 @@
 //! chunks however large the archive is.
 //!
 //! The request is checked and the first file read before the response starts,
-//! so those failures get a status. A file that cannot be read later ends the
-//! response with an error instead of the rest of the archive.
+//! so those failures get a status. A slow client can keep an archive open for
+//! a long time, so the account and its access are checked again before each
+//! later file. A file that cannot be read by then, or that the account may no
+//! longer read, ends the response with an error instead of the rest of the
+//! archive.
 
 use std::collections::HashSet;
 use std::io::Write;
@@ -20,12 +23,13 @@ use axum::Extension;
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use sakka_media::MediaBackend;
 use serde::Deserialize;
 use tokio::sync::mpsc;
 
+use super::operations::{presenting_hash, require_current_admin};
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
@@ -53,6 +57,36 @@ struct ArchiveFile {
     backend: Arc<dyn MediaBackend>,
 }
 
+/// The account that asked for the archive and the credential it presented.
+struct Requester {
+    state: Arc<AppState>,
+    user: AuthUser,
+    presenting_hash: Option<String>,
+}
+
+impl Requester {
+    /// Refuse `filename` when the credential was revoked, the account is no
+    /// longer a site admin, or it may no longer read the file.
+    async fn require_read(&self, filename: &str) -> Result<(), ApiError> {
+        require_current_admin(&self.state, &self.user, self.presenting_hash.as_deref()).await?;
+        let row = sakka_db::media::find(&self.state.pool, filename).await?;
+        crate::api::access::require_media_filename_read(
+            &self.state,
+            &self.user,
+            filename,
+            row.as_ref(),
+        )
+        .await
+    }
+
+    async fn read(&self, file: &ArchiveFile) -> anyhow::Result<Vec<u8>> {
+        self.require_read(&file.filename)
+            .await
+            .map_err(|refusal| anyhow::anyhow!("{}", refusal.1))?;
+        file.backend.get_sized(&file.filename, file.size).await
+    }
+}
+
 /// `POST /api/admin/media/download-zip`
 ///
 /// Requires admin role. The names in the archive are the files' last path
@@ -60,6 +94,7 @@ struct ArchiveFile {
 pub async fn download_zip(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<BulkDownloadRequest>,
 ) -> Result<Response, ApiError> {
     if body.filenames.is_empty() {
@@ -119,12 +154,17 @@ pub async fn download_zip(
         .await
         .map_err(|e| ApiError::bad_request(format!("Failed to read '{}': {e}", first.filename)))?;
 
+    let requester = Requester {
+        presenting_hash: presenting_hash(&state, &auth_user, &headers)?,
+        state,
+        user: auth_user,
+    };
     let (chunks, receiver) = mpsc::channel(CHUNKS_WAITING);
     let runtime = tokio::runtime::Handle::current();
     // The task ends on its own: when the archive is written, or when the
     // client stops reading and its next chunk cannot be sent.
     drop(tokio::task::spawn_blocking(move || {
-        write_archive(&runtime, files, first, chunks);
+        write_archive(&runtime, &requester, files, first, chunks);
     }));
 
     Ok((
@@ -144,6 +184,7 @@ pub async fn download_zip(
 /// the first file's bytes. A failure is sent as the last chunk.
 fn write_archive(
     runtime: &tokio::runtime::Handle,
+    requester: &Requester,
     files: Vec<ArchiveFile>,
     first: Vec<u8>,
     chunks: mpsc::Sender<Chunk>,
@@ -154,7 +195,7 @@ fn write_archive(
         pending: Vec::with_capacity(CHUNK_BYTES),
         stopped: stopped.clone(),
     });
-    if let Err(error) = write_files(runtime, &mut zip, &files, first) {
+    if let Err(error) = write_files(runtime, requester, &mut zip, &files, first) {
         // A ZIP writer that is dropped finishes the archive. Stop the chunks
         // before it drops, so the client cannot take an archive that lacks
         // files for a whole one.
@@ -181,6 +222,7 @@ fn stop(stopped: &AtomicBool, chunks: &mpsc::Sender<Chunk>, error: &anyhow::Erro
 
 fn write_files<W: Write>(
     runtime: &tokio::runtime::Handle,
+    requester: &Requester,
     zip: &mut zip::ZipWriter<zip::write::StreamWriter<W>>,
     files: &[ArchiveFile],
     first: Vec<u8>,
@@ -192,7 +234,7 @@ fn write_files<W: Write>(
         let data = match next.take() {
             Some(data) => data,
             None => runtime
-                .block_on(file.backend.get_sized(&file.filename, file.size))
+                .block_on(requester.read(file))
                 .with_context(|| format!("reading '{}'", file.filename))?,
         };
         zip.start_file(file.name.as_str(), options)

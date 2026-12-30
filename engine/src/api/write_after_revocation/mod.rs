@@ -46,6 +46,7 @@ macro_rules! shards {
 }
 
 mod access_loss;
+mod archive_stream;
 mod audit_failure;
 mod cancellation;
 pub(in crate::api) mod check_points;
