@@ -127,7 +127,7 @@ function handleConfirm() {
     <div class="px-5 py-4 space-y-3 overflow-y-auto">
       <ErrorBanner v-if="error" role="alert" :message="error" @dismiss="emit('dismissError')" />
       <!-- Post list with checkboxes -->
-      <div class="border border-admin-border rounded-md divide-y divide-admin-border max-h-[240px] overflow-y-auto">
+      <div v-if="posts.length > 0" class="border border-admin-border rounded-md divide-y divide-admin-border max-h-[240px] overflow-y-auto">
         <!-- Select all -->
         <label class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-admin-surface sticky top-0 bg-admin-surface border-b border-admin-border z-10">
           <input

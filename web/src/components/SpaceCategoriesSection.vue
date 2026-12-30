@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -15,6 +15,7 @@ import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import MediaImage from '@/components/ui/MediaImage.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 
@@ -26,13 +27,15 @@ const { slug, spaces, list } = defineProps<{
   list: SpaceCategories
 }>()
 
-const emit = defineEmits<{
-  /** The error of a category action, or an empty text when the next one starts. */
-  error: [message: string]
-}>()
-
 const { t } = useI18n()
-const { categories, deletions, notices, formatCount, loadCategories, reloadCategories } = list
+const { categories, deletions, notices, formatCount, loadCategories } = list
+
+/** The error of the last category action, except the one shown in an open delete dialog. */
+const error = ref('')
+const errorBanner = ref<InstanceType<typeof ErrorBanner> | null>(null)
+watch(error, (message) => {
+  if (message) errorBanner.value?.$el.scrollIntoView?.({ block: 'nearest' })
+}, { flush: 'post' })
 
 const showNewCategory = ref(false)
 const newCategoryName = ref('')
@@ -59,12 +62,12 @@ function postCountLabel(cat: CategoryInfo): string {
 
 async function handleDeletionAction(action: 'stop' | 'resume' | 'keep', category: string) {
   deletionBusy.value = category
-  emit('error', '')
+  error.value = ''
   try {
     await deletions[action](category)
-    if (action === 'keep') await reloadCategories()
+    if (action === 'keep') await loadCategories()
   } catch (e: unknown) {
-    emit('error', toErrorMessage(e))
+    error.value = toErrorMessage(e)
     // The delete may have changed elsewhere; show its current state.
     await deletions.load().catch(() => {})
   } finally {
@@ -115,14 +118,14 @@ const pickerCat = computed(() => {
 async function handleCreateCategory() {
   if (!newCategoryName.value.trim()) return
   creatingCategory.value = true
-  emit('error', '')
+  error.value = ''
   try {
     const cat = await createCategory(slug, { name: newCategoryName.value.trim() })
     categories.value.push(cat)
     newCategoryName.value = ''
     showNewCategory.value = false
   } catch (e: unknown) {
-    emit('error', toErrorMessage(e, 'Could not create category. Try again.'))
+    error.value = toErrorMessage(e, 'Could not create category. Try again.')
   } finally {
     creatingCategory.value = false
   }
@@ -138,30 +141,30 @@ async function finishRename(cat: CategoryInfo) {
   editingCategory.value = null
   if (!trimmed || trimmed === cat.name) return
 
-  emit('error', '')
+  error.value = ''
   try {
     const updated = await updateCategory(slug, cat.slug, { name: trimmed })
     const idx = categories.value.findIndex(c => c.slug === cat.slug)
     if (idx !== -1) categories.value[idx] = updated
   } catch (e: unknown) {
-    emit('error', toErrorMessage(e, 'Could not rename category. Try again.'))
+    error.value = toErrorMessage(e, 'Could not rename category. Try again.')
   }
 }
 
 async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value: string) {
-  emit('error', '')
+  error.value = ''
   try {
     const updated = await updateCategory(slug, cat.slug, { [field]: value })
     const idx = categories.value.findIndex(c => c.slug === cat.slug)
     if (idx !== -1) categories.value[idx] = updated
   } catch (e: unknown) {
-    emit('error', toErrorMessage(e, `Could not update category ${field}. Try again.`))
+    error.value = toErrorMessage(e, `Could not update category ${field}. Try again.`)
   }
 }
 
 async function startDelete(cat: CategoryInfo) {
   deleteError.value = ''
-  emit('error', '')
+  error.value = ''
   try {
     // The category's post count leaves out drafts, so it cannot tell an empty category.
     const [count, posts] = await Promise.all([countCategoryDeletion(slug, cat.slug), listPosts(slug, cat.slug)])
@@ -173,7 +176,7 @@ async function startDelete(cat: CategoryInfo) {
     deletingPosts.value = posts
     deletingCategory.value = cat
   } catch (e: unknown) {
-    emit('error', toErrorMessage(e, 'Could not load posts. Reload the page to try again.'))
+    error.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
   }
 }
 
@@ -277,6 +280,8 @@ async function handleDeleteCategory(
         {{ showNewCategory ? t('pages.spaceEditorPage.cancel') : t('pages.spaceEditorPage.new') }}
       </button>
     </div>
+
+    <ErrorBanner v-if="error" ref="errorBanner" role="alert" :message="error" @dismiss="error = ''" />
 
     <!-- New category form -->
     <div v-if="showNewCategory" class="mb-3 flex items-center gap-2">

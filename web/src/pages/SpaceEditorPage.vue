@@ -437,7 +437,7 @@ function saveSpace(withFiles = false) {
           </div>
         </SectionCard>
 
-        <SpaceCategoriesSection :slug="slug" :spaces="allSpaces" :list="spaceCategories" @error="error = $event" />
+        <SpaceCategoriesSection :slug="slug" :spaces="allSpaces" :list="spaceCategories" />
 
         <!-- Permissions -->
         <SectionCard>

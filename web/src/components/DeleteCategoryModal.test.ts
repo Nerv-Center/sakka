@@ -98,3 +98,11 @@ it('says nothing about General when every post goes to the selected category', a
   await wrapper.findAll('input[type="checkbox"]')[1]!.trigger('change')
   expect(toGeneral(wrapper).exists()).toBe(false)
 })
+
+it('shows no list and no checkbox for a category with only drafts', async () => {
+  const wrapper = mountWith({ posts: 0, drafts: 2 }, [])
+  await flushPromises()
+  expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+  expect(wrapper.find('.border').exists()).toBe(false)
+  expect(toGeneral(wrapper).text()).toBe('2 drafts will be moved to General.')
+})

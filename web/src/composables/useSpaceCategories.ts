@@ -11,7 +11,8 @@ export type SpaceCategories = ReturnType<typeof useSpaceCategories>
 /**
  * The categories of one space and their deletes. The page loads them together
  * with its other data, before SpaceCategoriesSection is shown, and a delete can
- * already finish then. `error` gets the failure of `reloadCategories`.
+ * already finish then. `error` gets the failure to list the categories again
+ * after a finished delete.
  */
 export function useSpaceCategories(slug: string, error: Ref<string>) {
   const { t, locale } = useI18n()
@@ -60,5 +61,5 @@ export function useSpaceCategories(slug: string, error: Ref<string>) {
     void reloadCategories()
   }
 
-  return { categories, deletions, notices, formatCount, loadCategories, reloadCategories }
+  return { categories, deletions, notices, formatCount, loadCategories }
 }

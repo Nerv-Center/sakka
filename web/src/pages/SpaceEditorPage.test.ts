@@ -3,10 +3,11 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { ChromePicker } from 'vue-color'
 import {
   getSpace, updateSpace, getSettings, listSpaces, listCategories,
   listSpacePermissions, listUsers, getThemeAssignments, listGitRemotes,
-  listPosts, createCategory, deleteCategory, countCategoryDeletion, listCategoryDeletions, keepCategory,
+  listPosts, createCategory, updateCategory, deleteCategory, countCategoryDeletion, listCategoryDeletions, keepCategory,
 } from '@/api/client'
 import { listMediaBackends } from '@/api/media'
 import messages from '@/i18n/messages'
@@ -16,6 +17,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import App from '@/App.vue'
 import SpaceEditorPage from './SpaceEditorPage.vue'
@@ -443,6 +445,112 @@ describe('space editor category delete', () => {
     expect(row(wrapper, 'travel').text()).not.toContain('Delete stopped')
     expect(row(wrapper, 'travel').text()).toContain('28,713 posts')
     expect(deleteButton(wrapper, 'travel').exists()).toBe(true)
+  })
+
+  describe('a refused category action', () => {
+    const reason = 'Move non-post files out of the category before deleting it'
+    const card = (wrapper: Wrapper) => wrapper.findAllComponents(SectionCard)
+      .find(section => section.find('h3').text() === t('pages.spaceEditorPage.sectionCategories'))!
+    const alerts = (wrapper: Wrapper) => card(wrapper).findAll('[role="alert"]')
+
+    async function openForm(wrapper: Wrapper) {
+      await card(wrapper).findAll('button').find(b => b.text() === t('pages.spaceEditorPage.new'))!.trigger('click')
+      return card(wrapper).get(`input[placeholder="${t('pages.spaceEditorPage.placeholderCategoryName')}"]`)
+    }
+
+    async function refuseDelete(wrapper: Wrapper) {
+      vi.mocked(countCategoryDeletion).mockRejectedValueOnce(new Error(reason))
+      await deleteButton(wrapper, 'travel').trigger('click')
+      await flushPromises()
+    }
+
+    it('shows its reason between the heading and the new category form, and nowhere else', async () => {
+      const wrapper = await render()
+      await openForm(wrapper)
+      await refuseDelete(wrapper)
+      expect(pageErrors(wrapper)).toEqual([reason])
+      expect(alerts(wrapper).map(alert => alert.text())).toEqual([expect.stringContaining(reason)])
+      const alert = alerts(wrapper)[0]!.element
+      expect(alert.previousElementSibling!.querySelector('h3')).not.toBeNull()
+      expect(alert.nextElementSibling!.querySelector('input')).not.toBeNull()
+      await alerts(wrapper)[0]!.get('button').trigger('click')
+      expect(pageErrors(wrapper)).toEqual([])
+    })
+
+    it('brings its reason into view once it is shown', async () => {
+      const original = Element.prototype.scrollIntoView
+      const scrolled: unknown[] = []
+      Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+        scrolled.push([this.isConnected && this.textContent!.includes(reason), options])
+      }
+      try {
+        await refuseDelete(await render())
+        expect(scrolled).toEqual([[true, { block: 'nearest' }]])
+      } finally {
+        Element.prototype.scrollIntoView = original
+      }
+    })
+
+    it('is gone when the next category action starts', async () => {
+      const wrapper = await render()
+      await refuseDelete(wrapper)
+      expect(alerts(wrapper)).toHaveLength(1)
+      vi.mocked(countCategoryDeletion).mockReturnValue(deferred<never>().promise)
+      await deleteButton(wrapper, 'reviews').trigger('click')
+      expect(alerts(wrapper)).toHaveLength(0)
+    })
+
+    const actions: Record<string, (wrapper: Wrapper) => Promise<unknown> | void> = {
+      create: async (wrapper) => {
+        const name = await openForm(wrapper)
+        await name.setValue('Work')
+        await name.trigger('keydown', { key: 'Enter' })
+      },
+      rename: async (wrapper) => {
+        await row(wrapper, 'travel').get('button[title="Click to rename"]').trigger('click')
+        const name = row(wrapper, 'travel').get('input')
+        await name.setValue('Trips')
+        await name.trigger('keydown', { key: 'Enter' })
+      },
+      icon: async (wrapper) => {
+        await row(wrapper, 'travel').get('.cat-icon-btn').trigger('click')
+        wrapper.getComponent(MediaPickerModal).vm.$emit('select', '/media/plane.png')
+      },
+      colour: async (wrapper) => {
+        await row(wrapper, 'travel').get('.cat-color-swatch').trigger('click')
+        wrapper.getComponent(ChromePicker).vm.$emit('update:modelValue', '#112233')
+      },
+    }
+    it.each(Object.keys(actions))('shows a failed %s in the card and not at the top of the page', async (action) => {
+      vi.mocked(createCategory).mockRejectedValue(new Error('refused'))
+      vi.mocked(updateCategory).mockRejectedValue(new Error('refused'))
+      const wrapper = await render()
+      await actions[action]!(wrapper)
+      await flushPromises()
+      expect(pageErrors(wrapper)).toEqual(['refused'])
+      expect(alerts(wrapper)).toHaveLength(1)
+    })
+
+    it.each(['the request', 'the new list'])('shows a failed Keep category in the card: %s', async (failed) => {
+      vi.mocked(listCategoryDeletions).mockResolvedValue([deletion('stopped', { stop_reason: 'stopped_by', stop_detail: 'Mira' })])
+      vi.mocked(keepCategory).mockResolvedValue(deletion('kept'))
+      const wrapper = await render()
+      if (failed === 'the request') vi.mocked(keepCategory).mockRejectedValue(new Error('refused'))
+      else vi.mocked(listCategories).mockRejectedValue(new Error('refused'))
+      await row(wrapper, 'travel').findAll('button').find(b => b.text() === 'Keep category')!.trigger('click')
+      await flushPromises()
+      expect(pageErrors(wrapper)).toEqual(['refused'])
+      expect(alerts(wrapper)).toHaveLength(1)
+    })
+  })
+
+  it('a failed save shows its error at the top of the page and not next to the categories', async () => {
+    vi.mocked(updateSpace).mockRejectedValue(new Error('offline'))
+    const wrapper = await render()
+    await wrapper.get(nameInput).setValue('Diary')
+    await saveChanges(wrapper)
+    expect(pageErrors(wrapper)).toEqual(['offline'])
+    expect(wrapper.findAllComponents(SectionCard).some(section => section.findComponent(ErrorBanner).exists())).toBe(false)
   })
 })
 
