@@ -35,8 +35,10 @@ class GitHubActionsTests(unittest.TestCase):
         self.workflow = load(WORKFLOW)
         self.jobs = self.workflow["jobs"]
 
-    def test_every_pushed_branch_but_main_runs(self):
-        self.assertEqual({"push": {"branches-ignore": ["main"]}}, self.workflow["on"])
+    def test_every_pushed_branch_runs_and_no_tag(self):
+        # A branch can use the caches of main but not those of another branch,
+        # so the run of main also fetches the dependencies for new branches.
+        self.assertEqual({"push": {"branches": ["**"]}}, self.workflow["on"])
 
     def test_every_group_runs_on_both_backends_and_a_failure_does_not_stop_the_others(self):
         for name, scope in BIN_JOBS.items():
@@ -154,7 +156,9 @@ class GitHubActionsTests(unittest.TestCase):
                                           (".woodpecker/main.yml", True, "true", "true"), (WORKFLOW, True, "true", "true"),
                                           ("web/a.ts", True, "false", "true"), ("web/a.md", True, "false", "true"),
                                           ("cards/a.ts", True, "false", "true"), ("README.md", True, "false", "false"),
-                                          ("docs/a.txt", True, "false", "false"), ("README.md", False, "true", "true")):
+                                          ("docs/a.txt", True, "false", "false"), ("README.md", False, "true", "true"),
+                                          # main itself, or a branch at one of its commits.
+                                          (None, True, "true", "true")):
             with self.subTest(changed=changed, base=base), tempfile.TemporaryDirectory() as folder:
                 repo = Path(folder)
 
@@ -166,10 +170,11 @@ class GitHubActionsTests(unittest.TestCase):
                 git("commit", "-q", "--allow-empty", "--no-verify", "-m", "base")
                 if base:
                     git("update-ref", "refs/remotes/origin/main", "HEAD")
-                (repo / changed).parent.mkdir(parents=True, exist_ok=True)
-                (repo / changed).write_text("x", encoding="utf-8")
-                git("add", ".")
-                git("commit", "-q", "--no-verify", "-m", "change")
+                if changed:
+                    (repo / changed).parent.mkdir(parents=True, exist_ok=True)
+                    (repo / changed).write_text("x", encoding="utf-8")
+                    git("add", ".")
+                    git("commit", "-q", "--no-verify", "-m", "change")
                 script = "GITHUB_OUTPUT=output\n" + command
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=repo, check=True, capture_output=True)
                 self.assertEqual(f"rust={rust}\ncode={code}\n", (repo / "output").read_text(encoding="utf-8"))
