@@ -36,6 +36,7 @@ export function useSpaceCategories(slug: string) {
     if (request === categoryRequest) categories.value = list
   }
 
+  /** After a delete: the rows' counts have changed too. */
   async function reloadCategories() {
     try {
       await loadCategories()
@@ -62,5 +63,5 @@ export function useSpaceCategories(slug: string) {
     void reloadCategories()
   }
 
-  return { categories, error, deletions, notices, formatCount, loadCategories }
+  return { categories, error, deletions, notices, formatCount, loadCategories, reloadCategories }
 }

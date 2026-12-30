@@ -29,7 +29,7 @@ const { slug, spaces, list } = defineProps<{
 
 const { t } = useI18n()
 // Its `error` is not the one of a delete whose dialog is open.
-const { categories, error, deletions, notices, formatCount, loadCategories } = list
+const { categories, error, deletions, notices, formatCount, loadCategories, reloadCategories } = list
 
 const errorBanner = ref<InstanceType<typeof ErrorBanner> | null>(null)
 watch(error, (message) => {
@@ -260,20 +260,9 @@ async function handleDeleteCategory(
     categories.value = categories.value.filter(
       c => c.slug !== category,
     )
-    // Update general's count
-    const general = categories.value.find(c => c.slug === 'general')
-    if (general) {
-      general.post_count += result.moved_to_general
-    }
-    // Update target's count (if in same space)
-    if (targetCategory && (!targetSpace || targetSpace === slug)) {
-      const target = categories.value.find(c => c.slug === targetCategory)
-      if (target) {
-        target.post_count += result.moved_to_target
-      }
-    }
     deletingCategory.value = null
     deletingPosts.value = []
+    void reloadCategories()
   } catch (e: unknown) {
     if (await deleteWentAhead(category)) {
       deletingCategory.value = null

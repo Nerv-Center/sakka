@@ -594,6 +594,19 @@ describe('space editor category delete', () => {
     expect(updateCategory).toHaveBeenCalledTimes(2)
   })
 
+  // The numbers of moved posts include drafts, the counts in the list do not.
+  it('takes the counts after a delete from the server', async () => {
+    vi.mocked(deleteCategory).mockResolvedValue({ moved_to_general: 5, moved_to_target: 0 } as never)
+    const wrapper = await render()
+    await deleteButton(wrapper, 'travel').trigger('click')
+    await flushPromises()
+    vi.mocked(listCategories).mockResolvedValue([{ ...general, post_count: 214 }, reviews])
+    wrapper.getComponent(DeleteCategoryModal).vm.$emit('confirm', [])
+    await flushPromises()
+    expect(row(wrapper, 'travel').exists()).toBe(false)
+    expect(row(wrapper, 'general').text()).toContain('214 posts')
+  })
+
   it('opens the delete dialog only for the category pressed last', async () => {
     const counts = { travel: deferred<{ posts: number, drafts: number }>(), general: null, reviews: deferred<{ posts: number, drafts: number }>() }
     vi.mocked(countCategoryDeletion).mockImplementation((_space, category) => counts[category as 'travel']!.promise)
