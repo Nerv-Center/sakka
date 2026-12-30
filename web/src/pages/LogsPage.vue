@@ -108,6 +108,10 @@ function storedCount(key: LogCategoryName) {
   return key in failedSources.value ? undefined : totals.value?.[key]
 }
 
+function isCountMissing() {
+  return LOG_CATEGORIES.some(({ key }) => storedCount(key) == null)
+}
+
 const storedTotal = computed(() => {
   const counts = LOG_CATEGORIES.map(({ key }) => storedCount(key)).filter((count): count is number => count != null)
   return counts.length ? counts.reduce((sum, count) => sum + count, 0) : undefined
@@ -215,7 +219,7 @@ function openList(withTotals: boolean, mode: 'open' | 'filter' = 'open') {
   void loadPage({ index: 0, params, mode })
 }
 
-watch(filters, (_, previous) => openList(totals.value == null, previous === undefined ? 'open' : 'filter'), { immediate: true })
+watch(filters, (_, previous) => openList(isCountMissing(), previous === undefined ? 'open' : 'filter'), { immediate: true })
 
 function goToPage(page: number) {
   if (pending.value) return
