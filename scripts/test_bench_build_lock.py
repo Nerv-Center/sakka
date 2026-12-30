@@ -234,14 +234,14 @@ class BenchBuildLockTests(unittest.TestCase):
                             patch.object(bench.time, "sleep", side_effect=advance):
                         return bench.wait_for_publication(site, "fixture", {"one", "two"}, 2)
 
-                original_stat = Path.stat
+                read_pointer = bench.read_publication_pointer
 
-                def switch_on_page_read(path, *args, **kwargs):
-                    if path == first_page:
-                        activate(pointer, second)
-                    return original_stat(path, *args, **kwargs)
+                def switch_after_pointer_read(path):
+                    data = read_pointer(path)
+                    activate(pointer, second)
+                    return data
 
-                with patch.object(Path, "stat", switch_on_page_read):
+                with patch.object(bench, "read_publication_pointer", side_effect=switch_after_pointer_read):
                     self.assertFalse(observe())
                 activate(pointer, first)
                 self.assertTrue(observe())
@@ -297,6 +297,50 @@ class BenchBuildLockTests(unittest.TestCase):
                     patch.object(bench.time, "sleep", side_effect=advance) as sleep:
                 self.assertTrue(bench.wait_for_publication(site, "fixture", {"one"}, 2))
             sleep.assert_called_once_with(1)
+
+    def test_publication_does_not_read_nonregular_pointer(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            pointer, _, _, db = publication_fixture(site)
+            db.close()
+            pointer.mkdir()
+            with patch.object(bench.os, "open", side_effect=AssertionError("unsafe pointer open")), \
+                    patch.object(bench.time, "monotonic", side_effect=count(step=1)), \
+                    patch.object(bench.time, "sleep") as sleep:
+                with self.assertRaises(OSError):
+                    bench.wait_for_publication(site, "fixture", {"one"}, 2)
+            sleep.assert_not_called()
+
+    def test_publication_rejects_oversized_pointer(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            pointer, generations, sources, db = publication_fixture(site)
+            with closing(db), db:
+                db.execute("INSERT INTO posts VALUES ('example', 'fixture', 'one', 0, 'public')")
+            active = "a" * 32
+            activate(pointer, active)
+            with pointer.open("ab") as manifest:
+                manifest.write(b" " * (4097 - pointer.stat().st_size))
+            (sources / "one.typ").write_text("Source", encoding="utf-8")
+            published_page(generations / active, "one")
+            with patch.object(bench.time, "monotonic", side_effect=count(step=0.25)), \
+                    patch.object(bench.time, "sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, "manifest.*large"):
+                    bench.wait_for_publication(site, "fixture", {"one"}, 2)
+            sleep.assert_not_called()
+
+    def test_publication_surfaces_permanent_filesystem_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            pointer, _, _, db = publication_fixture(site)
+            db.close()
+            activate(pointer, "a" * 32)
+            with patch.object(bench.os, "open", side_effect=PermissionError("manifest access denied")), \
+                    patch.object(bench.time, "monotonic", side_effect=count(step=1)), \
+                    patch.object(bench.time, "sleep") as sleep:
+                with self.assertRaisesRegex(PermissionError, "manifest access denied"):
+                    bench.wait_for_publication(site, "fixture", {"one"}, 2)
+            sleep.assert_not_called()
 
     def test_publication_timeout_is_inconclusive(self) -> None:
         server = Mock()

@@ -1,19 +1,11 @@
 """Measure admin requests during cold builds on a disposable Linux site.
 
-Run from the checkout being measured:
     python3 scripts/_bench_build_lock.py BINARY NEW_SCRATCH_DIRECTORY SEED_DIRECTORY
 
-The seed contains only scaffold and synthetic sources. The first run verifies
-the fixture and seals it. Later runs verify the seal and use a separate copy.
-Results are written to measurements.jsonl as each request or stage completes.
-Set SAKKA_BENCH_REVISION, SAKKA_BENCH_TOOLCHAIN, and SAKKA_BENCH_SCHEDULER
-to identify the binary build, especially when it came from another checkout.
-Set SAKKA_BENCH_BASELINE_RESULTS to the baseline's measurements.jsonl on the
-comparison run to use its managed request counts and concurrency.
-If a candidate needs smaller samples after a full baseline, run the candidate
-independently with that variable unset so it can select five and ten requests.
-Then rerun the original binary using that candidate's measurements.jsonl as
-SAKKA_BENCH_BASELINE_RESULTS to measure the same counts and concurrency.
+The driver seals and copies the synthetic seed, then writes measurements.jsonl.
+Set SAKKA_BENCH_REVISION, SAKKA_BENCH_TOOLCHAIN and SAKKA_BENCH_SCHEDULER to
+identify the binary. Set SAKKA_BENCH_BASELINE_RESULTS to match managed sizes
+and concurrency. For smaller sizes, run the candidate without a baseline first.
 """
 from __future__ import annotations
 
@@ -589,15 +581,28 @@ def nonempty_file(path: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_size > 0
 
 
+def read_publication_pointer(pointer: Path) -> bytes:
+    if pointer.parent.resolve(strict=True) != pointer.parent or not stat.S_ISREG(pointer.lstat().st_mode):
+        raise OSError("Public output manifest must be a regular file in the publication directory")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(pointer, flags), "rb", buffering=0) as manifest:
+        if not stat.S_ISREG(os.fstat(manifest.fileno()).st_mode):
+            raise OSError("Public output manifest must be a regular file")
+        data = manifest.read(4097)
+    if len(data) > 4096:
+        raise ValueError("Public output manifest is too large")
+    return data
+
+
 def wait_for_publication(site: Path, category: str, expected: set[str], deadline: float) -> bool:
     generations = site.resolve() / "public" / ".sakka-public" / "generations"
     pointer = generations.parent / "current.json"
     sources = site / "content" / SPACE / category
 
     def complete() -> bool:
-        before = pointer.read_bytes()
+        before = read_publication_pointer(pointer)
         manifest = json.loads(before)
-        if pointer.is_symlink() or not isinstance(manifest, dict) or manifest.get("version") != 1:
+        if not isinstance(manifest, dict) or manifest.get("version") != 1:
             return False
         active = manifest.get("current")
         if not isinstance(active, str) or len(active) != 32 or set(active) - set("0123456789abcdef"):
@@ -607,27 +612,22 @@ def wait_for_publication(site: Path, category: str, expected: set[str], deadline
             return False
         for slug in expected:
             page = generation / "blogs" / SPACE / category / slug / "index.html"
-            if page.resolve(strict=True) != page:
-                return False
-            if not nonempty_file(sources / f"{slug}.typ") or not nonempty_file(page):
+            if page.resolve(strict=True) != page or not nonempty_file(page) or not nonempty_file(sources / f"{slug}.typ"):
                 return False
         with database(site, timeout=max(0, min(0.1, deadline - time.monotonic()))) as db:
-            db.execute("BEGIN")
-            ready = db.execute(
-                "SELECT 1 FROM public_build_state WHERE id = 1 AND published_revision >= privacy_revision"
-            ).fetchone()
-            indexed = db.execute(
-                "SELECT slug FROM posts WHERE space = ? AND category = ? AND draft = 0 AND visibility = 'public'",
+            indexed = {slug for (slug,) in db.execute(
+                "SELECT slug FROM public_build_state LEFT JOIN posts "
+                "ON space = ? AND category = ? AND draft = 0 AND visibility = 'public' "
+                "WHERE public_build_state.id = 1 AND published_revision >= privacy_revision",
                 (SPACE, category),
-            )
-            complete_index = ready is not None and expected.issubset(slug for (slug,) in indexed)
-        return complete_index and pointer.read_bytes() == before and not pointer.is_symlink()
+            )}
+        return bool(indexed) and expected <= indexed and read_publication_pointer(pointer) == before
 
     while time.monotonic() < deadline:
         try:
             if complete() and time.monotonic() <= deadline:
                 return True
-        except (OSError, ValueError):
+        except FileNotFoundError:
             pass  # The pointer or an old generation may disappear during activation.
         except sqlite3.OperationalError as error:
             code = getattr(error, "sqlite_errorcode", 0) & 0xFF
