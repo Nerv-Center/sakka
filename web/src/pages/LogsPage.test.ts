@@ -370,6 +370,40 @@ describe('Logs server pages', () => {
     expect(wrapper.find('[data-row-key="honeypot:' + ip + '"]').exists()).toBe(false)
   })
 
+  it.each(['while the address is unblocked', 'while the page reloads'])(
+    'asks for counts again after unblocking when the filters change %s',
+    async moment => {
+      const ip = '198.51.100.4'
+      const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
+      let finishUnblock!: (result: { removed: boolean }) => void
+      vi.mocked(unblockHoneypot).mockReturnValueOnce(new Promise(resolve => { finishUnblock = resolve }))
+      const { wrapper } = await render()
+      request.mockResolvedValue(response({ entries: [honeypot], totals: null }))
+      await wrapper.get('[data-testid="logs-tab-honeypot"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-row-key="honeypot:' + ip + '"]').trigger('click')
+      await wrapper.get('[data-testid="log-action"]').trigger('click')
+      if (moment === 'while the address is unblocked') {
+        await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
+        await flushPromises()
+        finishUnblock({ removed: true })
+        await flushPromises()
+      } else {
+        request.mockReturnValueOnce(pendingResponse().promise)
+        finishUnblock({ removed: true })
+        await flushPromises()
+      }
+      request.mockResolvedValue(response({ totals: { audit: 2914, firewall: 0, honeypot: 117, encode: 19 } }))
+      await wrapper.get('[data-testid="logs-tab-encode"]').trigger('click')
+      await flushPromises()
+      expect(request).toHaveBeenLastCalledWith({ ...first, category: 'encode', totals: true }, expect.any(AbortSignal))
+      expect(wrapper.get('[data-testid="logs-tab-honeypot"]').text()).toBe('Honeypot 117')
+      await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
+      await flushPromises()
+      expect(request).toHaveBeenLastCalledWith({ ...first, category: 'audit' }, expect.any(AbortSignal))
+    },
+  )
+
   it('omits a source from stored counts when it first fails on a later page', async () => {
     const totals = { audit: 105, firewall: 25 }
     request.mockResolvedValueOnce(response({ totals }))

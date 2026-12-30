@@ -108,9 +108,12 @@ function storedCount(key: LogCategoryName) {
   return key in failedSources.value ? undefined : totals.value?.[key]
 }
 
+// True from a deletion until counts read after it arrive.
+let areCountsOutdated = false
+
 // A source can take seconds to fail again, so only a list that shows its entries asks for its count.
-function isCountMissing() {
-  return totals.value == null
+function needsCounts() {
+  return totals.value == null || areCountsOutdated
     || LOG_CATEGORIES.some(({ key }) => (!category.value || category.value === key) && storedCount(key) == null)
 }
 
@@ -182,7 +185,10 @@ async function loadPage(operation: PageRequest) {
     latestList = response.list
     encodeNewestOnly.value = response.encode_newest_only
     for (const answer of counted ? [counted, response] : [response]) {
-      if (answer.totals != null) totals.value = answer.totals
+      if (answer.totals != null) {
+        totals.value = answer.totals
+        if (!read.removedHoneypotEntries.size) areCountsOutdated = false
+      }
       if (answer.total != null) matchedTotal.value = answer.total
       for (const { category, error } of answer.failed) failedSources.value[category] = error
     }
@@ -230,7 +236,7 @@ function openList(withTotals: boolean, mode: 'open' | 'filter' = 'open') {
   void loadPage({ index: 0, params, mode })
 }
 
-watch(filters, (_, previous) => openList(isCountMissing(), previous === undefined ? 'open' : 'filter'), { immediate: true })
+watch(filters, (_, previous) => openList(needsCounts(), previous === undefined ? 'open' : 'filter'), { immediate: true })
 
 function goToPage(page: number) {
   if (pending.value) return
@@ -277,6 +283,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
     pendingHoneypotIps.value.add(action.ip)
     try {
       await unblockHoneypot(action.ip)
+      areCountsOutdated = true
       // A filter request already in flight may have read the hit before deletion.
       currentRead?.removedHoneypotEntries.add(entry.id)
       removeCachedEntry(entry.id)
