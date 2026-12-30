@@ -310,6 +310,7 @@ describe('Logs server pages', () => {
     const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1_700_000_000_000, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
     request.mockResolvedValueOnce(response()).mockResolvedValueOnce(pageTwo({ entries: [honeypot, ...rows(49, 51)] }))
       .mockResolvedValueOnce(pageTwo({ entries: rows(20, 101), next_cursor: null }))
+      .mockResolvedValueOnce(response({ total: 119, totals: { audit: 2914, firewall: 0, honeypot: 117, encode: 19 } }))
       .mockResolvedValueOnce(pageTwo({ entries: rows(50, 51), list: 'L2', next_cursor: 'C3' }))
       .mockResolvedValueOnce(pageTwo({ entries: rows(19, 102), list: 'L2', next_cursor: null }))
     const { wrapper } = await render()
@@ -322,7 +323,11 @@ describe('Logs server pages', () => {
     await wrapper.get('[data-testid="log-action"]').trigger('click')
     await flushPromises()
     expect(unblockHoneypot).toHaveBeenCalledWith(ip)
+    expect(request).toHaveBeenNthCalledWith(4, { ...first, list: 'L1', totals: true }, expect.any(AbortSignal))
     expect(request).toHaveBeenLastCalledWith(next, expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('3,050 log entries')
+    expect(wrapper.get('[data-testid="logs-tab-honeypot"]').text()).toBe('Honeypot 117')
+    expect(wrapper.text()).toContain('51–100 of 119 log entries')
     expect(wrapper.find('[data-row-key="honeypot:' + ip + '"]').exists()).toBe(false)
     await wrapper.get(NEXT).trigger('click')
     await flushPromises()
@@ -336,6 +341,7 @@ describe('Logs server pages', () => {
     vi.mocked(unblockHoneypot).mockReturnValueOnce(new Promise(resolve => { finishUnblock = resolve }))
     request.mockResolvedValueOnce(response()).mockResolvedValueOnce(pageTwo({ entries: [honeypot, ...rows(49, 51)] }))
       .mockResolvedValueOnce(pageTwo({ entries: rows(20, 101), next_cursor: null }))
+      .mockResolvedValueOnce(response())
       .mockResolvedValueOnce(pageTwo())
     const { wrapper } = await render()
     await wrapper.get(NEXT).trigger('click')
@@ -352,16 +358,18 @@ describe('Logs server pages', () => {
     expect(wrapper.find('[data-row-key="honeypot:' + ip + '"]').exists()).toBe(false)
   })
 
-  it('reloads page 1 using its list token after unblocking', async () => {
+  it('reloads page 1 with its list token and new counts after unblocking', async () => {
     const ip = '198.51.100.4'
     const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
     request.mockResolvedValueOnce(response({ entries: [honeypot], total: 1, next_cursor: null }))
-      .mockResolvedValueOnce(response({ entries: [], total: 0, totals: null, next_cursor: null }))
+      .mockResolvedValueOnce(response({ entries: [], total: 0, totals: { audit: 2914, firewall: 0, honeypot: 117, encode: 19 }, next_cursor: null }))
     const { wrapper } = await render()
     await wrapper.get('[data-row-key="honeypot:' + ip + '"]').trigger('click')
     await wrapper.get('[data-testid="log-action"]').trigger('click')
     await flushPromises()
-    expect(request).toHaveBeenLastCalledWith({ ...first, list: 'L1' }, expect.any(AbortSignal))
+    expect(request).toHaveBeenLastCalledWith({ ...first, list: 'L1', totals: true }, expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('3,050 log entries')
+    expect(wrapper.get('[data-testid="logs-tab-honeypot"]').text()).toBe('Honeypot 117')
     expect(wrapper.find('[data-row-key="honeypot:' + ip + '"]').exists()).toBe(false)
   })
 
@@ -423,7 +431,8 @@ describe('Logs server pages', () => {
         list: 'L2',
         failed: [{ category: 'firewall', error: 'Something went wrong on the server.' }],
       }))
-      .mockResolvedValueOnce(page === 1 ? response({ list: 'L2', totals: null }) : pageTwo({ list: 'L2' }))
+      .mockResolvedValueOnce(response({ list: 'L2', totals: { audit: 2914, honeypot: 117, encode: 19 } }))
+      .mockResolvedValueOnce(pageTwo({ list: 'L2' }))
     const { wrapper } = await render()
     await wrapper.get(NEXT).trigger('click')
     await flushPromises()
@@ -433,7 +442,7 @@ describe('Logs server pages', () => {
     await wrapper.get('[data-row-key="honeypot:' + ip + '"]').trigger('click')
     await wrapper.get('[data-testid="log-action"]').trigger('click')
     await flushPromises()
-    const replay = page === 1 ? { ...first, list: 'L2' } : { ...next, list: 'L2' }
+    const replay = page === 1 ? { ...first, list: 'L2', totals: true } : { ...next, list: 'L2' }
     expect(request).toHaveBeenLastCalledWith(replay, expect.any(AbortSignal))
     expect(wrapper.find('[data-testid="logs-source-failed-firewall"]').exists()).toBe(true)
   })

@@ -168,14 +168,22 @@ async function loadPage(operation: PageRequest) {
 
   const { index, params, mode } = operation
   try {
-    const response = await listLogs(params, read.controller.signal)
-    if (read.controller.signal.aborted) return
+    const { signal } = read.controller
+    // The server counts only when a request has no cursor.
+    const counted = params.totals && params.cursor
+      ? await listLogs({ ...params, cursor: undefined }, signal)
+      : undefined
+    if (signal.aborted) return
+    const response = await listLogs(counted ? { ...params, list: counted.list, totals: undefined } : params, signal)
+    if (signal.aborted) return
     // Keep skips reported on later pages when navigating back or replaying a start cursor.
     latestList = response.list
-    if (response.totals != null) totals.value = response.totals
     encodeNewestOnly.value = response.encode_newest_only
-    for (const { category, error } of response.failed) failedSources.value[category] = error
-    if (response.total != null) matchedTotal.value = response.total
+    for (const answer of counted ? [counted, response] : [response]) {
+      if (answer.totals != null) totals.value = answer.totals
+      if (answer.total != null) matchedTotal.value = answer.total
+      for (const { category, error } of answer.failed) failedSources.value[category] = error
+    }
 
     if (index > 0 && response.entries.length === 0) {
       pages.value = pages.value.slice(0, index)
@@ -272,7 +280,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
       removeCachedEntry(entry.id)
       const index = pages.value.findIndex(cached => cached.request === page.request)
       if (index >= 0 && latestList) {
-        const params = { ...page.request, list: latestList }
+        const params = { ...page.request, list: latestList, totals: true }
         await loadPage({ index, params, mode: 'refresh' })
       }
     } catch (error: unknown) {
