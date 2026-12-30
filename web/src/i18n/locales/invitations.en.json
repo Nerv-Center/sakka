@@ -72,7 +72,6 @@
     "delivery": "Delivery",
     "recipient": "Recipient",
     "email": "Email",
-    "providerId": "Provider:ID",
     "identityHint": "Must match exactly on registration",
     "role": "Role",
     "access": "Access",
@@ -85,7 +84,6 @@
   },
   "placeholders": {
     "email": "user{'@'}example.com",
-    "providerId": "github:username",
     "target": "slug",
     "message": "Welcome!"
   },

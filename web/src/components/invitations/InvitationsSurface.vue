@@ -74,7 +74,6 @@ function themeOptions(noneLabel: string) {
 const deliveryOptions = [
   { value: 'url', icon: 'i-carbon-link' },
   { value: 'email', icon: 'i-carbon-email' },
-  { value: 'oauth', icon: 'i-carbon-locked' },
 ] as const
 
 function deliveryLabel(type: string | null | undefined) {
@@ -491,8 +490,8 @@ function copyLink(url: string) {
         </FormField>
 
         <FormField
-          v-if="formType !== 'url'"
-          :label="formType === 'email' ? t('fields.email') : t('fields.providerId')"
+          v-if="formType === 'email'"
+          :label="t('fields.email')"
           :hint="t('fields.identityHint')"
         >
           <template #default="{ id, hintId }">
@@ -501,7 +500,7 @@ function copyLink(url: string) {
               v-model="formIdentityValue"
               :aria-describedby="hintId"
               class="input-base"
-              :placeholder="formType === 'email' ? t('placeholders.email') : t('placeholders.providerId')"
+              :placeholder="t('placeholders.email')"
               :disabled="creating"
             />
           </template>

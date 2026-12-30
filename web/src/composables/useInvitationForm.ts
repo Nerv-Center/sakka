@@ -28,7 +28,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
   const { allInvitations, counts, selectedInvitation, createError, editError, scope, t } = deps
 
   // ── Create form fields ──
-  const formType = ref<'url' | 'email' | 'oauth'>('url')
+  const formType = ref<'url' | 'email'>('url')
   const formIdentityValue = ref('')
   const formRole = ref('user')
   const formScopeType = ref('site')
@@ -87,9 +87,6 @@ export function useInvitationForm(deps: InvitationFormDeps) {
         payload.identity_type = 'email'
         payload.identity_value = formIdentityValue.value.trim()
         payload.email = formIdentityValue.value.trim()
-      } else if (formType.value === 'oauth') {
-        payload.identity_type = 'oauth'
-        payload.identity_value = formIdentityValue.value.trim()
       }
       if (formTheme.value) payload.theme = formTheme.value
       if (formMessage.value.trim()) payload.message = formMessage.value.trim()

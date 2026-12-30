@@ -7,6 +7,7 @@
 //! Each test asserts that a credential, link or invitation is refused where
 //! its own rule says so and never lives past the lifetime its rule allows.
 
+mod invitation_binding;
 mod lifetimes;
 mod oidc_claims;
 mod oidc_provider;
