@@ -13,6 +13,9 @@
 /// the longest in characters.
 pub const MAX_IDENTIFIER_LEN: usize = 96;
 
+/// The longest name the usual file systems store, in bytes.
+pub const MAX_FILE_NAME_LEN: usize = 255;
+
 /// What a write answers for a name [`is_device_name`] refuses.
 pub const RESERVED_NAME: &str = "This name is reserved";
 
@@ -91,12 +94,14 @@ pub fn is_windows_alias(name: &str) -> bool {
 
 /// Whether `name` is the name of one file or folder on this host, so joining it
 /// to a folder stays directly inside that folder: no separator, no `.` or `..`,
-/// and no colon, which Windows reads as a drive or a stream. On Windows it is
-/// also not an alias ([`is_windows_alias`]).
+/// no colon, which Windows reads as a drive or a stream, and at most
+/// [`MAX_FILE_NAME_LEN`] bytes. On Windows it is also not an alias
+/// ([`is_windows_alias`]).
 pub fn is_file_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
         && name != ".."
+        && name.len() <= MAX_FILE_NAME_LEN
         && !name.contains(['/', '\\', ':', '\0'])
         && !(cfg!(windows) && is_windows_alias(name))
 }
@@ -348,6 +353,8 @@ mod tests {
         for name in ["", ".", "..", "a/b", "/a", "a\\b", "C:a", "a:b", "a\0b"] {
             assert!(!is_file_name(name), "{name:?}");
         }
+        assert!(is_file_name(&"w".repeat(MAX_FILE_NAME_LEN)));
+        assert!(!is_file_name(&"w".repeat(MAX_FILE_NAME_LEN + 1)));
     }
 
     #[test]

@@ -16,3 +16,4 @@ mod theme_files;
 mod theme_settings;
 #[cfg(windows)]
 mod windows_names;
+mod wrong_names;

@@ -232,11 +232,20 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
     }))
 }
 
-/// Refuse a name for a new theme, font or library module that Windows would
-/// open as something else. Themes and modules are copied between systems, so
-/// this holds on every host.
+/// The longest name of a new theme, theme file, font or library module, in
+/// bytes. A file system stores [`sakka_content::identifier::MAX_FILE_NAME_LEN`];
+/// the rest is for the extensions added to a name.
+const MAX_NEW_FILE_NAME_LEN: usize = 200;
+
+/// Refuse a name for a new theme, theme file, font or library module that
+/// Windows would open as something else, or that is too long to store with an
+/// extension. Themes and modules are copied between systems, so this holds on
+/// every host.
 pub(crate) fn validate_new_file_name(s: &str) -> Result<(), ApiError> {
     use sakka_content::identifier::{RESERVED_NAME, is_device_name, is_windows_alias};
+    if s.len() > MAX_NEW_FILE_NAME_LEN {
+        return Err(ApiError::bad_request("Name is too long"));
+    }
     validate_slug(s)?;
     if is_device_name(s) {
         return Err(ApiError::bad_request(RESERVED_NAME));

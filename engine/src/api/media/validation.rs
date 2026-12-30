@@ -1,4 +1,5 @@
 use super::super::ApiError;
+use sakka_content::identifier::MAX_FILE_NAME_LEN;
 
 /// Maximum upload size per file: 50 MB
 pub const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
@@ -37,17 +38,46 @@ pub fn require_allowed_extension(filename: &str) -> Result<(), ApiError> {
     )))
 }
 
-/// Refuses a media name that is neither plain, `space/file` nor in the
-/// `_meta/` folder. An S3 storage puts a file with any other name under a key
-/// that reading the name does not find.
-pub fn require_storable_name(filename: &str) -> Result<(), ApiError> {
+/// The longest part of a new media name, in bytes. An upload whose name is taken
+/// gets a number of up to 100 added, and the versions of a file have its name
+/// with an extension added, the longest of which is the thumbnail's.
+const MAX_NEW_NAME_LEN: usize = MAX_FILE_NAME_LEN - "-100.thumb.jpg".len();
+
+/// Whether `filename` is plain, `space/file` or in the `_meta/` folder. An S3
+/// storage puts a file with any other name under a key that reading the name
+/// does not find.
+fn is_media_name(filename: &str) -> bool {
     let plain = !filename.starts_with('.') && !filename.contains(['/', '\\', '\0']);
-    if plain || sakka_media::is_scoped_path(filename) || sakka_media::is_meta_path(filename) {
+    plain || sakka_media::is_scoped_path(filename) || sakka_media::is_meta_path(filename)
+}
+
+/// Refuses a name that no storage has a file or a version of one under.
+pub fn require_known_shape(filename: &str) -> Result<(), ApiError> {
+    if is_media_name(filename) || sakka_media::is_variant_path(filename) {
         return Ok(());
     }
-    Err(ApiError::bad_request(format!(
-        "Invalid media filename: '{filename}'"
-    )))
+    Err(invalid_name(filename))
+}
+
+/// Refuses a new media name that [`is_media_name`] does not accept, or that is
+/// too long to store the file and its versions under.
+pub fn require_storable_name(filename: &str) -> Result<(), ApiError> {
+    if !is_media_name(filename) {
+        return Err(invalid_name(filename));
+    }
+    if filename
+        .split('/')
+        .any(|part| part.len() > MAX_NEW_NAME_LEN)
+    {
+        return Err(ApiError::bad_request(NAME_TOO_LONG));
+    }
+    Ok(())
+}
+
+const NAME_TOO_LONG: &str = "Filename is too long";
+
+fn invalid_name(filename: &str) -> ApiError {
+    ApiError::bad_request(format!("Invalid media filename: '{filename}'"))
 }
 
 /// Validates that file content matches expected magic bytes for its extension.
@@ -137,11 +167,8 @@ pub fn sanitize_filename(filename: &str) -> Result<String, ApiError> {
         )));
     }
 
-    // Enforce maximum length (255 bytes)
-    if name.len() > 255 {
-        return Err(ApiError::bad_request(
-            "Filename exceeds 255 character limit",
-        ));
+    if name.len() > MAX_FILE_NAME_LEN {
+        return Err(ApiError::bad_request(NAME_TOO_LONG));
     }
 
     Ok(name.to_string())
@@ -335,6 +362,35 @@ mod tests {
     fn sanitize_rejects_long_names() {
         let long = "a".repeat(256) + ".jpg";
         assert!(sanitize_filename(&long).is_err());
+    }
+
+    #[test]
+    fn a_new_name_leaves_room_for_the_names_of_its_versions() {
+        let named = |bytes: usize| format!("news/{}.mp4", "w".repeat(bytes - ".mp4".len()));
+        let longest = named(MAX_NEW_NAME_LEN);
+        assert!(require_storable_name(&longest).is_ok());
+        let numbered = longest.replace(".mp4", "-100.mp4");
+        let video = sakka_content::video_paths::video_variant_path(&numbered, "av1");
+        let images = sakka_media::variants::image_variant_paths(&numbered);
+        let thumbnail = sakka_media::variants::thumbnail_path(&numbered);
+        for version in images.all().into_iter().chain([&*video, &*thumbnail]) {
+            let name = version.rsplit('/').next().unwrap();
+            assert!(name.len() <= MAX_FILE_NAME_LEN, "{name}");
+        }
+        let ApiError(status, text) =
+            require_storable_name(&named(MAX_NEW_NAME_LEN + 1)).unwrap_err();
+        assert_eq!((status.as_u16(), text.as_str()), (400, NAME_TOO_LONG));
+    }
+
+    #[test]
+    fn versions_have_a_known_shape_and_nested_names_do_not() {
+        for name in ["a.png", "news/a.png", ".variants/a.png.webp"] {
+            assert!(require_known_shape(name).is_ok(), "{name}");
+        }
+        assert!(require_known_shape("news/.variants/a.png.webp").is_ok());
+        for name in ["news/one/a.png", ".hidden.png", "a\\b.png", "../a.png"] {
+            assert!(require_known_shape(name).is_err(), "{name}");
+        }
     }
 
     #[test]

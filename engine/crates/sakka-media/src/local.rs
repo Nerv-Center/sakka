@@ -253,7 +253,11 @@ impl LocalBackend {
     }
 
     fn delete_blocking(&self, filename: &str) -> Result<()> {
-        crate::local_identity::validate_blocking(&self.media_dir, filename)?;
+        match crate::local_identity::validate_blocking(&self.media_dir, filename) {
+            // The versions of a file have longer names than the file.
+            Err(error) if crate::local_identity::is_unstorable(&error) => return Ok(()),
+            checked => checked?,
+        }
         let is_structured =
             is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
@@ -287,7 +291,12 @@ impl LocalBackend {
 
     /// The paths of a rename whose names are valid and whose source exists.
     fn rename_paths(&self, from: &str, to: &str) -> Result<(PathBuf, PathBuf)> {
-        crate::local_identity::validate_blocking(&self.media_dir, from)?;
+        // No file is stored under a name that is too long or invalid.
+        let absent = || crate::missing(format!("Source file not found: {from}"));
+        match crate::local_identity::validate_blocking(&self.media_dir, from) {
+            Err(error) if crate::local_identity::is_unstorable(&error) => return Err(absent()),
+            checked => checked?,
+        }
         crate::local_identity::validate_blocking(&self.media_dir, to)?;
         // Validate source path
         let from_valid = is_meta_path(from)
@@ -298,9 +307,6 @@ impl LocalBackend {
                 && !from.contains('\\')
                 && !from.contains('\0')
                 && from != "..");
-        if !from_valid {
-            anyhow::bail!("Invalid source filename: '{}'", from);
-        }
 
         // Validate destination path
         let to_valid = is_meta_path(to)
@@ -316,8 +322,8 @@ impl LocalBackend {
         }
 
         let src = self.media_dir.join(from);
-        if !src.exists() || !src.is_file() {
-            anyhow::bail!("Source file not found: {}", from);
+        if !from_valid || !src.is_file() {
+            return Err(absent());
         }
 
         Ok((src, self.media_dir.join(to)))
@@ -506,7 +512,12 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
-        crate::local_identity::validate(self, filename).await?;
+        let not_found = || crate::missing(format!("File not found: {filename}"));
+        match crate::local_identity::validate(self, filename).await {
+            // The versions of a file have longer names than the file.
+            Err(error) if crate::local_identity::is_unstorable(&error) => return Err(not_found()),
+            checked => checked?,
+        }
         let is_structured =
             is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
@@ -529,7 +540,7 @@ impl MediaBackend for LocalBackend {
             }
         };
         if !is_file {
-            return Err(crate::missing(format!("File not found: {filename}")));
+            return Err(not_found());
         }
 
         tokio::fs::read(&path)

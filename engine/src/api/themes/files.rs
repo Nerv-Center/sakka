@@ -21,13 +21,17 @@ pub(super) async fn require_installed(state: &AppState, name: &str) -> Result<()
     }
 }
 
+/// What separates the parts of a theme file path. Outside Windows a backslash
+/// is part of a name, which [`is_file_name`] refuses.
+pub(super) const SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+
 /// Resolve a theme file path safely, preventing directory traversal.
 pub(super) fn resolve_theme_file(
     project_dir: &std::path::Path,
     theme: &str,
     file_path: &str,
 ) -> Result<PathBuf, ApiError> {
-    if file_path.contains("..") || file_path.split(['/', '\\']).any(|part| !is_file_name(part)) {
+    if file_path.contains("..") || file_path.split(SEPARATORS).any(|part| !is_file_name(part)) {
         return Err(ApiError::bad_request(format!(
             "Invalid file path: '{}'",
             file_path

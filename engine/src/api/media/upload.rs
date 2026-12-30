@@ -153,6 +153,7 @@ pub async fn upload(
         let file_name = sanitize_filename(&raw_name)?;
 
         require_allowed_extension(&file_name)?;
+        super::validation::require_storable_name(&file_name)?;
 
         // Refuse a file that has nowhere to go before receiving it. The same
         // checks run again once the file is here, under the locks.

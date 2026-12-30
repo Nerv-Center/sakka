@@ -824,6 +824,13 @@ pub async fn update_file(
         require_installed(&state, &name).await?;
 
         let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
+        if !resolved.exists() {
+            let new = file_path
+                .rsplit(files::SEPARATORS)
+                .next()
+                .unwrap_or_default();
+            crate::api::validate_new_file_name(new)?;
+        }
         let mut authority =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;

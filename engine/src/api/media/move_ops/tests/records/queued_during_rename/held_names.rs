@@ -157,8 +157,8 @@ async fn the_answers_to_a_refused_move() {
     for name in missing {
         let (path, body) = single(name, "vault/x.png");
         let (answered, body) = answer(&state, &writer_session, path, body).await;
-        assert_eq!(answered, StatusCode::INTERNAL_SERVER_ERROR, "{name}");
-        assert_eq!(body, json!({"error": "Internal server error"}), "{name}");
+        assert_eq!(answered, StatusCode::NOT_FOUND, "{name}");
+        assert_eq!(body, json!({"error": "Media file not found"}), "{name}");
     }
 }
 
