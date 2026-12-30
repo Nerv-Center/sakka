@@ -15,9 +15,7 @@ minimumReleaseAge: 10080
 # whose release is younger than 7 days, one entry for each young package
 # the fix pulls in, and remove them once those releases are 7 days old.
 minimumReleaseAgeExclude:
-  # Advisory fixes forced by the overrides in package.json. All four are
-  # 7 days old by 2026-12-08; remove them then.
-  - ws@8.23.1
-  - cross-spawn@7.1.2
-  - glob@14.0.7
-  - minimatch@11.0.10
+  # Fix for GHSA-p9q2-3w37-w9wr, forced by the override in package.json.
+  # Both are 7 days old by 2027-01-02; remove them then.
+  - minimatch@11.0.25
+  - "@isaacs/nonrecursive-glob-match@1.1.13"
