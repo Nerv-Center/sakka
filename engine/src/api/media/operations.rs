@@ -75,8 +75,8 @@ pub(super) fn presenting_hash(
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))
 }
 
-/// Recheck a site admin without a write transaction, for a batch that ended
-/// with nothing to write: 401 when the presented credential is revoked or
+/// Recheck a site admin without a write transaction, for a caller that writes
+/// nothing: 401 when the presented credential is revoked or
 /// the account is gone, 403 when the account is no longer a site admin.
 /// `presenting_hash` is `None` for the global token, which always passes.
 pub(super) async fn require_current_admin(

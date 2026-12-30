@@ -68,6 +68,7 @@ mod fixtures_tag_lists;
 mod fixtures_theme_details;
 mod git_scan;
 mod harness;
+mod held_upload;
 #[cfg(feature = "postgres")]
 mod lock_watch;
 mod opener_check_points;

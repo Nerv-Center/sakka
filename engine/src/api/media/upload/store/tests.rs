@@ -492,3 +492,90 @@ async fn a_space_turned_private_during_an_upload_keeps_the_file_off_remote_stora
             .is_none()
     );
 }
+
+/// Storage whose create-only write ends with the space `vault` turning
+/// private. Shown as remote storage unless `local`.
+struct TurnsVaultPrivate {
+    files: Arc<dyn sakka_media::MediaBackend>,
+    pool: sakka_db::Pool,
+    local: bool,
+}
+
+#[async_trait::async_trait]
+impl sakka_media::MediaBackend for TurnsVaultPrivate {
+    fn local_directory(&self) -> Option<&std::path::Path> {
+        self.files.local_directory().filter(|_| self.local)
+    }
+    async fn upload(&self, name: &str, data: &[u8], mime: &str) -> anyhow::Result<MediaEntry> {
+        self.files.upload(name, data, mime).await
+    }
+    async fn upload_new(
+        &self,
+        name: &str,
+        data: &[u8],
+        mime: &str,
+    ) -> Result<MediaEntry, UploadNewError> {
+        let entry = self.files.upload_new(name, data, mime).await?;
+        sqlx::query("UPDATE spaces SET visibility = 'private' WHERE slug = 'vault'")
+            .execute(&self.pool)
+            .await
+            .expect("turn the space private");
+        Ok(entry)
+    }
+    async fn get(&self, name: &str) -> anyhow::Result<Vec<u8>> {
+        self.files.get(name).await
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.files.delete(name).await
+    }
+    async fn list(&self) -> anyhow::Result<Vec<MediaEntry>> {
+        self.files.list().await
+    }
+    async fn rename(&self, from: &str, to: &str) -> anyhow::Result<MediaEntry> {
+        self.files.rename(from, to).await
+    }
+}
+
+/// Upload a public file to `vault`, which turns private while the file is
+/// written. Returns the answer, the file's row and whether it is stored.
+async fn upload_while_vault_turns_private(
+    local: bool,
+) -> (Result<MediaEntry, ApiError>, Option<MediaRow>, bool) {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let (mut state, user, mut row, hash) = fixture(temporary.path()).await;
+    let shared = Arc::get_mut(&mut state).unwrap();
+    let storage = TurnsVaultPrivate {
+        files: shared.backend("local").unwrap().clone(),
+        pool: shared.pool.clone(),
+        local,
+    };
+    shared
+        .media_backends
+        .insert("local".into(), Arc::new(storage));
+    row.filename = "vault/late.pdf".into();
+    row.is_private = false;
+    let admission = admit(&state, &row).await;
+    let answer = store_upload(state.clone(), new_file(&row, admission), &user, Some(hash)).await;
+    let stored = sakka_db::media::find(&state.pool, &row.filename)
+        .await
+        .unwrap();
+    let file = temporary.path().join("media/vault/late.pdf").exists();
+    (answer, stored, file)
+}
+
+#[tokio::test]
+async fn a_space_turned_private_while_a_file_is_written_removes_it_from_remote_storage() {
+    let (answer, row, file) = upload_while_vault_turns_private(false).await;
+    let refused = answer.expect_err("the upload must be sent again");
+    assert_eq!(refused.status(), axum::http::StatusCode::CONFLICT);
+    assert!(row.is_none(), "the refused file is still listed");
+    assert!(!file, "the refused file is still stored");
+}
+
+#[tokio::test]
+async fn a_space_turned_private_while_a_file_is_written_makes_the_local_file_private() {
+    let (answer, row, file) = upload_while_vault_turns_private(true).await;
+    answer.expect("the upload is stored");
+    assert!(file, "the file is not stored");
+    assert!(row.expect("the file's row").is_private);
+}

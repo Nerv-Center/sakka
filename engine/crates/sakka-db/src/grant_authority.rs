@@ -449,7 +449,7 @@ fn site_wide_status(is_admin: bool) -> GrantStatus {
 }
 
 /// [`current`] for a site-wide grant (`space` `None`), read without a
-/// transaction or row locks, for a caller that ends with nothing to write.
+/// transaction or row locks, for a caller that writes nothing.
 /// Nothing serializes it with a revocation committing during the read. As in
 /// [`current`], a deleted account's credential counts as revoked.
 pub async fn current_unlocked(pool: &crate::Pool, actor: GrantActor<'_>) -> Result<GrantStatus> {

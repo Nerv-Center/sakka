@@ -3,6 +3,8 @@
 use super::*;
 use crate::media::upload_limits::UploadLimits;
 
+mod publish_authority;
+
 async fn owner(pool: &Pool, name: &str) -> i64 {
     crate::users::create(pool, name, "*", crate::users::Role::User)
         .await
