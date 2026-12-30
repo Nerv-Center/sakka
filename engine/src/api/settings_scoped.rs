@@ -513,11 +513,19 @@ pub async fn patch_instance_settings(
         writer
             .audit(sakka_db::audit::actions::SETTINGS_UPDATE, None, None, None)
             .await?;
-        operation.finish(writer.commit().await).await?;
-        let sources =
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+        // A lost commit acknowledgement is not proof of rollback. Confirm the
+        // receipt before publishing runtime changes or reading the saved pair.
+        if let Err(error) = writer.commit().await
+            && crate::mutation_store::recovery::settle_owned(&state.pool, operation.id()).await
+                == sakka_db::filesystem_mutations::Outcome::Aborted
+        {
+            return Err(error.into());
+        }
+        // Keep the original gate through the refresh and KV/TOML snapshot.
+        // Rejoining the queue can time out behind the next writer after saving.
         effects.apply(&state).await;
-        drop(sources);
+        let response = read_instance_with_restart(&state).await;
+        operation.finish(Ok::<_, anyhow::Error>(())).await?;
 
         if touches_reputation {
             rebuild_ip_reputation(&state).await;
@@ -528,9 +536,7 @@ pub async fn patch_instance_settings(
             None
         };
 
-        let _sources =
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-        let mut response = read_instance_with_restart(&state).await?;
+        let mut response = response?;
         response.build_id = build.map(|operation| operation.id);
         Ok(Json(response))
     })
