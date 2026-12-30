@@ -17,7 +17,7 @@ pub(super) fn resume_render(
     handle: &Handle,
     project: &Path,
     pool: &sakka_db::Pool,
-    revision: i64,
+    capture: sakka_db::build_revision::Capture,
     themes: &ThemeInputs,
     cache: Option<&BuildCache>,
 ) -> Result<crate::mutation_store::ReadGate> {
@@ -30,9 +30,16 @@ pub(super) fn resume_render(
     }
     // A writer may have already corrected the source that failed compilation.
     // Failed attempts need only the revision check and never render pages.
-    if handle.block_on(sakka_db::build_revision::read(pool))? != revision
-        || (cache.is_some() && !themes.unchanged(&project.join("themes"))?)
-    {
+    let policy_capture = if cache.is_some() {
+        capture
+    } else {
+        capture.strict()
+    };
+    handle.block_on(sakka_db::build_revision::check_capture(
+        pool,
+        policy_capture,
+    ))?;
+    if cache.is_some() && !themes.unchanged(&project.join("themes"))? {
         return Err(sakka_db::build_revision::PublicInputChanged.into());
     }
     Ok(guard)

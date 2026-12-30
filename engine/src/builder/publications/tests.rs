@@ -2,6 +2,7 @@ use super::*;
 use sakka_content::page_document::{PageDocument, PageDraft};
 use sakka_db::publications::Operation;
 
+mod additions;
 mod authorless;
 mod build_lock;
 mod commits;

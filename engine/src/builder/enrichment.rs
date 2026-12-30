@@ -27,6 +27,12 @@ use std::path::Path;
 use std::path::PathBuf;
 
 #[derive(Debug)]
+pub(super) struct Completed {
+    pub(super) report: BuildReport,
+    pub(super) needs_follow_up: bool,
+}
+
+#[derive(Debug)]
 pub(super) struct ActivatedBuildError(anyhow::Error);
 impl ActivatedBuildError {
     pub(super) fn new(error: anyhow::Error) -> Self {
@@ -47,7 +53,8 @@ pub(super) async fn build_in_generation(
     pool: sakka_db::Pool,
     local_media_backends: Option<std::collections::HashSet<String>>,
     input: Option<sakka_db::publications::Input>,
-) -> Result<BuildReport> {
+    policy: sakka_db::build_revision::Policy,
+) -> Result<Completed> {
     let sources = crate::mutation_store::recovery::read(&project_dir, &pool)
         .await
         .map_err(crate::builder::publications::mutation_error)?;
@@ -60,7 +67,7 @@ pub(super) async fn build_in_generation(
     // Initialize persistent defaults before capturing public inputs. The reads
     // below must still invalidate the build if another writer changes them.
     prepare_build_settings(&pool).await?;
-    let public_revision = sakka_db::build_revision::read(&pool).await?;
+    let capture = sakka_db::build_revision::capture(&pool, policy).await?;
     let output_dir = generation.path().to_path_buf();
     let mut post_override = None;
     let mut post_removal = None;
@@ -439,7 +446,7 @@ pub(super) async fn build_in_generation(
                     &cover_rows.handle,
                     &proj_for_build,
                     &cover_rows.pool,
-                    public_revision,
+                    capture,
                     &themes,
                     compiled.as_ref().ok().map(|result| &result.cache),
                 )?;
@@ -598,8 +605,9 @@ pub(super) async fn build_in_generation(
         gate,
         move |operation| async move {
             use crate::builder::publications::{mutation_error, owned_exports, post_exports};
-            let mut guard =
-                sakka_db::build_revision::guard(&finalize_pool, public_revision).await?;
+            let (mut guard, locked) =
+                sakka_db::build_revision::guard_capture(&finalize_pool, capture).await?;
+            let needs_follow_up = locked.needs_follow_up();
             operation
                 .enlist(sakka_db::filesystem_mutations::record(&mut guard, operation.id()).await?)
                 .await
@@ -611,14 +619,17 @@ pub(super) async fn build_in_generation(
             let finalize = async {
                 owned_exports::apply_snapshot(&operation, &project, owned_exports).await?;
                 post_exports::apply_plan(&operation, &project, post_plan).await?;
-                sakka_db::build_revision::mark_published_in(&mut guard, public_revision).await?;
+                sakka_db::build_revision::mark_captured_in(&mut guard, locked).await?;
                 sakka_db::post_exports::finish_in(&mut guard, &post_generation).await?;
                 operation
                     .finish(guard.commit().await)
                     .await
                     .map_err(mutation_error)?;
                 tokio::task::spawn_blocking(move || published.cleanup()).await?;
-                Ok::<_, anyhow::Error>(report)
+                Ok::<_, anyhow::Error>(Completed {
+                    report,
+                    needs_follow_up,
+                })
             }
             .await;
             finalize.map_err(|error| anyhow::Error::new(ActivatedBuildError(error)))

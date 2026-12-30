@@ -198,6 +198,7 @@ async fn build_lock_card_failure_releases_server_generation() {
         pool,
         None,
         None,
+        sakka_db::build_revision::Policy::Exact,
     ));
     timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
     let retained = owner.upgrade().is_some();

@@ -24,6 +24,7 @@ async fn build_source_capture_waits_for_recovery() {
         pool,
         None,
         None,
+        sakka_db::build_revision::Policy::Exact,
     ));
     let premature = timeout(std::time::Duration::from_millis(150), &mut captured)
         .await
@@ -65,6 +66,7 @@ async fn cancel_worker(flow: &'static str, protected: bool) {
         pool.clone(),
         None,
         None,
+        sakka_db::build_revision::Policy::Exact,
     ));
     timeout(HANG_LIMIT, started).await.unwrap().unwrap();
     assert_eq!(counts(project).shared_held > 0, protected);

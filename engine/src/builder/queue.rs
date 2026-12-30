@@ -260,13 +260,13 @@ impl BuildQueue {
                     .await
                     .ok()
                     .flatten();
-                let through = {
+                let (through, requested) = {
                     let mut requests = self.requests.lock().expect("build queue requests poisoned");
                     let through = requests.next;
                     // Stays set when the worker panics before the build renders.
                     requests.could_not_start = true;
                     requests.jobs.building(through);
-                    through
+                    (through, !requests.waiters.is_empty())
                 };
                 let started = sakka_content::dates::now();
                 let mut succeeded = Vec::new();
@@ -297,7 +297,11 @@ impl BuildQueue {
                             self.pool.clone(),
                             self.local_media_backends.get().cloned(),
                             &mut succeeded,
-                            attempt == BUILD_ATTEMPTS,
+                            if attempt == BUILD_ATTEMPTS {
+                                publications::Attempt::Final { requested }
+                            } else {
+                                publications::Attempt::Retryable
+                            },
                         )
                         .await
                     }
@@ -319,7 +323,10 @@ impl BuildQueue {
                 }
                 break (began, before, through, result);
             };
-            let result = result.map_err(|error| format!("{error:#}"));
+            let (result, needs_follow_up) = match result {
+                Ok(completed) => (Ok(completed.report), completed.needs_follow_up),
+                Err(error) => (Err(format!("{error:#}")), false),
+            };
             // Accepted jobs from a previous process have no in-memory waiter.
             // Drain them too, without opening a second concurrent worker.
             let queued = if began {
@@ -346,7 +353,7 @@ impl BuildQueue {
             };
             let mut requests = self.requests.lock().expect("build queue requests poisoned");
             let more = requests.complete(through, result);
-            requests.running = more || queued;
+            requests.running = more || queued || needs_follow_up;
             if !requests.running {
                 break;
             }
