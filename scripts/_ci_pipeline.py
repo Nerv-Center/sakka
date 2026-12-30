@@ -20,9 +20,8 @@ REPAIR = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existi
 # Steps that wait for another workflow of the hosted pipeline. Local checks run
 # the steps of every workflow in one sequence, so they leave these out.
 WAITS = {'wait-for-postgres-tests'}
-# Steps that read the hosted pipeline's start time. Each workflow may have
-# its own; local checks leave them out.
-HOSTED = {'check-ci-time', 'check-ci-time-tag'}
+# Steps that read the hosted pipeline's start time. Local checks leave them out.
+HOSTED = {'check-ci-time-tag'}
 # Steps that download or upload the compile cache with an R2 token
 # (scripts/_compile_cache.py). Local checks leave them out and build uncached;
 # a check that depends on one keeps its place in the sequence.

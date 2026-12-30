@@ -143,13 +143,6 @@ class GitHubActionsTests(unittest.TestCase):
                 self.assertEqual({"scripts/_cargo_snapshot.py prepare"}, set(calls))
                 self.assertEqual(6 if expected else failures + 1, len(calls))
 
-    def test_codeberg_checks_a_change_to_this_workflow(self):
-        for path, conditions in ((".woodpecker/main.yml", load(".woodpecker/main.yml")["steps"]["test-engine"]["when"]),
-                                 (".woodpecker/postgres.yml", load(".woodpecker/postgres.yml")["when"])):
-            with self.subTest(workflow=path):
-                self.assertTrue(any(".github/**" in condition.get("path", {}).get("include", [])
-                                    for condition in conditions))
-
     def test_a_job_runs_only_for_a_change_to_its_inputs(self):
         for name in RUST_JOBS:
             self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs[name]["if"])

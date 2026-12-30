@@ -39,33 +39,26 @@ class CliLookupTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'linux', 'Requires the configured Linux Woodpecker CLI')
 class RoutingTests(unittest.TestCase):
-    def test_tag_push_and_guarded_manual_routes(self):
+    def test_tags_and_guarded_manual_runs_start_and_pushes_do_not(self):
         cli = configured_cli(ROOT)
         if not cli or not Path(cli).is_file():
             self.skipTest('Configure the local Woodpecker CLI to run event routing probes')
         originals = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT/'.woodpecker').iterdir()
                      if path.suffix in ('.yml', '.yaml')}
         self.assertEqual({'main.yml', 'postgres.yml'}, set(originals))
-        database = {'restore-compile-cache-postgres-database', 'test-database-postgres'}
-        postgres = {'fetch-postgres-cargo', 'restore-compile-cache-postgres', 'test-engine-postgres'} | database
+        postgres = {'fetch-postgres-cargo', 'restore-compile-cache-postgres', 'test-engine-postgres',
+                    'restore-compile-cache-postgres-database', 'test-database-postgres'}
         publication = {'wait-for-postgres-tests', 'sign', 'release', 'publish-prebuilt', 'publish-image', 'check-ci-time-tag'}
         normal = {'fetch-cargo', 'build-editor-syntax', 'build-post-file', 'build-web', 'restore-compile-cache', 'check-format', 'check-clippy',
                   'audit-deps', 'test-engine', 'test-web', 'build-amd64', 'build-tinymist', 'build-arm64', 'build-sbom'
                   } | publication | postgres
         repair = {'prepare-existing-release', 'build-existing-tinymist', 'publish-existing-image'}
-        rust = {'restore-compile-cache', 'check-format', 'check-clippy', 'audit-deps', 'test-engine'} | postgres
-        web = {'fetch-cargo', 'build-editor-syntax', 'build-post-file', 'test-web', 'check-ci-time'}
         check = normal - publication
         refresh = check | {'upload-compile-cache', 'upload-compile-cache-postgres'}
         # (event, branch, tag, changed file, message, steps that run, success, COMPILE_CACHE)
         cases = [('tag', 'main', '', '.woodpecker/main.yml', 'fix: probe', normal, True),
-                 ('push', 'main', '', '.woodpecker/main.yml', 'fix: probe', web | rust, True),
-                 ('push', 'main', '', 'engine/src/lib.rs', 'fix: probe', web | rust - database, True),
-                 ('push', 'main', '', 'engine/crates/sakka-db/src/lib.rs', 'fix: probe', web | rust, True),
-                 ('push', 'main', '', 'clippy.toml', 'fix: probe', web | rust - database, True),
-                 ('push', 'main', '', 'web/src/main.ts', 'fix: probe', web, True),
-                 ('push', 'main', '', 'web/src/main.ts', 'fix: probe [ALL]', web | rust, True),
-                 ('push', 'main', '', 'engine/src/lib.rs', 'docs: probe', set(), False),
+                 ('push', 'main', '', 'engine/src/lib.rs', 'fix: probe', set(), False),
+                 ('push', 'feature', '', '.woodpecker/main.yml', 'fix: probe [ALL]', set(), False),
                  ('manual', 'main', '1.0.0-rc.26', '', 'fix: probe', repair, True),
                  ('manual', 'main', 'invalid', '', 'fix: probe', set(), False),
                  ('manual', 'feature', '1.0.0-rc.26', '', 'fix: probe', set(), False),
