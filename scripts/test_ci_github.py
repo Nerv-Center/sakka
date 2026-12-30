@@ -154,6 +154,11 @@ class GitHubActionsTests(unittest.TestCase):
         for changed, base, rust, code in (("engine/a.rs", True, "true", "true"), ("engine/README.md", True, "true", "true"),
                                           ("deny.toml", True, "true", "true"), ("ci/release-check.yml", True, "true", "true"),
                                           (".woodpecker/main.yml", True, "true", "true"), (WORKFLOW, True, "true", "true"),
+                                          # The script tests of the step test-engine read these.
+                                          (".githooks/pre-push", True, "true", "true"), ("just/secret.py", True, "true", "true"),
+                                          ("minisign.pub", True, "true", "true"), ("web/package.json", True, "true", "true"),
+                                          ("web/pnpm-lock.yaml", True, "true", "true"), (".woodpecker.yml", True, "true", "true"),
+                                          ("web/e2e/a.spec.ts", True, "true", "true"),
                                           ("web/a.ts", True, "false", "true"), ("web/a.md", True, "false", "true"),
                                           ("cards/a.ts", True, "false", "true"), ("README.md", True, "false", "false"),
                                           ("docs/a.txt", True, "false", "false"), ("README.md", False, "true", "true"),
