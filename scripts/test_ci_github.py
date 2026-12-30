@@ -1,4 +1,4 @@
-"""GitHub Actions runs sakka's Linux tests for each pushed branch."""
+"""GitHub Actions runs sakka's tests for each pushed branch, on Linux and on Windows."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,11 +10,14 @@ import _ci_step
 from _cargo_snapshot import ARCHIVE
 from _ci_pipeline import CHECKS, RELEASE_CHECK_PATH
 from _editor_syntax import PARSER, POST_FILE
+from _tests import BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ".github/workflows/tests.yml"
 # The jobs that run only for a change to something the Rust checks read.
 RUST_JOBS = ("check-rust", "check-postgres")
+# The job that runs the Rust tests and clippy on Windows, without a container.
+WINDOWS_JOB = "check-windows"
 CARGO_JOBS = ("build-editor", "build-release", *RUST_JOBS)
 # The jobs that run for every change but one to documentation.
 CODE_JOBS = ("build-editor", "build-web", "build-release", "test-web", "test-browser")
@@ -67,7 +70,46 @@ class GitHubActionsTests(unittest.TestCase):
                     _ci_step.prepare(ROOT, step)
                 ran.append(step)
         self.assertCountEqual([name for name in CHECKS if name not in NOT_HERE], ran)
-        self.assertEqual({"changes", "fetch-cargo", *STEP_JOBS}, set(self.jobs))
+        self.assertEqual({"changes", "fetch-cargo", WINDOWS_JOB, *STEP_JOBS}, set(self.jobs))
+
+    def test_windows_runs_every_rust_test_that_needs_no_postgres_and_clippy(self):
+        job = self.jobs[WINDOWS_JOB]
+        self.assertEqual("false", job["strategy"]["fail-fast"])
+        self.assertIn("python scripts/${{ matrix.command }}", [step.get("run") for step in job["steps"]])
+        tests = ["engine --no-bin-tests", *(f"engine --bin-tests {group}" for group in (*BIN_TEST_GROUPS, OTHER_BIN_TESTS)),
+                 "no-features"]
+        for arguments in tests:
+            parse_arguments(arguments.split())
+        self.assertCountEqual([*(f"_tests.py {arguments}" for arguments in tests), "_clippy.py"],
+                              job["strategy"]["matrix"]["command"])
+        # scripts/_test_workers.py reads the limits of Linux only and falls back
+        # to one worker for a CI run elsewhere.
+        self.assertGreater(int(job["env"]["RUST_TEST_THREADS"]), 1)
+
+    def test_windows_gets_the_dependencies_the_fetch_job_has(self):
+        # A Windows machine does not find a cache that a Linux container saved.
+        upload = next(step for step in self.jobs["fetch-cargo"]["steps"]
+                      if step.get("uses", "").startswith("actions/upload-artifact@"))
+        self.assertNotIn("if", upload)
+        self.assertEqual((ARCHIVE.as_posix(), "error"), (upload["with"]["path"], upload["with"]["if-no-files-found"]))
+        job = self.jobs[WINDOWS_JOB]
+        self.assertEqual(["changes", "fetch-cargo"], job["needs"])
+        download = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual({"name": upload["with"]["name"], "path": ARCHIVE.parent.as_posix()}, download["with"])
+        self.assertIn("python scripts/_cargo_snapshot.py restore", [step.get("run") for step in job["steps"]])
+
+    def test_a_failed_browser_test_leaves_its_report_for_a_few_days(self):
+        report = self.release_steps()["test-browser"]["environment"]["PLAYWRIGHT_JSON_OUTPUT_FILE"]
+        for name, paths in (("test-browser", {report.removeprefix("../"), "web/test-results"}),
+                            ("test-web", {"web/test-results"})):
+            with self.subTest(job=name):
+                step = self.jobs[name]["steps"][-1]
+                self.assertTrue(step["uses"].startswith("actions/upload-artifact@"))
+                self.assertEqual("${{ failure() }}", step["if"])
+                self.assertEqual(paths, set(step["with"]["path"].split()))
+                self.assertLessEqual(int(step["with"]["retention-days"]), 5)
+                # The folder of the browser tests' report starts with a dot.
+                self.assertEqual("true", step["with"]["include-hidden-files"])
 
     def test_the_steps_that_name_a_database_run_beside_the_server_codeberg_uses(self):
         woodpecker = load(".woodpecker/postgres.yml")
@@ -138,7 +180,7 @@ class GitHubActionsTests(unittest.TestCase):
         cache = next(step for step in fetch["steps"] if step.get("uses", "").startswith("actions/cache@"))
         self.assertEqual(ARCHIVE.as_posix(), cache["with"]["path"])
         self.assertIn("'Cargo.lock'", cache["with"]["key"])
-        self.assertEqual(f"steps.{cache['id']}.outputs.cache-hit != 'true'", fetch["steps"][-1]["if"])
+        self.assertEqual(f"steps.{cache['id']}.outputs.cache-hit != 'true'", self.fetch_step()["if"])
         for name in CARGO_JOBS:
             with self.subTest(job=name):
                 steps = self.jobs[name]["steps"]
@@ -146,8 +188,11 @@ class GitHubActionsTests(unittest.TestCase):
                 download = next(step for step in steps if step.get("uses", "").startswith("actions/cache/restore@"))
                 self.assertEqual({**cache["with"], "fail-on-cache-miss": "true"}, download["with"])
 
+    def fetch_step(self) -> dict:
+        return next(step for step in self.jobs["fetch-cargo"]["steps"] if "_cargo_snapshot.py prepare" in step.get("run", ""))
+
     def test_a_failed_fetch_is_tried_again(self):
-        command = self.jobs["fetch-cargo"]["steps"][-1]["run"]
+        command = self.fetch_step()["run"]
         for failures, expected in ((0, 0), (2, 0), (99, 1)):
             with self.subTest(failures=failures), tempfile.TemporaryDirectory() as folder:
                 # python3 fails the given number of times; sleep returns at once.
@@ -160,7 +205,7 @@ class GitHubActionsTests(unittest.TestCase):
                 self.assertEqual(6 if expected else failures + 1, len(calls))
 
     def test_a_job_runs_only_for_a_change_to_its_inputs(self):
-        for name in RUST_JOBS:
+        for name in (*RUST_JOBS, WINDOWS_JOB):
             self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs[name]["if"])
         for name in ("fetch-cargo", *CODE_JOBS):
             self.assertEqual("needs.changes.outputs.code == 'true'", self.jobs[name]["if"])
