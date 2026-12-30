@@ -274,8 +274,7 @@ fn a_nul_character_in_a_token_is_refused() {
         let cursor = json_token(json!({"at": 0, "rank": 2, "key": ip, "hash": hash}));
         assert_bad(
             decode_cursor(&cursor, &list_without_failures(), |_| hash.into())
-                .err()
-                .expect("a cursor with a NUL character was accepted"),
+                .expect_err("a cursor with a NUL character was accepted"),
             "cursor is not valid",
         );
     }
