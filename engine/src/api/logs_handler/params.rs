@@ -26,6 +26,11 @@ pub(super) fn parse(query: LogsQuery, now_ms: i64) -> Result<LogParams, ApiError
         return Err(ApiError::bad_request("q must be at most 200 characters"));
     }
 
+    // PostgreSQL refuses text that holds a NUL.
+    if q.is_some_and(|q| q.contains('\0')) {
+        return Err(ApiError::bad_request("q is not valid"));
+    }
+
     let days = query.days.unwrap_or(7);
     if !matches!(days, 1 | 7 | 30 | 90) {
         return Err(ApiError::bad_request("days must be 1, 7, 30 or 90"));

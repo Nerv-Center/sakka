@@ -267,3 +267,18 @@ fn the_hash_covers_every_filter() {
         hash_severities(&[LogSeverity::Notice, LogSeverity::Error])
     );
 }
+
+#[test]
+fn a_nul_character_in_a_token_is_refused() {
+    for (ip, hash) in [("192.0.2.1\0", HASH), ("192.0.2.1", "0123456789abcde\0")] {
+        let cursor = json_token(json!({"at": 0, "rank": 2, "key": ip, "hash": hash}));
+        assert_bad(
+            decode_cursor(&cursor, &list_without_failures(), |_| hash.into())
+                .err()
+                .expect("a cursor with a NUL character was accepted"),
+            "cursor is not valid",
+        );
+    }
+    let list = json_token(json!({"until_ms": NOW, "audit_max_id": 1, "skip": ["audit\0"]}));
+    assert_bad(decode_list(&list, NOW).unwrap_err(), "list is not valid");
+}

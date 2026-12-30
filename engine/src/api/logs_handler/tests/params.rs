@@ -143,3 +143,8 @@ fn the_first_failing_rule_answers() {
         "q must be at most 200 characters",
     );
 }
+
+#[test]
+fn a_nul_character_in_q_is_refused() {
+    assert_bad(q("to\0r"), "q is not valid");
+}

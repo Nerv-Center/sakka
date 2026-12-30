@@ -170,6 +170,7 @@ async fn invalid_filters_and_mismatched_cursors_are_bad_requests() {
     for q in [
         "days=2".into(),
         "severity=info,info".into(),
+        "q=mk%0077".into(),
         format!("q={}", "a".repeat(201)),
         next("q=other", &first),
     ] {

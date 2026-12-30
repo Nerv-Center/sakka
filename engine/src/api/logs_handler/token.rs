@@ -69,6 +69,8 @@ pub(super) fn decode_cursor(
     if matches!(token.key, RowKey::Ip(_)) != (category == LogCategory::Honeypot)
         || token.at.rem_euclid(column_unit(category)) != 0
         || has_repeated_categories(&token.skip)
+        || matches!(&token.key, RowKey::Ip(ip) if ip.contains('\0'))
+        || token.hash.contains('\0')
     {
         return Err(invalid());
     }
