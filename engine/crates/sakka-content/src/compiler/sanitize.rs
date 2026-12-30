@@ -316,6 +316,17 @@ mod tests {
         assert!(!clean.contains("<embed"), "embed should be stripped");
     }
 
+    /// Later build steps find headings and videos by searching the sanitized
+    /// text for tags, so an attribute value may not hold one.
+    #[test]
+    fn attribute_values_hold_no_angle_brackets() {
+        let html = r#"<img alt="<h2><b></h2><video></video>" src="/media/a.png">"#;
+        let clean = sanitize_html(html);
+        assert!(clean.contains("alt=\""), "{clean}");
+        assert_eq!(clean.matches('<').count(), 1, "{clean}");
+        assert_eq!(clean.matches('>').count(), 1, "{clean}");
+    }
+
     #[test]
     fn strips_form() {
         let html = r#"<form action="https://evil.com"><p>trap</p></form>"#;

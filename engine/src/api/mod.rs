@@ -284,11 +284,15 @@ mod job_authority_attacks;
 #[cfg(test)]
 mod password_revocation_tests;
 #[cfg(test)]
+mod path_names;
+#[cfg(test)]
 mod rbac_http_test;
 #[cfg(test)]
 mod read_access_walk;
 #[cfg(test)]
 mod resource_bounds;
+#[cfg(test)]
+mod route_class_attacks;
 #[cfg(test)]
 mod write_after_revocation;
 
