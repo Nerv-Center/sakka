@@ -450,6 +450,16 @@ describe('Logs server pages', () => {
     expect(request).toHaveBeenLastCalledWith({ ...first, category: 'encode' }, expect.any(AbortSignal))
   })
 
+  it('does not say that there are no entries yet next to a source error', async () => {
+    request.mockResolvedValueOnce(response({
+      entries: [], total: 0, totals: { audit: 0, honeypot: 0, encode: 0 }, next_cursor: null,
+      failed: [{ category: 'firewall', error: 'Something went wrong on the server.' }],
+    }))
+    const { wrapper } = await render()
+    expect(wrapper.find('[data-testid="logs-source-failed-firewall"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('No log entries yet.')
+  })
+
   it.each([1, 2])('replays page %i with the latest list token after a source failed on page 2', async page => {
     const ip = '198.51.100.4'
     const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
