@@ -6,6 +6,7 @@ import unittest
 
 import yaml
 
+from _cargo_snapshot import ARCHIVE
 from _tests import BIN_TEST_GROUPS, OTHER_BIN_TESTS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +29,7 @@ class GitHubActionsTests(unittest.TestCase):
         self.assertEqual({"push": {"branches-ignore": ["main"]}}, self.workflow["on"])
 
     def test_every_group_runs_on_both_backends_and_a_failure_does_not_stop_the_others(self):
-        self.assertEqual({"changes", *TEST_JOBS}, set(self.jobs))
+        self.assertEqual({"changes", "fetch-cargo", *TEST_JOBS}, set(self.jobs))
         for name, scope in TEST_JOBS.items():
             with self.subTest(job=name):
                 strategy = self.jobs[name]["strategy"]
@@ -40,7 +41,7 @@ class GitHubActionsTests(unittest.TestCase):
     def test_the_images_and_the_server_settings_are_the_ones_codeberg_uses(self):
         woodpecker = load(".woodpecker/postgres.yml")
         rust = woodpecker["steps"]["test-engine-postgres"]
-        for name in TEST_JOBS:
+        for name in ("fetch-cargo", *TEST_JOBS):
             self.assertEqual(rust["image"], self.jobs[name]["container"]["image"])
         job = self.jobs["test-engine-postgres-bins"]
         self.assertEqual(rust["environment"]["SAKKA_TEST_DATABASE_URL"], job["env"]["SAKKA_TEST_DATABASE_URL"])
@@ -66,7 +67,37 @@ class GitHubActionsTests(unittest.TestCase):
                     self.assertNotIn("secrets.", str(step))
                     if "uses" in step:
                         self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+                    if step.get("uses", "").startswith("actions/checkout@"):
                         self.assertEqual("false", step["with"]["persist-credentials"])
+
+    def test_the_test_jobs_use_the_dependencies_one_job_fetched(self):
+        fetch = self.jobs["fetch-cargo"]
+        cache = next(step for step in fetch["steps"] if step.get("uses", "").startswith("actions/cache@"))
+        self.assertEqual(ARCHIVE.as_posix(), cache["with"]["path"])
+        self.assertIn("'Cargo.lock'", cache["with"]["key"])
+        self.assertEqual(f"steps.{cache['id']}.outputs.cache-hit != 'true'", fetch["steps"][-1]["if"])
+        for name in TEST_JOBS:
+            with self.subTest(job=name):
+                steps = self.jobs[name]["steps"]
+                self.assertEqual(["changes", "fetch-cargo"], self.jobs[name]["needs"])
+                download = next(step for step in steps if step.get("uses", "").startswith("actions/cache/restore@"))
+                self.assertEqual({**cache["with"], "fail-on-cache-miss": "true"}, download["with"])
+                restore = next(step for step in steps if step.get("run") == "python3 scripts/_cargo_snapshot.py restore")
+                self.assertLess(steps.index(download), steps.index(restore))
+                self.assertLess(steps.index(restore), len(steps) - 1)
+
+    def test_a_failed_fetch_is_tried_again(self):
+        command = self.jobs["fetch-cargo"]["steps"][-1]["run"]
+        for failures, expected in ((0, 0), (2, 0), (99, 1)):
+            with self.subTest(failures=failures), tempfile.TemporaryDirectory() as folder:
+                # python3 fails the given number of times; sleep returns at once.
+                stubs = ('python3() { echo "$*" >> calls; [ "$(wc -l < calls)" -gt ' + str(failures) + ' ]; }\n'
+                         'sleep() { :; }\n')
+                result = subprocess.run(["sh", "-ec", stubs + command], cwd=folder, capture_output=True)
+                calls = (Path(folder) / "calls").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(expected, result.returncode)
+                self.assertEqual({"scripts/_cargo_snapshot.py prepare"}, set(calls))
+                self.assertEqual(6 if expected else failures + 1, len(calls))
 
     def test_codeberg_checks_a_change_to_this_workflow(self):
         for path, conditions in ((".woodpecker/main.yml", load(".woodpecker/main.yml")["steps"]["test-engine"]["when"]),
@@ -76,7 +107,7 @@ class GitHubActionsTests(unittest.TestCase):
                                     for condition in conditions))
 
     def test_the_tests_run_only_for_a_change_to_their_inputs(self):
-        for name in TEST_JOBS:
+        for name in ("fetch-cargo", *TEST_JOBS):
             self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs[name]["if"])
         command = self.jobs["changes"]["steps"][-1]["run"]
         for changed, base, expected in (("engine/a.rs", True, "true"), ("web/a.ts", True, "false"),
