@@ -41,6 +41,7 @@ watch(error, (message) => {
 
 const showNewCategory = ref(false)
 const newCategoryName = ref('')
+const newCategoryInput = ref<HTMLInputElement | null>(null)
 const creatingCategory = ref(false)
 const editingCategory = ref<string | null>(null)
 const editName = ref('')
@@ -106,6 +107,12 @@ const pickerCat = computed(() => {
 })
 
 // --- Category CRUD ---
+
+async function toggleNewCategory() {
+  showNewCategory.value = !showNewCategory.value
+  await nextTick()
+  newCategoryInput.value?.focus()
+}
 
 async function handleCreateCategory() {
   if (!newCategoryName.value.trim()) return
@@ -288,7 +295,7 @@ async function handleDeleteCategory(
       <div class="flex-1"></div>
       <button
         class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer flex items-center gap-0.5"
-        @click="showNewCategory = !showNewCategory"
+        @click="toggleNewCategory"
       >
         <div class="i-carbon-add text-sm"></div>
         {{ showNewCategory ? t('pages.spaceEditorPage.cancel') : t('pages.spaceEditorPage.new') }}
@@ -300,7 +307,8 @@ async function handleDeleteCategory(
     <!-- New category form -->
     <div v-if="showNewCategory" class="mb-3 flex items-center gap-2">
       <input
-        v-model="newCategoryName"
+        ref="newCategoryInput"
+              v-model="newCategoryName"
         type="text"
         :placeholder="t('pages.spaceEditorPage.placeholderCategoryName')"
         class="flex-1 px-2 py-1 text-sm rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"

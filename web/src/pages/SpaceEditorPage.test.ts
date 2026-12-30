@@ -594,6 +594,13 @@ describe('space editor category delete', () => {
     expect(updateCategory).toHaveBeenCalledTimes(2)
   })
 
+  it('puts the cursor into the name field of a new category', async () => {
+    const wrapper = await render()
+    await wrapper.findAll('button').find(b => b.text() === t('pages.spaceEditorPage.new'))!.trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.getAttribute('placeholder')).toBe(t('pages.spaceEditorPage.placeholderCategoryName'))
+  })
+
   describe('renaming a category', () => {
     async function openRename() {
       const wrapper = await render()
