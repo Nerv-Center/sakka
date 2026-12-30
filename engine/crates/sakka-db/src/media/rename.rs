@@ -70,26 +70,33 @@ pub async fn record(
 /// the new name already had are replaced), then deletes the old row, so the
 /// delete's cascade finds nothing left. Renaming a row to its own name only
 /// rewrites it.
+///
+/// The file keeps the owner its row has now. `new_row` was made before the file
+/// moved, and the account it names can have been deleted since.
 pub async fn rename_row(
     tx: &mut sqlx::Transaction<'_, Db>,
     old: &str,
     new_row: &MediaRow,
 ) -> Result<()> {
+    #[cfg(feature = "postgres")]
+    let media_lock_sql = "SELECT uploaded_by FROM media WHERE filename = $1 FOR NO KEY UPDATE";
+    #[cfg(feature = "sqlite")]
+    let media_lock_sql = "SELECT uploaded_by FROM media WHERE filename = $1";
+    let current_owner = sqlx::query_scalar::<_, Option<i64>>(crate::sq(media_lock_sql))
+        .bind(old)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let mut new_row = new_row.clone();
+    if let Some(owner) = current_owner {
+        new_row.uploaded_by = owner;
+    }
+    let new_row = &new_row;
     if old == new_row.filename {
         super::upsert(&mut **tx, new_row)
             .await
             .with_context(|| format!("writing media row '{}'", new_row.filename))?;
         return Ok(());
     }
-
-    #[cfg(feature = "postgres")]
-    let media_lock_sql = "SELECT filename FROM media WHERE filename = $1 FOR NO KEY UPDATE";
-    #[cfg(feature = "sqlite")]
-    let media_lock_sql = "SELECT filename FROM media WHERE filename = $1";
-    let _locked = sqlx::query_scalar::<_, String>(crate::sq(media_lock_sql))
-        .bind(old)
-        .fetch_optional(&mut **tx)
-        .await?;
 
     #[cfg(feature = "postgres")]
     let list_lock_sql = "SELECT id FROM tag_lists
