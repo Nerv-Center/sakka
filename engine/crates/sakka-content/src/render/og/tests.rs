@@ -73,6 +73,12 @@ fn test_xml_escape() {
     );
 }
 
+/// The SVG parser refuses a document with a character XML 1.0 forbids.
+#[test]
+fn test_xml_escape_drops_characters_xml_forbids() {
+    assert_eq!(xml_escape("a\u{1}\u{FFFE}b'\tc"), "ab&apos;\tc");
+}
+
 #[test]
 fn test_theme_color_stays_inside_its_attribute() {
     let value = "#000\"/><circle r=\"9\"/><rect a=\"";

@@ -8,6 +8,7 @@
 //! keeps the value inside its element, attribute, URL or XML text. A failing
 //! test marks a value that changes the structure of another reader's page.
 
+mod feed_titles;
 mod nav_links;
 mod post_document_covers;
 mod post_styles;
