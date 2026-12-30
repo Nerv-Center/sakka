@@ -12,6 +12,11 @@ use scan::*;
 mod control;
 pub use control::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
 
+mod count;
+#[cfg(test)]
+pub(crate) use count::CategoryDeletionCount;
+pub use count::count_deletion;
+
 pub(crate) mod step;
 use step::StepError;
 
@@ -23,6 +28,8 @@ pub(crate) use runner::{run_deletions_to_end, run_once};
 pub(crate) use scan::FOLDER_ENTRIES_READ;
 #[cfg(test)]
 mod control_tests;
+#[cfg(test)]
+mod count_tests;
 #[cfg(test)]
 mod crash_tests;
 #[cfg(test)]

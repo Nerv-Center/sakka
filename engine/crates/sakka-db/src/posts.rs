@@ -63,9 +63,9 @@ pub(crate) use managed::{
 pub use managed::{
     CarryBatch, ManagedSlugs, active_heads_in_category_in, active_heads_in_category_page_in,
     carry_category_records_batch_in, carry_category_records_in, category_publishing_in,
-    guard_legacy_in, managed_at_in, managed_slugs_among_in, managed_slugs_in_category_in,
-    read_move_draft_source_in, read_move_expects_file_in, read_move_file_state_in,
-    read_move_row_in, read_withdrawn_file_in,
+    draft_slugs_in_category_in, guard_legacy_in, managed_at_in, managed_slugs_among_in,
+    managed_slugs_in_category_in, read_move_draft_source_in, read_move_expects_file_in,
+    read_move_file_state_in, read_move_row_in, read_withdrawn_file_in,
 };
 pub(crate) use portable::backfill as backfill_portable_keys;
 #[cfg(test)]

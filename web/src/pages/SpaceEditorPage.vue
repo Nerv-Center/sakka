@@ -6,12 +6,12 @@ import 'vue-color/style.css'
 import {
   getSpace, updateSpace, getSettings,
   listSpaces, listCategories, listPosts,
-  createCategory, updateCategory, deleteCategory,
+  createCategory, updateCategory, deleteCategory, countCategoryDeletion,
   listSpacePermissions, setSpacePermission, deleteSpacePermission,
   listUsers, getThemeAssignments,
   listGitRemotes,
 } from '@/api/client'
-import type { CategoryDeletion } from '@/api/generated'
+import type { CategoryDeletion, CategoryDeletionCount } from '@/api/generated'
 import { useCategoryDeletions } from '@/composables/useCategoryDeletions'
 import CategoryDeletionStatus from '@/components/CategoryDeletionStatus.vue'
 import { listMediaBackends } from '@/api/media'
@@ -134,6 +134,8 @@ const editingCategory = ref<string | null>(null)
 const editName = ref('')
 const deletingCategory = ref<CategoryInfo | null>(null)
 const deletingPosts = ref<PostInfo[]>([])
+/** What the delete of `deletingCategory` moves, drafts of other writers included. */
+const deletingCount = ref<CategoryDeletionCount>({ posts: 0, drafts: 0 })
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
 /** The error of the last delete, shown in its open dialog. */
@@ -469,17 +471,19 @@ async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value:
 
 async function startDelete(cat: CategoryInfo) {
   deleteError.value = ''
-  if (cat.post_count === 0) {
-    confirmDeleteEmpty.value = cat
-  } else {
-    error.value = ''
-    try {
-      const posts = await listPosts(slug, cat.slug)
-      deletingPosts.value = posts
-      deletingCategory.value = cat
-    } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
+  error.value = ''
+  try {
+    // The category's post count leaves out drafts, so it cannot tell an empty category.
+    const [count, posts] = await Promise.all([countCategoryDeletion(slug, cat.slug), listPosts(slug, cat.slug)])
+    if (count.posts + count.drafts === 0) {
+      confirmDeleteEmpty.value = cat
+      return
     }
+    deletingCount.value = count
+    deletingPosts.value = posts
+    deletingCategory.value = cat
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
   }
 }
 
@@ -948,6 +952,7 @@ async function handleDeleteCategory(
     v-if="deletingCategory"
     :category="deletingCategory"
     :posts="deletingPosts"
+    :count="deletingCount"
     :spaces="allSpaces"
     :current-space="slug"
     :loading="deleteLoading"

@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import {
   getSpace, updateSpace, getSettings, listSpaces, listCategories,
   listSpacePermissions, listUsers, getThemeAssignments, listGitRemotes,
-  listPosts, createCategory, deleteCategory, listCategoryDeletions, keepCategory,
+  listPosts, createCategory, deleteCategory, countCategoryDeletion, listCategoryDeletions, keepCategory,
 } from '@/api/client'
 import { listMediaBackends } from '@/api/media'
 import messages from '@/i18n/messages'
@@ -24,7 +24,7 @@ vi.mock('@/api/client', () => ({
   getSpace: vi.fn(), updateSpace: vi.fn(), getSettings: vi.fn(),
   listSpaces: vi.fn(), listCategories: vi.fn(), listPosts: vi.fn(),
   getMySpacePermission: vi.fn(async () => null), listPostsLight: vi.fn(async () => []),
-  createCategory: vi.fn(), updateCategory: vi.fn(), deleteCategory: vi.fn(),
+  createCategory: vi.fn(), updateCategory: vi.fn(), deleteCategory: vi.fn(), countCategoryDeletion: vi.fn(),
   listSpacePermissions: vi.fn(), setSpacePermission: vi.fn(), deleteSpacePermission: vi.fn(),
   listUsers: vi.fn(), getThemeAssignments: vi.fn(), listGitRemotes: vi.fn(),
   listCategoryDeletions: vi.fn(), stopCategoryDeletion: vi.fn(), resumeCategoryDeletion: vi.fn(), keepCategory: vi.fn(),
@@ -185,6 +185,8 @@ describe('space editor category delete', () => {
   beforeEach(() => {
     vi.mocked(listCategories).mockResolvedValue([general, travel, reviews])
     vi.mocked(listPosts).mockResolvedValue([])
+    vi.mocked(countCategoryDeletion).mockImplementation(async (_space, category) =>
+      category === 'reviews' ? { posts: 0, drafts: 0 } : { posts: 48213, drafts: 0 })
   })
 
   type Wrapper = Awaited<ReturnType<typeof render>>
@@ -344,10 +346,21 @@ describe('space editor category delete', () => {
     vi.mocked(deleteCategory).mockRejectedValue(new Error('Gateway Timeout'))
     const wrapper = await render()
     await deleteButton(wrapper, 'reviews').trigger('click')
+    await flushPromises()
     wrapper.findComponent(ConfirmModal).vm.$emit('confirm')
     await flushPromises()
     expect(wrapper.findComponent(ConfirmModal).props('error')).toBe('Gateway Timeout')
     expect(pageErrors(wrapper)).toEqual([])
+  })
+
+  it('a category whose only posts are drafts opens the delete dialog with their count', async () => {
+    vi.mocked(countCategoryDeletion).mockResolvedValue({ posts: 0, drafts: 3 })
+    const wrapper = await render()
+    await deleteButton(wrapper, 'reviews').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(ConfirmModal).exists()).toBe(false)
+    expect(wrapper.findComponent(DeleteCategoryModal).props('count')).toEqual({ posts: 0, drafts: 3 })
+    expect(countCategoryDeletion).toHaveBeenCalledWith('notes', 'reviews')
   })
 
   it('a delete that started although its request failed closes the dialog and shows the row\'s progress', async () => {
@@ -375,6 +388,7 @@ describe('space editor category delete', () => {
     vi.mocked(deleteCategory).mockResolvedValue({ deletion: deletion('running', { category: 'reviews', moved_to_general: 0, remaining: 0, phase: 'records' }) })
     const wrapper = await render()
     await deleteButton(wrapper, 'reviews').trigger('click')
+    await flushPromises()
     wrapper.findComponent(ConfirmModal).vm.$emit('confirm')
     await flushPromises()
     expect(wrapper.findComponent(ConfirmModal).exists()).toBe(false)

@@ -200,6 +200,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
         auth: SpaceWrite,
     },
     RoutePolicy {
+        method: Method::GET,
+        path: "/spaces/{space}/categories/{slug}/deletion/count",
+        auth: SpaceWrite,
+    },
+    RoutePolicy {
         method: Method::POST,
         path: "/spaces/{space}/categories/{slug}/deletion/stop",
         auth: SpaceWrite,

@@ -203,6 +203,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             axum::routing::put(categories::update).delete(categories::delete),
         )
         .route(
+            "/spaces/{space}/categories/{slug}/deletion/count",
+            get(categories::count_deletion),
+        )
+        .route(
             "/spaces/{space}/categories/{slug}/deletion/stop",
             post(categories::stop_deletion),
         )

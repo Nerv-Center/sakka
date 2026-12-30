@@ -4,10 +4,11 @@ import { request } from './http-request'
 import {
   CategoryInfo as CategoryInfoSchema,
   CategoryDeleteResponse as CategoryDeleteResponseSchema,
+  CategoryDeletionCount as CategoryDeletionCountSchema,
   CategoryDeletion as CategoryDeletionSchema,
   CategoryDeletionStarted as CategoryDeletionStartedSchema,
 } from './generated'
-import type { CategoryDeleteResponse, CategoryDeletion, CategoryDeletionStarted } from './generated'
+import type { CategoryDeleteResponse, CategoryDeletion, CategoryDeletionCount, CategoryDeletionStarted } from './generated'
 import type { CategoryInfo, CreateCategory, UpdateCategory } from './types'
 
 const e = encodeURIComponent
@@ -52,6 +53,11 @@ export function deleteCategory(
     method: 'DELETE',
     body: JSON.stringify(payload ?? {}),
   }, Type.Union([CategoryDeleteResponseSchema, CategoryDeletionStartedSchema]))
+}
+
+/** How many posts and drafts a delete of the category moves, drafts of other writers included. */
+export function countCategoryDeletion(space: string, slug: string): Promise<CategoryDeletionCount> {
+  return request(`/spaces/${e(space)}/categories/${e(slug)}/deletion/count`, {}, CategoryDeletionCountSchema)
 }
 
 export function listCategoryDeletions(space: string): Promise<CategoryDeletion[]> {
