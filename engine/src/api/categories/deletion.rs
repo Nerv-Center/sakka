@@ -13,7 +13,9 @@ mod control;
 pub use control::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
 
 mod count;
-pub use count::{CategoryDeletionCount, count_deletion};
+#[cfg(test)]
+pub(crate) use count::CategoryDeletionCount;
+pub use count::count_deletion;
 
 pub(crate) mod step;
 use step::StepError;
