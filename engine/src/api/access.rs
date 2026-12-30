@@ -207,14 +207,13 @@ pub(crate) async fn can_view_private_media(
     row: &sakka_db::media::MediaRow,
 ) -> bool {
     let Some(space_slug) = sakka_media::scoped_prefix(filename) else {
-        return private_media_owned_by(auth_user, row);
+        return may_read_private_row(auth_user, row, None);
     };
     if auth_user.is_none() {
         return false;
     }
-    // Any role in a private space, a write role in a readable one.
     let allowed = match SpaceScope::lookup(&state.pool, auth_user, space_slug).await {
-        Ok(Some(scope)) => scope.may_read_private_media(),
+        Ok(Some(scope)) => may_read_private_row(auth_user, row, Some(&scope)),
         Ok(None) | Err(_) => false,
     };
     #[cfg(test)]
@@ -224,11 +223,21 @@ pub(crate) async fn can_view_private_media(
     allowed
 }
 
-fn private_media_owned_by(auth_user: Option<&AuthUser>, row: &sakka_db::media::MediaRow) -> bool {
-    matches!(
-        (auth_user, row.uploaded_by),
-        (Some(user), Some(owner_id)) if user.id == owner_id
-    )
+/// The private-file rule. In a space: any role in a private space, a write
+/// role in a readable one. Outside every space (`scope` is `None`): the
+/// uploader only.
+fn may_read_private_row(
+    auth_user: Option<&AuthUser>,
+    row: &sakka_db::media::MediaRow,
+    scope: Option<&SpaceScope>,
+) -> bool {
+    match scope {
+        Some(scope) => scope.may_read_private_media(),
+        None => matches!(
+            (auth_user, row.uploaded_by),
+            (Some(user), Some(owner_id)) if user.id == owner_id
+        ),
+    }
 }
 
 /// Which rule keeps a media file from a reader.
@@ -248,11 +257,8 @@ fn media_refusal(
         return Some(MediaRefusal::Space);
     }
     let row = row.filter(|row| row.is_private)?;
-    let readable = match scope.flatten() {
-        Some(scope) => scope.may_read_private_media(),
-        None => private_media_owned_by(Some(auth_user), row),
-    };
-    (!readable).then_some(MediaRefusal::PrivateFile)
+    (!may_read_private_row(Some(auth_user), row, scope.flatten()))
+        .then_some(MediaRefusal::PrivateFile)
 }
 
 /// Apply the same space and private-row gates as `/media` before issuing a
