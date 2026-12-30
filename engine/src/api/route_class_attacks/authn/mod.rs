@@ -7,8 +7,10 @@
 //! Each test asserts that a credential, link or invitation is refused where
 //! its own rule says so and never lives past the lifetime its rule allows.
 
+mod lifetimes;
 mod oidc_claims;
 mod oidc_provider;
+mod share_link;
 
 use crate::api::admission_attacks::Harness;
 

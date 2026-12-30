@@ -39,9 +39,13 @@ pub struct AccessListResponse {
     pub users: Vec<AccessListEntry>,
 }
 
+/// The longest a share link may last, in hours.
+const MAX_SHARE_TTL_HOURS: u64 = 30 * 24;
+
 #[derive(Deserialize)]
 pub struct ShareRequest {
-    /// Hours until the link expires (default: 24)
+    /// Hours until the link expires, from 1 to [`MAX_SHARE_TTL_HOURS`]
+    /// (default: 24)
     pub ttl_hours: Option<u64>,
 }
 
@@ -144,17 +148,23 @@ pub async fn create_share_link(
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(body): Json<ShareRequest>,
 ) -> Result<Json<ShareResponse>, ApiError> {
+    let ttl_hours = body.ttl_hours.unwrap_or(24);
+    if !(1..=MAX_SHARE_TTL_HOURS).contains(&ttl_hours) {
+        return Err(ApiError::bad_request(format!(
+            "A share link can last from 1 to {MAX_SHARE_TTL_HOURS} hours ({} days).",
+            MAX_SHARE_TTL_HOURS / 24
+        )));
+    }
     let mut write = authority.begin_content(&state).await?;
     let nonce =
         sakka_db::post_access::ensure_share_nonce_authorized(&mut write, &space, &category, &slug)
             .await?;
     write.commit().await?;
-    let ttl = body.ttl_hours.unwrap_or(24);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| ApiError::internal_logged("System clock is set before 1970", error))?
         .as_secs();
-    let expires_at = now + ttl * 3600;
+    let expires_at = now + ttl_hours * 3600;
 
     let secret = state.share_secret.as_bytes();
 
