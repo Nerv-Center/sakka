@@ -223,18 +223,19 @@ pub(crate) async fn proxied_views(
     admin_key: &str,
     view: HubView,
 ) -> Result<(Vec<BaitaiJobView>, bool), ApiError> {
-    let limit = match view {
-        HubView::Queue { limit } => limit,
-        HubView::Logs => 100,
+    let (limit, hub) = match view {
+        HubView::Queue { limit } => (
+            limit,
+            crate::api::baitai_client::list_jobs(hub_url, admin_key).await,
+        ),
+        HubView::Logs => (100, state.hub_log_jobs.read(hub_url, admin_key).await),
     };
-    let hub = crate::api::baitai_client::list_jobs(hub_url, admin_key)
-        .await
-        .map_err(|e| {
-            // Log the detail server-side; a remote service's error text must not
-            // be forwarded into the admin response (topology / hub-controlled content).
-            tracing::error!("baitai-hub list failed: {e:#}");
-            ApiError::internal("baitai-hub request failed")
-        })?;
+    let hub = hub.map_err(|e| {
+        // Log the detail server-side; a remote service's error text must not
+        // be forwarded into the admin response (topology / hub-controlled content).
+        tracing::error!("baitai-hub list failed: {e:#}");
+        ApiError::internal("baitai-hub request failed")
+    })?;
     // Media rows are Sakka-owned even when the queue lives in the hub.
     let filenames: Vec<String> = hub.jobs.iter().map(|j| j.media_filename.clone()).collect();
     let media_map = if filenames.is_empty() {

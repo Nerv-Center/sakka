@@ -170,6 +170,8 @@ pub struct AppState {
     /// retry / cancel / live events) instead of reading the in-tree queue. Held
     /// server-side only — the hub is never exposed to the browser.
     pub baitai_admin_key: Option<String>,
+    /// The one hub read that the open Logs requests share.
+    pub(crate) hub_log_jobs: Arc<crate::api::baitai_client::log_jobs::LogJobs>,
     /// Sakka's externally-reachable base URL (from `config.base_url`), used to
     /// mint absolute media-cap URLs when submitting to a remote hub.
     pub public_base_url: String,
@@ -451,6 +453,7 @@ pub(crate) fn test_app_state_over(
         baitai_hub_url: None,
         baitai_submit_key: None,
         baitai_admin_key: None,
+        hub_log_jobs: Arc::default(),
         public_base_url: "http://localhost".to_string(),
         auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
         login_backoff: Arc::new(LoginBackoff::new(

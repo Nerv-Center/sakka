@@ -1,10 +1,14 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use baitai_types::{HubSubmit, JobKind, JobOutput};
+use sakka_db::test_support::HANG_LIMIT;
 use sakka_db::test_support::logs::{AuditSeed, audit_row, encode_job};
 use serde_json::json;
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::get;
 use crate::api::baitai_admin_handler::hub_proxy_tests::{record_hub_job, spawn_hub};
@@ -150,4 +154,112 @@ async fn a_hub_that_does_not_answer_fails_only_encode() {
     assert_eq!(body["entries"][0]["category"], "audit");
     assert_eq!(body["total"], json!(1));
     assert!(body["totals"].get("encode").is_none(), "{body}");
+}
+
+enum Answer {
+    Never,
+    Close,
+    NoJobs,
+}
+
+/// A hub that counts its connections and answers each by its position.
+async fn stub_hub(answer: fn(usize) -> Answer) -> (String, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::new(AtomicUsize::new(0));
+    let counter = connections.clone();
+    tokio::spawn(async move {
+        let mut unanswered = Vec::new();
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            match answer(counter.fetch_add(1, Ordering::SeqCst)) {
+                Answer::Never => unanswered.push(stream),
+                Answer::Close => drop(stream),
+                Answer::NoJobs => {
+                    let mut request = Vec::new();
+                    while !request.ends_with(b"\r\n\r\n") {
+                        request.push(stream.read_u8().await.unwrap());
+                    }
+                    let body = r#"{"jobs":[],"encoder_online":false}"#;
+                    let head =
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close";
+                    let answer = format!("{head}\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+                    stream.write_all(answer.as_bytes()).await.unwrap();
+                }
+            }
+        }
+    });
+    (url, connections)
+}
+
+/// Logs with one audit event, on an instance that uses the hub at `url`.
+async fn logs_with_hub(url: String) -> (TempDir, axum::Router, String) {
+    let tmp = TempDir::new().unwrap();
+    let mut state = make_state(tmp.path()).await;
+    let configured = Arc::get_mut(&mut state).unwrap();
+    configured.baitai_hub_url = Some(url);
+    configured.baitai_admin_key = Some("admin".into());
+    let (_, token) =
+        create_test_user(&state.pool, "logs-hub-admin", sakka_db::users::Role::Admin).await;
+    audit_row(
+        &state.pool,
+        AuditSeed {
+            action: "user.login.mk-77",
+            created_at: sakka_content::dates::now_seconds(),
+            ..AuditSeed::default()
+        },
+    )
+    .await;
+    (tmp, crate::api::router(state), token)
+}
+
+fn assert_only_encode_failed((status, body): (StatusCode, serde_json::Value)) {
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["failed"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body["failed"][0]["category"], "encode");
+    assert_eq!(body["entries"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body["entries"][0]["category"], "audit");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_hub_does_not_hold_up_the_other_sources() {
+    let (url, _) = stub_hub(|_| Answer::Never).await;
+    let (_tmp, app, token) = logs_with_hub(url).await;
+    let answer = tokio::time::timeout(Duration::from_secs(5), get(&app, &token, "q=mk-77"))
+        .await
+        .expect("the Logs answer waited for the silent hub");
+    assert_only_encode_failed(answer);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simultaneous_requests_share_one_hub_connection() {
+    let (url, connections) = stub_hub(|_| Answer::Never).await;
+    let (_tmp, app, token) = logs_with_hub(url).await;
+    let read = || get(&app, &token, "q=mk-77");
+    let answers = tokio::time::timeout(HANG_LIMIT, async {
+        tokio::join!(read(), read(), read(), read(), read())
+    })
+    .await
+    .expect("the Logs answers did not arrive");
+    for answer in [answers.0, answers.1, answers.2, answers.3, answers.4] {
+        assert_only_encode_failed(answer);
+    }
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_after_a_failed_hub_read_asks_the_hub_again() {
+    let (url, connections) = stub_hub(|connection| match connection {
+        0 => Answer::Close,
+        _ => Answer::NoJobs,
+    })
+    .await;
+    let (_tmp, app, token) = logs_with_hub(url).await;
+    assert_only_encode_failed(get(&app, &token, "q=mk-77").await);
+    for expected in [2, 3] {
+        let (status, body) = get(&app, &token, "q=mk-77").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["failed"], json!([]), "{body}");
+        assert_eq!(connections.load(Ordering::SeqCst), expected);
+    }
 }
