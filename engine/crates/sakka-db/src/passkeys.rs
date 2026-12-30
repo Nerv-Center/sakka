@@ -1,6 +1,6 @@
 use super::Pool;
 use anyhow::Result;
-use webauthn_rs::prelude::{DiscoverableKey, Passkey};
+use webauthn_rs::prelude::{AuthenticationResult, DiscoverableKey, Passkey};
 
 #[cfg(test)]
 mod enrollment_tests;
@@ -147,21 +147,6 @@ pub async fn delete_if_credential_active(
     Ok(Some(deleted))
 }
 
-/// Update `last_used_at` for a credential after a successful authentication.
-/// Enforces ownership: the passkey must belong to `user_id`.
-pub async fn update_last_used(pool: &Pool, id: i64, user_id: i64) -> Result<()> {
-    let now = sakka_content::dates::now_seconds();
-    sqlx::query(crate::sq(
-        "UPDATE passkeys SET last_used_at = $1 WHERE id = $2 AND user_id = $3",
-    ))
-    .bind(now)
-    .bind(id)
-    .bind(user_id)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 /// Load and deserialize all passkeys for a user as `Passkey` structs.
 /// Rows that fail to deserialize are silently skipped (handles future
 /// format changes gracefully).
@@ -174,37 +159,58 @@ pub async fn load_passkeys(pool: &Pool, user_id: i64) -> Result<Vec<Passkey>> {
     Ok(passkeys)
 }
 
-/// Load all passkeys for a user as `DiscoverableKey` (needed for
-/// `finish_discoverable_authentication`).
-pub async fn load_discoverable(pool: &Pool, user_id: i64) -> Result<Vec<DiscoverableKey>> {
-    let passkeys = load_passkeys(pool, user_id).await?;
-    Ok(passkeys.into_iter().map(DiscoverableKey::from).collect())
-}
-
 /// Encode credential ID bytes as a hex string for DB storage/lookup.
 pub fn cred_id_to_hex(cred_id: &[u8]) -> String {
     cred_id.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Find the DB row id matching the credential id bytes returned by
-/// `AuthenticationResult::cred_id()` (used to update `last_used_at`).
+/// Checks a sign-in with the passkey `cred_id` of `user_id`, and stores the
+/// signature counter and time of use it reports.
 ///
-/// Uses the indexed `cred_id` column for O(1) lookup instead of
-/// deserializing every credential JSON blob.
-pub async fn find_row_id_by_cred_id(
+/// `verify` gets the passkey as it is stored now and answers `None` when the
+/// assertion does not match it. The row stays locked from that read until the
+/// new counter is stored, so of two sign-ins that report one counter only the
+/// first passes.
+///
+/// `false` when the account has no such passkey or `verify` refused it.
+/// Nothing is stored then.
+pub async fn sign_in(
     pool: &Pool,
     user_id: i64,
     cred_id: &[u8],
-) -> Result<Option<i64>> {
-    let hex = cred_id_to_hex(cred_id);
-    let row: Option<(i64,)> = sqlx::query_as(crate::sq(
-        "SELECT id FROM passkeys WHERE cred_id = $1 AND user_id = $2",
+    verify: impl FnOnce(&DiscoverableKey) -> Option<AuthenticationResult>,
+) -> Result<bool> {
+    let cred_id = cred_id_to_hex(cred_id);
+    let mut tx = crate::begin_write(pool).await?;
+    // The update takes the row lock on PostgreSQL.
+    let stored: Option<String> = sqlx::query_scalar(crate::sq(
+        "UPDATE passkeys SET last_used_at = $1 WHERE cred_id = $2 AND user_id = $3
+         RETURNING credential_json",
     ))
-    .bind(&hex)
+    .bind(sakka_content::dates::now_seconds())
+    .bind(&cred_id)
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?;
-    Ok(row.map(|(id,)| id))
+    let Some(mut passkey) = stored.and_then(|json| serde_json::from_str::<Passkey>(&json).ok())
+    else {
+        return Ok(false);
+    };
+    let Some(result) = verify(&DiscoverableKey::from(passkey.clone())) else {
+        return Ok(false);
+    };
+    if passkey.update_credential(&result) == Some(true) {
+        sqlx::query(crate::sq(
+            "UPDATE passkeys SET credential_json = $1 WHERE cred_id = $2 AND user_id = $3",
+        ))
+        .bind(serde_json::to_string(&passkey)?)
+        .bind(&cred_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -268,68 +274,74 @@ mod tests {
         assert!(deleted);
     }
 
-    #[tokio::test]
-    async fn test_passkey_update_last_used() {
-        let pool = pool().await;
-        let uid = create_user(&pool).await;
-        let row_id = insert(&pool, uid, r#"{"fake":"json"}"#, "Key", "dd01")
-            .await
-            .unwrap();
-        let before = list_for_user(&pool, uid).await.unwrap()[0].last_used_at;
-        assert!(before.is_none());
-        update_last_used(&pool, row_id, uid).await.unwrap();
-        let after = list_for_user(&pool, uid).await.unwrap()[0].last_used_at;
-        assert!(after.is_some());
+    /// A stored passkey with the credential id `aabbcc`.
+    const PASSKEY: &str = r#"{"cred":{"cred_id":"qrvM","cred":{"type_":"ES256","key":{"EC_EC2":{"curve":"SECP256R1","x":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","y":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}},"counter":0,"transports":null,"user_verified":true,"backup_eligible":false,"backup_state":false,"registration_policy":"required","extensions":{},"attestation":{"data":"None","metadata":"None"},"attestation_format":"none"}}"#;
+
+    /// The result of an assertion by [`PASSKEY`] that reports `counter`.
+    fn assertion(counter: u32) -> AuthenticationResult {
+        serde_json::from_value(serde_json::json!({
+            "cred_id": "qrvM",
+            "needs_update": true,
+            "user_verified": true,
+            "backup_state": false,
+            "backup_eligible": false,
+            "counter": counter,
+            "extensions": {},
+        }))
+        .unwrap()
     }
 
-    /// update_last_used must enforce ownership — another user cannot update
-    /// someone else's passkey timestamp.
+    fn stored_counter(row: &PasskeyRow) -> u64 {
+        let json: serde_json::Value = serde_json::from_str(&row.credential_json).unwrap();
+        json["cred"]["counter"].as_u64().unwrap()
+    }
+
     #[tokio::test]
-    async fn test_update_last_used_ownership() {
+    async fn a_sign_in_stores_the_counter_and_the_time_of_use() {
         let pool = pool().await;
-        let uid_a = create_user(&pool).await;
-        let uid_b = crate::users::create(&pool, "bob", TEST_PW_HASH, crate::users::Role::User)
+        let uid = create_user(&pool).await;
+        insert(&pool, uid, PASSKEY, "Key", "aabbcc").await.unwrap();
+
+        let verified = sign_in(&pool, uid, &[0xaa, 0xbb, 0xcc], |_| Some(assertion(7)))
             .await
             .unwrap();
 
-        let row_id = insert(&pool, uid_a, r#"{"fake":"json"}"#, "Key", "ee01")
+        assert!(verified);
+        let row = list_for_user(&pool, uid).await.unwrap().remove(0);
+        assert_eq!(stored_counter(&row), 7);
+        assert!(row.last_used_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_refused_sign_in_stores_nothing() {
+        let pool = pool().await;
+        let uid = create_user(&pool).await;
+        let other = crate::users::create(&pool, "bob", TEST_PW_HASH, crate::users::Role::User)
             .await
             .unwrap();
+        insert(&pool, uid, PASSKEY, "Key", "aabbcc").await.unwrap();
 
-        // Bob tries to update Alice's passkey — must be a no-op
-        update_last_used(&pool, row_id, uid_b).await.unwrap();
-        let row = list_for_user(&pool, uid_a).await.unwrap();
+        // The assertion does not match, the passkey is someone else's, or no
+        // passkey has the id.
         assert!(
-            row[0].last_used_at.is_none(),
-            "Bob must not be able to update Alice's passkey"
+            !sign_in(&pool, uid, &[0xaa, 0xbb, 0xcc], |_| None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !sign_in(&pool, other, &[0xaa, 0xbb, 0xcc], |_| Some(assertion(7)))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !sign_in(&pool, uid, &[0xff], |_| Some(assertion(7)))
+                .await
+                .unwrap()
         );
 
-        // Alice updates her own — must succeed
-        update_last_used(&pool, row_id, uid_a).await.unwrap();
-        let row = list_for_user(&pool, uid_a).await.unwrap();
-        assert!(row[0].last_used_at.is_some());
-    }
-
-    /// claim on an already-claimed invitation must return None (TOCTOU-safe).
-    #[tokio::test]
-    async fn test_cred_id_indexed_lookup() {
-        let pool = pool().await;
-        let uid = create_user(&pool).await;
-        let cred_bytes: &[u8] = &[0xaa, 0xbb, 0xcc];
-        let hex = cred_id_to_hex(cred_bytes);
-        insert(&pool, uid, r#"{"fake":"json"}"#, "Key", &hex)
-            .await
-            .unwrap();
-
-        // Lookup by hex should find the row
-        let found = find_row_id_by_cred_id(&pool, uid, cred_bytes)
-            .await
-            .unwrap();
-        assert!(found.is_some());
-
-        // Different cred_id should not find anything
-        let not_found = find_row_id_by_cred_id(&pool, uid, &[0xff]).await.unwrap();
-        assert!(not_found.is_none());
+        let row = list_for_user(&pool, uid).await.unwrap().remove(0);
+        assert_eq!(stored_counter(&row), 0);
+        assert!(row.last_used_at.is_none());
     }
 
     /// Duplicate cred_id (same passkey registered twice) must be rejected
