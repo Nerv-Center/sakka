@@ -13,11 +13,38 @@ from itertools import count
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import _bench_build_lock as bench
 from _bench_build_lock import (
     Reply, classify_outcomes, cold_phase, legacy_run, managed_comparison, managed_plan,
     managed_post, observe_managed, prepare_seed, provision_logouts, read_baseline,
     reset_caches, run, settle, summarize_cold, summarize_managed, timed_probe, watch_build,
 )
+
+
+def publication_fixture(site: Path) -> tuple[Path, Path, Path, sqlite3.Connection]:
+    publication = site / "public" / ".sakka-public"
+    generations = publication / "generations"
+    generations.mkdir(parents=True)
+    sources = site / "content" / "example" / "fixture"
+    sources.mkdir(parents=True)
+    db = sqlite3.connect(site / "sakka.sqlite")
+    db.executescript(
+        "CREATE TABLE posts (space, category, slug, draft, visibility);"
+        "CREATE TABLE public_build_state (id, privacy_revision, published_revision);"
+        "INSERT INTO public_build_state VALUES (1, 0, 1);"
+    )
+    return publication / "current.json", generations, sources, db
+
+
+def activate(pointer: Path, generation: str) -> None:
+    pointer.write_text(json.dumps({"version": 1, "current": generation, "previous": None}), encoding="utf-8")
+
+
+def published_page(generation: Path, slug: str) -> Path:
+    page = generation / "blogs" / "example" / "fixture" / slug / "index.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("<p>Published</p>", encoding="utf-8")
+    return page
 
 
 class BenchBuildLockTests(unittest.TestCase):
@@ -149,6 +176,171 @@ class BenchBuildLockTests(unittest.TestCase):
                 patch("_bench_build_lock.time.sleep"):
             settle(rows, lambda row: next(observations[row["index"]]), limit=1)
         self.assertEqual([row["durable"] for row in rows], ["stored", "unknown"])
+
+    def test_file_burst_never_requests_a_build(self) -> None:
+        server = Mock()
+        server.log_counts.return_value = {}
+        results = Mock()
+        results.elapsed.return_value = 0.0
+        requests = []
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            pointer, generations, sources, db = publication_fixture(site)
+            db.close()
+            active = "a" * 32
+            activate(pointer, active)
+
+            def call(method, path, session, body=None, *args, **kwargs):
+                requests.append((method, path))
+                if method == "POST" and path.endswith("/fixture/posts"):
+                    slug = body["slug"]
+                    (sources / f"{slug}.typ").write_text(body["body"], encoding="utf-8")
+                    with closing(sqlite3.connect(site / "sakka.sqlite")) as conn, conn:
+                        conn.execute("INSERT INTO posts VALUES ('example', 'fixture', ?, 0, 'public')", (slug,))
+                    published_page(generations / active, slug)
+                if method == "POST" and path == "/api/build":
+                    return Reply(202, 0.1, b'{"id":"job"}')
+                return Reply(200, 0.1, b'{"status":"succeeded"}')
+
+            server.call.side_effect = call
+            with patch.object(bench, "category", return_value="fixture"):
+                self.assertTrue(legacy_run(server, site, results, "session", "Publish Serial", 1))
+        self.assertNotIn(("POST", "/api/build"), requests)
+
+    def test_publication_requires_one_complete_active_generation(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            pointer, generations, sources, db = publication_fixture(site)
+            with closing(db):
+                db.executemany("INSERT INTO posts VALUES ('example', 'fixture', ?, 0, 'public')",
+                               [("one",), ("two",)])
+                db.commit()
+                for slug in ("one", "two"):
+                    (sources / f"{slug}.typ").write_text("Source", encoding="utf-8")
+                first, second = "a" * 32, "b" * 32
+                first_page = published_page(generations / first, "one")
+                published_page(generations / first, "two")
+                published_page(generations / second, "two")
+                activate(pointer, first)
+
+                def observe() -> bool:
+                    clock = 0.0
+
+                    def advance(seconds):
+                        nonlocal clock
+                        clock += seconds
+
+                    with patch.object(bench.time, "monotonic", side_effect=lambda: clock), \
+                            patch.object(bench.time, "sleep", side_effect=advance):
+                        return bench.wait_for_publication(site, "fixture", {"one", "two"}, 2)
+
+                original_stat = Path.stat
+
+                def switch_on_page_read(path, *args, **kwargs):
+                    if path == first_page:
+                        activate(pointer, second)
+                    return original_stat(path, *args, **kwargs)
+
+                with patch.object(Path, "stat", switch_on_page_read):
+                    self.assertFalse(observe())
+                activate(pointer, first)
+                self.assertTrue(observe())
+                (sources / "one.typ").unlink()
+                self.assertFalse(observe())
+                (sources / "one.typ").write_text("Source", encoding="utf-8")
+                first_page.write_text("", encoding="utf-8")
+                self.assertFalse(observe())
+                published_page(generations / first, "one")
+                db.execute("UPDATE posts SET draft = 1 WHERE slug = 'one'")
+                db.commit()
+                self.assertFalse(observe())
+                db.execute("UPDATE posts SET draft = 0")
+                db.execute("UPDATE public_build_state SET privacy_revision = 2")
+                db.commit()
+                self.assertFalse(observe())
+                db.execute("UPDATE public_build_state SET published_revision = 2")
+                db.commit()
+                published_page(site / "public" / "elsewhere", "one")
+                published_page(site / "public" / "elsewhere", "two")
+                activate(pointer, "../../elsewhere")
+                self.assertFalse(observe())
+                activate(pointer, first)
+                self.assertTrue(observe())
+
+    def test_publication_retries_busy_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            pointer, generations, sources, db = publication_fixture(site)
+            db.close()
+            active = "a" * 32
+            activate(pointer, active)
+            with closing(sqlite3.connect(site / "sakka.sqlite")) as conn, conn:
+                conn.execute("INSERT INTO posts VALUES ('example', 'fixture', 'one', 0, 'public')")
+            (sources / "one.typ").write_text("Source", encoding="utf-8")
+            published_page(generations / active, "one")
+            busy = sqlite3.OperationalError("database is locked")
+            busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            clock = 0.0
+            database = bench.database
+
+            def connect(*args, **kwargs):
+                if clock == 0:
+                    raise busy
+                return database(*args, **kwargs)
+
+            def advance(seconds):
+                nonlocal clock
+                clock += seconds
+
+            with patch.object(bench, "database", side_effect=connect), \
+                    patch.object(bench.time, "monotonic", side_effect=lambda: clock), \
+                    patch.object(bench.time, "sleep", side_effect=advance) as sleep:
+                self.assertTrue(bench.wait_for_publication(site, "fixture", {"one"}, 2))
+            sleep.assert_called_once_with(1)
+
+    def test_publication_timeout_is_inconclusive(self) -> None:
+        server = Mock()
+        server.log_counts.return_value = {}
+        results = Mock()
+        results.elapsed.return_value = 0.0
+        clock = 0.0
+
+        def call(method, path, *args, **kwargs):
+            if (method, path) == ("POST", "/api/build"):
+                return Reply(202, 0.1, b'{"id":"job"}')
+            if (method, path) == ("GET", "/api/build/job"):
+                return Reply(200, 0.1, b'{"status":"succeeded"}')
+            return Reply(400, 0.1)
+
+        def advance(seconds):
+            nonlocal clock
+            clock += seconds
+
+        def record(event, **fields):
+            if event == "request" and fields.get("probe") == "legacy_publish" and fields.get("index") == 120:
+                advance(0.5)
+
+        server.call.side_effect = call
+        results.record.side_effect = record
+        with tempfile.TemporaryDirectory() as root:
+            site = Path(root)
+            pointer, generations, _, db = publication_fixture(site)
+            db.close()
+            active = "a" * 32
+            activate(pointer, active)
+            (generations / active).mkdir()
+            with patch.object(bench, "category", return_value="fixture"), \
+                    patch.object(bench.time, "monotonic", side_effect=lambda: clock), \
+                    patch.object(bench.time, "sleep", side_effect=advance), \
+                    patch.object(bench, "DRAIN_LIMIT", 2):
+                completed = legacy_run(server, site, results, "session", "Publish Serial", 1)
+        summary = next(event.kwargs for event in results.record.call_args_list if event.args[0] == "legacy_finished")
+        self.assertFalse(completed)
+        self.assertEqual(summary["drain"], "inconclusive")
+        self.assertEqual(summary["durable"], {"rejected": 120})
+        self.assertIsNone(summary["publication_s"])
+        self.assertEqual(summary["observation_s"], 2)
+        self.assertEqual(clock, 2)
 
     def test_busy_reconciliation_reports_unknown_in_both_publish_summaries(self) -> None:
         busy = sqlite3.OperationalError("database is locked")

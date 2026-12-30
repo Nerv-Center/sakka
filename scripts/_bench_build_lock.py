@@ -581,14 +581,62 @@ def rejected(status: int | str | None) -> bool:
     return isinstance(status, int) and 400 <= status < 500 and status != 408
 
 
-def rebuild_barrier(server: Server, results: Results, session: str, name: str) -> bool:
-    states = {}
+def nonempty_file(path: Path) -> bool:
     try:
-        watch_build(server, results, session, name + " drain", states, threading.Event(),
-                    time.monotonic() + DRAIN_LIMIT)
-    except RuntimeError as error:
-        results.record("drain_failed", run=name, error=str(error))
-    return states.get("end") == "succeeded"
+        info = path.stat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
+
+def wait_for_publication(site: Path, category: str, expected: set[str], deadline: float) -> bool:
+    generations = site.resolve() / "public" / ".sakka-public" / "generations"
+    pointer = generations.parent / "current.json"
+    sources = site / "content" / SPACE / category
+
+    def complete() -> bool:
+        before = pointer.read_bytes()
+        manifest = json.loads(before)
+        if pointer.is_symlink() or not isinstance(manifest, dict) or manifest.get("version") != 1:
+            return False
+        active = manifest.get("current")
+        if not isinstance(active, str) or len(active) != 32 or set(active) - set("0123456789abcdef"):
+            return False
+        generation = generations / active
+        if generation.is_symlink() or generation.resolve(strict=True) != generation:
+            return False
+        for slug in expected:
+            page = generation / "blogs" / SPACE / category / slug / "index.html"
+            if page.resolve(strict=True) != page:
+                return False
+            if not nonempty_file(sources / f"{slug}.typ") or not nonempty_file(page):
+                return False
+        with database(site, timeout=max(0, min(0.1, deadline - time.monotonic()))) as db:
+            db.execute("BEGIN")
+            ready = db.execute(
+                "SELECT 1 FROM public_build_state WHERE id = 1 AND published_revision >= privacy_revision"
+            ).fetchone()
+            indexed = db.execute(
+                "SELECT slug FROM posts WHERE space = ? AND category = ? AND draft = 0 AND visibility = 'public'",
+                (SPACE, category),
+            )
+            complete_index = ready is not None and expected.issubset(slug for (slug,) in indexed)
+        return complete_index and pointer.read_bytes() == before and not pointer.is_symlink()
+
+    while time.monotonic() < deadline:
+        try:
+            if complete() and time.monotonic() <= deadline:
+                return True
+        except (OSError, ValueError):
+            pass  # The pointer or an old generation may disappear during activation.
+        except sqlite3.OperationalError as error:
+            code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+            if code not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+                raise
+        left = deadline - time.monotonic()
+        if left > 0:
+            time.sleep(min(1, left))
+    return False
 
 
 def legacy_run(server: Server, site: Path, results: Results, session: str, name: str, width: int) -> bool:
@@ -605,17 +653,21 @@ def legacy_run(server: Server, site: Path, results: Results, session: str, name:
         reply = server.call("POST", url, session, {
             "title": title, "slug": slug, "body": f"= {title}\n\nContent.\n", "draft": False,
         }, WRITE_TIMEOUT)
+        responded = time.monotonic()
         row = {"index": index, "status": reply.status, "took_s": reply.seconds, "started_s": start}
         results.record("request", run=name, probe="legacy_publish", **row)
-        return row | {"slug": slug}
+        return row | {"slug": slug, "responded": responded}
 
     with ThreadPoolExecutor(max_workers=width) as pool:
         rows = list(pool.map(post, range(1, 121)))
-    publish_s = round(time.monotonic() - started, 3)
+    final_response = max(row.pop("responded") for row in rows)
+    deadline = final_response + DRAIN_LIMIT
+    published = wait_for_publication(site, slug_prefix, {row["slug"] for row in rows}, deadline)
+    observed_s = time.monotonic() - final_response
 
     def observe(row: dict) -> str:
         slug = row["slug"]
-        exists_file = (site / "content" / SPACE / slug_prefix / f"{slug}.typ").is_file()
+        exists_file = nonempty_file(site / "content" / SPACE / slug_prefix / f"{slug}.typ")
         row.update(exists_file=exists_file, stored=None)
         with database(site, timeout=0.1) as db:
             stored = db.execute(
@@ -627,8 +679,8 @@ def legacy_run(server: Server, site: Path, results: Results, session: str, name:
             return "stored"
         return "rejected" if rejected(row["status"]) and not (stored or exists_file) else "unknown"
 
-    settled = settle(rows, observe)
-    drained = settled and rebuild_barrier(server, results, session, name)
+    settled = settle(rows, observe, limit=max(0, deadline - time.monotonic()))
+    drained = settled and published
 
     def verify(row: dict) -> dict:
         api = server.call("GET", f"{url}/{row['slug']}", session, read_body=False)
@@ -639,7 +691,9 @@ def legacy_run(server: Server, site: Path, results: Results, session: str, name:
     for row in rows:
         results.record("request", run=name, probe="legacy_verify", **row)
     results.record(
-        "legacy_finished", run=name, publish_s=publish_s, latency=latency([r["took_s"] for r in rows]),
+        "legacy_finished", run=name, publish_s=round(final_response - started, 3),
+        publication_s=round(observed_s, 3) if published else None, observation_s=round(observed_s, 3),
+        latency=latency([r["took_s"] for r in rows]),
         statuses=dict(Counter(str(r["status"]) for r in rows)), stored=sum(r["stored"] is True for r in rows),
         storage_unavailable=sum(r["stored"] is None for r in rows),
         file_storage_disagreements=sum(r["stored"] is not None and r["stored"] != r["exists_file"] for r in rows),
