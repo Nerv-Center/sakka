@@ -87,6 +87,9 @@ pub fn public_input_changed(error: &anyhow::Error) -> bool {
 }
 
 #[cfg(test)]
+mod addition_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::{cleanup, pool, seed, space_write};
