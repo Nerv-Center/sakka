@@ -533,6 +533,7 @@ pub async fn log_count(pool: &Pool) -> Result<i64> {
 
 /// Move a blocked IP to the allowlist atomically (transaction: remove from
 /// blocklist + add to allowlist). If either step fails, neither takes effect.
+/// An address that is already on the allowlist keeps its entry and note.
 /// The writer holds the admission policy lock, as for the other rule writes.
 pub async fn move_block_to_allow(
     writer: &mut crate::settings::admin_write::AdminWrite,
@@ -550,7 +551,7 @@ pub async fn move_block_to_allow(
         .await?;
 
     let row = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, CAST(created_at AS TEXT) AS created_at"),
+        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) ON CONFLICT (ip) DO UPDATE SET ip = excluded.ip RETURNING id, ip, note, CAST(created_at AS TEXT) AS created_at"),
     )
     .bind(ip)
     .bind("Moved from blocklist")
