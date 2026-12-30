@@ -233,7 +233,7 @@ pub(super) async fn read_response(response: Response) -> (StatusCode, String) {
         .map(|body| body.to_bytes())
         .unwrap_or_default();
     let mut text = String::from_utf8_lossy(&bytes).into_owned();
-    text.truncate(300);
+    text.truncate(text.floor_char_boundary(300));
     (status, text)
 }
 

@@ -33,6 +33,10 @@ const ONLY_WINDOWS: [&str; 2] = ["ends in a dot or a space", "is a Windows devic
 /// one, and each refuses files it does not know.
 pub(super) const OWN_FOLDERS: [&str; 3] = [".git", "public", crate::project_lock::STORE];
 
+/// The folder of a space with the exports of its pages. The server names each
+/// file in it after the page's key, and reads no space that has another there.
+const PAGE_EXPORTS: &str = "_pages";
+
 /// How deep below a project the folders lie that [`folders`] lists.
 const DEPTH: usize = 3;
 
@@ -251,16 +255,15 @@ pub(super) fn as_files(name: &str) -> impl Iterator<Item = String> {
 }
 
 /// The folders of `project` that a climbing name can end in: the project and
-/// those at most [`DEPTH`] below it, without [`OWN_FOLDERS`].
+/// those at most [`DEPTH`] below it, without [`OWN_FOLDERS`] and
+/// [`PAGE_EXPORTS`].
 pub(super) fn folders(project: &Path) -> Vec<PathBuf> {
     walkdir::WalkDir::new(project)
         .max_depth(DEPTH)
         .into_iter()
         .filter_entry(|entry| {
-            !(entry.depth() == 1
-                && OWN_FOLDERS
-                    .iter()
-                    .any(|own| entry.file_name().to_str() == Some(*own)))
+            let is = |own: &str| entry.file_name().to_str() == Some(own);
+            !is(PAGE_EXPORTS) && !(entry.depth() == 1 && OWN_FOLDERS.into_iter().any(is))
         })
         .map(|entry| entry.expect("walk the project"))
         .filter(|entry| entry.file_type().is_dir())
@@ -685,7 +688,7 @@ mod tests {
     #[test]
     fn a_climbing_name_can_end_in_every_folder_but_the_servers_own() {
         let project = TempDir::new().expect("project");
-        for folder in ["themes/x/files/deep", "public/site"] {
+        for folder in ["themes/x/files/deep", "public/site", "themes/_pages"] {
             std::fs::create_dir_all(project.path().join(folder)).expect("folder");
         }
         let mut found = folders(project.path());
