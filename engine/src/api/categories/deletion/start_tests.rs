@@ -285,6 +285,31 @@ async fn choosing_a_category_being_deleted_as_target_answers_409() {
     assert_eq!(body["error"], "The target category is being deleted");
 }
 
+/// The site build leaves such a category out, and with it the posts moved there.
+#[tokio::test]
+async fn posts_do_not_move_into_a_stored_category_with_a_reserved_name() {
+    let (_tmp, state, token) = fixture(1).await;
+    let stored = sakka_db::categories::CategoryRow {
+        space: "news".into(),
+        slug: "con".into(),
+        name: "Con".into(),
+        description: None,
+        icon: None,
+        color: None,
+        sort_order: 0,
+    };
+    sakka_db::categories::insert(&state.pool, &stored)
+        .await
+        .unwrap();
+    let body = json!({"selected_posts": ["post-0"], "target_category": "con"});
+    let (status, body) = delete(&state, &token, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "This name is reserved");
+
+    let (status, body) = delete(&state, &token, json!({"target_category": "con"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 #[tokio::test]
 async fn updating_a_category_being_deleted_answers_409() {
     let (_tmp, state, token) = fixture(5).await;

@@ -58,6 +58,9 @@ async fn check_posts(
         validate_slug(value)?;
     }
     if !selected.is_empty() {
+        // The site build leaves out a space or category with a reserved name.
+        crate::api::validate_new_address_part("Space", target_space)?;
+        crate::api::validate_new_address_part("Category", target_category)?;
         crate::api::require_space_write(&state.pool, auth_user, target_space).await?;
         if !sakka_db::categories::exists(&state.pool, target_space, target_category).await? {
             return Err(ApiError::not_found("Target category not found"));
