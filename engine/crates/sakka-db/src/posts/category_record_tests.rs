@@ -529,3 +529,24 @@ async fn renaming_a_category_leaves_the_reservation_of_a_post_that_moved_away() 
     assert_eq!(source, ("stories".into(), "about-us".into()));
     cleanup(p).await;
 }
+
+/// The draft rows of a category are its posts that readers have no version of.
+#[tokio::test]
+async fn draft_slugs_are_the_unpublished_posts_of_the_category() {
+    let (p, a, _published) = fixture().await;
+    create(&p, &a, "unpublished").await;
+    let mut conn = p.acquire().await.unwrap();
+    let drafts = super::draft_slugs_in_category_in(&mut conn, "news", "articles")
+        .await
+        .unwrap();
+    assert_eq!(
+        drafts,
+        std::collections::HashSet::from(["unpublished".to_owned()])
+    );
+    let elsewhere = super::draft_slugs_in_category_in(&mut conn, "news", "other")
+        .await
+        .unwrap();
+    assert!(elsewhere.is_empty(), "{elsewhere:?}");
+    drop(conn);
+    cleanup(p).await;
+}

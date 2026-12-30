@@ -452,9 +452,12 @@ pub use deletion::delete;
 pub(crate) use deletion::drive;
 #[cfg(test)]
 pub(crate) use deletion::step::{BatchLimits, set_test_limits};
+pub use deletion::{
+    CategoryDeletionCount, count_deletion, keep_deletion, list_deletions, resume_deletion,
+    stop_deletion,
+};
 #[cfg(test)]
 pub(crate) use deletion::{FOLDER_ENTRIES_READ, run_deletions_to_end, run_once};
-pub use deletion::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
 
 #[cfg(test)]
 mod tests {
