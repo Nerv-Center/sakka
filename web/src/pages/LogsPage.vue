@@ -248,8 +248,14 @@ function goToPage(page: number) {
   }
 }
 
+function withCounts(operation: PageRequest): PageRequest {
+  return { ...operation, params: { ...operation.params, totals: true } }
+}
+
 function retryPage() {
-  if (pageError.value && !pending.value) void loadPage(pageError.value.operation)
+  if (!pageError.value || pending.value) return
+  const { operation } = pageError.value
+  void loadPage(areCountsOutdated ? withCounts(operation) : operation)
 }
 
 const actionError = ref('')
@@ -288,7 +294,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
       const index = pages.value.findIndex(cached => cached.request === page.request)
       if (index >= 0) await refreshWithCounts(index)
       // A request already in flight may have read the hit before deletion.
-      else if (pending.value) await loadPage({ ...pending.value, params: { ...pending.value.params, totals: true } })
+      else if (pending.value) await loadPage(withCounts(pending.value))
       else if (shown.value) await refreshWithCounts(pageIndex.value)
     } catch (error: unknown) {
       actionError.value = toErrorMessage(error, 'Could not unblock honeypot IP. Try again.')

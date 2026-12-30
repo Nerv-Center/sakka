@@ -400,6 +400,29 @@ describe('Logs server pages', () => {
     },
   )
 
+  it('asks for counts with Retry when the list of another tab failed before the unblock ended', async () => {
+    const ip = '198.51.100.4'
+    const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
+    let finishUnblock!: (result: { removed: boolean }) => void
+    vi.mocked(unblockHoneypot).mockReturnValueOnce(new Promise(resolve => { finishUnblock = resolve }))
+    request.mockResolvedValueOnce(response({ entries: [honeypot] }))
+    const { wrapper } = await render()
+    await wrapper.get('[data-row-key="honeypot:' + ip + '"]').trigger('click')
+    await wrapper.get('[data-testid="log-action"]').trigger('click')
+    request.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
+    await flushPromises()
+    finishUnblock({ removed: true })
+    await flushPromises()
+    request.mockResolvedValue(response())
+    await wrapper.findAll('button').find(button => button.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith({ ...first, category: 'audit', totals: true }, expect.any(AbortSignal))
+    await wrapper.get('[data-testid="logs-tab-encode"]').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith({ ...first, category: 'encode' }, expect.any(AbortSignal))
+  })
+
   it('stays on the page being opened in another list when an address is unblocked', async () => {
     const ip = '198.51.100.4'
     const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
