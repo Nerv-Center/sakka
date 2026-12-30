@@ -1,5 +1,6 @@
-//! Serialize account access changes with administrator mutations and revoke
-//! every credential the disabled account owns in the same commit.
+//! Serialize account access changes with administrator mutations and, in the
+//! same commit, revoke every credential the disabled account owns and end the
+//! share links it made.
 
 use super::{
     authorized_role::revoke_credentials, can_manage_target, delete_row::revoke_submit_keys,
@@ -26,7 +27,8 @@ pub enum AccessUpdate {
 
 /// Change account access under current administrator authority. Disable
 /// revokes the account's sessions, its API tokens of every scope and the submit
-/// keys it owns, and blocks its scheduled posts. Enable leaves them so. Only
+/// keys it owns, ends the share links it made and blocks its scheduled posts.
+/// Enable leaves them so. Only
 /// actual changes advance the site revision and record an audit event.
 pub async fn set_disabled_authorized(
     pool: &Pool,
@@ -85,6 +87,7 @@ pub async fn set_disabled_authorized(
     let action = if disabled {
         revoke_credentials(&mut tx, id).await?;
         revoke_submit_keys(&mut tx, id).await?;
+        crate::post_share_links::end_links_of(&mut tx, id).await?;
         actions::USER_DISABLE
     } else {
         actions::USER_ENABLE

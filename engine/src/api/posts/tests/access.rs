@@ -499,7 +499,8 @@ async fn share_token_allows_private_access() {
     let post_path = "blog/general/secret";
     // Far-future expiry
     let expires_at = u64::MAX;
-    let token = sakka_auth::share_token::create_share_token(secret, post_path, &nonce, expires_at);
+    let token =
+        sakka_auth::share_token::create_share_token(secret, post_path, &nonce, None, expires_at);
 
     let result = read_one(
         State(state),
@@ -531,7 +532,7 @@ async fn expired_share_token_denied() {
     let secret = b"test-share-secret";
     let post_path = "blog/general/secret";
     // Already expired (Unix epoch)
-    let token = sakka_auth::share_token::create_share_token(secret, post_path, &nonce, 0);
+    let token = sakka_auth::share_token::create_share_token(secret, post_path, &nonce, None, 0);
 
     let result = read_one(
         State(state),
@@ -561,7 +562,8 @@ async fn rotated_nonce_revokes_share_token() {
 
     let secret = b"test-share-secret";
     let post_path = "blog/general/secret";
-    let token = sakka_auth::share_token::create_share_token(secret, post_path, &nonce, u64::MAX);
+    let token =
+        sakka_auth::share_token::create_share_token(secret, post_path, &nonce, None, u64::MAX);
 
     // Rotate the nonce (invalidates the token)
     sakka_db::post_access::rotate_share_nonce(&state.pool, "blog", "general", "secret")

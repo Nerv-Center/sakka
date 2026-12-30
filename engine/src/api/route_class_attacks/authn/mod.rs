@@ -11,6 +11,7 @@ mod lifetimes;
 mod oidc_claims;
 mod oidc_provider;
 mod share_link;
+mod share_link_maker;
 
 use crate::api::admission_attacks::Harness;
 

@@ -1,5 +1,6 @@
-//! Role changes serialize administrator authority, target protection, and
-//! credential revocation in one transaction.
+//! Role changes serialize administrator authority, target protection,
+//! credential revocation and the end of a former administrator's share links
+//! in one transaction.
 
 use super::{Role, can_manage_target, is_last_admin, lock_admin_changes};
 use crate::{
@@ -90,6 +91,9 @@ async fn apply_role_update(
     .execute(&mut **tx)
     .await?;
     revoke_credentials(tx, id).await?;
+    if role == Role::User {
+        crate::post_share_links::end_links_of(tx, id).await?;
+    }
     Ok(true)
 }
 

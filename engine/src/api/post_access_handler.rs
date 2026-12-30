@@ -141,7 +141,9 @@ pub async fn list_access(
     Ok(Json(AccessListResponse { bit_index, users }))
 }
 
-/// Create a share link for a private post.
+/// Create a share link for a private post. The link is stored with the account
+/// that makes it, and ends when that account is disabled or deleted or is no
+/// longer a system admin.
 pub async fn create_share_link(
     State(state): State<Arc<AppState>>,
     authority: WriteAuthority,
@@ -159,17 +161,24 @@ pub async fn create_share_link(
     let nonce =
         sakka_db::post_access::ensure_share_nonce_authorized(&mut write, &space, &category, &slug)
             .await?;
-    write.commit().await?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| ApiError::internal_logged("System clock is set before 1970", error))?
         .as_secs();
     let expires_at = now + ttl_hours * 3600;
+    let link_id = sakka_db::post_share_links::record_authorized(&mut write, expires_at).await?;
+    write.commit().await?;
 
     let secret = state.share_secret.as_bytes();
 
     let post_path = format!("{}/{}/{}", space, category, slug);
-    let token = sakka_auth::share_token::create_share_token(secret, &post_path, &nonce, expires_at);
+    let token = sakka_auth::share_token::create_share_token(
+        secret,
+        &post_path,
+        &nonce,
+        Some(&link_id),
+        expires_at,
+    );
 
     let url = format!(
         "/api/spaces/{}/{}/posts/{}?token={}",
