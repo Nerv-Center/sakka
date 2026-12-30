@@ -623,3 +623,23 @@ async fn a_public_post_moved_to_a_private_space_closes_the_public_pages_until_a_
 async fn a_post_whose_publication_time_was_refused_leaves_the_public_pages_open() {
     assert!(move_post_0_to_a_private_space(true).await);
 }
+
+#[tokio::test]
+async fn a_moved_post_keeps_its_refused_publication_time_and_its_scheduler() {
+    let tmp = TempDir::new().unwrap();
+    let (state, user_id, id) = legacy_job(&tmp, None, &[]).await;
+    schedule_post_0(&state, tmp.path(), true, user_id).await;
+    let limits = BatchLimits {
+        time: Duration::from_secs(3600),
+        ..BatchLimits::DEFAULT
+    };
+    step(&state, id, limits, 2).await.unwrap();
+    let kept: (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT access_lost_at, scheduled_by FROM posts \
+         WHERE space='news' AND category='general' AND slug='post-0'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, (Some(1), Some(user_id)));
+}
