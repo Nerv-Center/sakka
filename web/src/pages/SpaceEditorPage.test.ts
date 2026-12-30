@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { type DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -592,6 +592,55 @@ describe('space editor category delete', () => {
     saves[1]!.resolve({ ...travel, color: '#330000' })
     await flushPromises()
     expect(updateCategory).toHaveBeenCalledTimes(2)
+  })
+
+  describe('renaming a category', () => {
+    async function openRename() {
+      const wrapper = await render()
+      await row(wrapper, 'travel').get('button[title="Click to rename"]').trigger('click')
+      const name = row(wrapper, 'travel').get<HTMLInputElement>('input')
+      return { wrapper, name }
+    }
+    /** A browser takes the focus from the field when it removes it. */
+    async function press(name: Omit<DOMWrapper<HTMLInputElement>, 'exists'>, key: string) {
+      const field = name.element
+      await name.trigger('keydown', { key })
+      field.dispatchEvent(new FocusEvent('blur'))
+      await flushPromises()
+    }
+
+    it('puts the cursor into the field with the name selected', async () => {
+      const { name } = await openRename()
+      expect(document.activeElement).toBe(name.element)
+      expect(name.element.value.slice(name.element.selectionStart!, name.element.selectionEnd!)).toBe('Travel')
+    })
+
+    it('saves the name once on Enter', async () => {
+      vi.mocked(updateCategory).mockResolvedValueOnce({ ...travel, slug: 'trips', name: 'Trips' } as never)
+        .mockRejectedValue(new Error('not found'))
+      const { wrapper, name } = await openRename()
+      await name.setValue('Trips')
+      await press(name, 'Enter')
+      expect(updateCategory).toHaveBeenCalledTimes(1)
+      expect(row(wrapper, 'trips').text()).toContain('Trips')
+      expect(pageErrors(wrapper)).toEqual([])
+    })
+
+    it('keeps the old name on Escape', async () => {
+      const { wrapper, name } = await openRename()
+      await name.setValue('Trips')
+      await press(name, 'Escape')
+      expect(updateCategory).not.toHaveBeenCalled()
+      expect(row(wrapper, 'travel').text()).toContain('Travel')
+    })
+
+    it('saves the name when the field loses the focus', async () => {
+      vi.mocked(updateCategory).mockResolvedValue({ ...travel, name: 'Trips' } as never)
+      const { name } = await openRename()
+      await name.setValue('Trips')
+      await name.trigger('blur')
+      expect(vi.mocked(updateCategory).mock.calls).toEqual([['notes', 'travel', { name: 'Trips' }]])
+    })
   })
 
   // The numbers of moved posts include drafts, the counts in the list do not.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -120,12 +120,20 @@ async function handleCreateCategory() {
   }
 }
 
-function startRename(cat: CategoryInfo) {
+/** An array because the field is in a list. One row at a time has it. */
+const renameInputs = ref<HTMLInputElement[]>([])
+
+async function startRename(cat: CategoryInfo) {
   editingCategory.value = cat.slug
   editName.value = cat.name
+  await nextTick()
+  renameInputs.value[0]?.focus()
+  renameInputs.value[0]?.select()
 }
 
 async function finishRename(cat: CategoryInfo) {
+  // Enter and Escape remove the field, which then loses the focus.
+  if (editingCategory.value !== cat.slug) return
   const trimmed = editName.value.trim()
   editingCategory.value = null
   if (!trimmed || trimmed === cat.name) return
@@ -376,6 +384,7 @@ async function handleDeleteCategory(
         <div class="flex-1 min-w-0">
           <template v-if="editingCategory === cat.slug">
             <input
+              ref="renameInputs"
               v-model="editName"
               type="text"
               class="w-full px-1.5 py-0.5 text-sm rounded border border-admin-accent bg-admin-surface outline-none focus:border-admin-accent"
