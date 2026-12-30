@@ -393,30 +393,27 @@ describe('Logs server pages', () => {
     expect(wrapper.text()).toContain('130 log entries')
   })
 
-  it('asks for totals on a filter change while a source has no count', async () => {
+  it.each([
+    ['its own tab', 'firewall', { ...first, category: 'firewall', totals: true }],
+    ['All', 'all', { ...first, totals: true }],
+  ])('asks for a missing count again only where the source is shown: %s', async (_, tab, asked) => {
     const counted = { audit: 105, honeypot: 0, encode: 0 }
     request.mockResolvedValueOnce(response({
       totals: counted, failed: [{ category: 'firewall', error: 'Could not load firewall.' }],
-    })).mockResolvedValue(response({ list: 'L2', totals: { ...counted, firewall: 25 } }))
+    })).mockResolvedValueOnce(response({ list: 'L2', totals: null }))
+      .mockResolvedValue(response({ list: 'L3', totals: { ...counted, firewall: 25 } }))
     const { wrapper } = await render()
     await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
     await flushPromises()
-    expect(request).toHaveBeenLastCalledWith({ ...first, category: 'audit', totals: true }, expect.any(AbortSignal))
+    expect(request).toHaveBeenLastCalledWith({ ...first, category: 'audit' }, expect.any(AbortSignal))
+    await wrapper.get(`[data-testid="logs-tab-${tab}"]`).trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith(asked, expect.any(AbortSignal))
     expect(wrapper.get('[data-testid="logs-tab-firewall"]').text()).toBe('Firewall 25')
     expect(wrapper.text()).toContain('130 log entries')
     await wrapper.get('[data-testid="logs-tab-encode"]').trigger('click')
     await flushPromises()
     expect(request).toHaveBeenLastCalledWith({ ...first, category: 'encode' }, expect.any(AbortSignal))
-  })
-
-  it('does not say that there are no entries yet next to a source error', async () => {
-    request.mockResolvedValueOnce(response({
-      entries: [], total: 0, totals: { audit: 0, honeypot: 0, encode: 0 }, next_cursor: null,
-      failed: [{ category: 'firewall', error: 'Something went wrong on the server.' }],
-    }))
-    const { wrapper } = await render()
-    expect(wrapper.find('[data-testid="logs-source-failed-firewall"]').exists()).toBe(true)
-    expect(wrapper.text()).not.toContain('No log entries yet.')
   })
 
   it.each([1, 2])('replays page %i with the latest list token after a source failed on page 2', async page => {

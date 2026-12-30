@@ -108,8 +108,10 @@ function storedCount(key: LogCategoryName) {
   return key in failedSources.value ? undefined : totals.value?.[key]
 }
 
+// A source can take seconds to fail again, so only a list that shows its entries asks for its count.
 function isCountMissing() {
-  return LOG_CATEGORIES.some(({ key }) => storedCount(key) == null)
+  return totals.value == null
+    || LOG_CATEGORIES.some(({ key }) => (!category.value || category.value === key) && storedCount(key) == null)
 }
 
 const hasFailedSource = computed(() => Object.keys(failedSources.value).length > 0)
