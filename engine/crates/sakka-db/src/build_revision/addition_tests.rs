@@ -1,10 +1,19 @@
 //! Revision-step accounting for newly indexed public file posts.
+use super::{
+    Policy, capture, check_capture, guard, guard_capture, mark_captured_in, mark_privacy_change_in,
+    mark_published_in, public_input_changed, public_pages_ready,
+};
 use crate::content_references::{self, Connection};
 use crate::posts;
 use crate::test_support::{cleanup, finish_migrations, pool, pool_at_version};
 use crate::{Pool, sq};
 
 type Counters = (i64, i64);
+
+const FIRST_ADDITION: &str =
+    "VALUES ('news','general','one','One','2026-01-01',FALSE,'public',NULL,0)";
+const SECOND_ADDITION: &str =
+    "VALUES ('news','general','two','Two','2026-01-01',FALSE,'public',NULL,0)";
 
 async fn counters(pool: &Pool) -> Counters {
     sqlx::query_as("SELECT revision, public_post_additions FROM public_build_state WHERE id=1")
@@ -53,6 +62,292 @@ async fn insert_and_measure(pool: &Pool, source: &'static str) -> Counters {
     insert(&mut conn, source).await;
     drop(conn);
     delta(before, counters(pool).await)
+}
+
+#[tokio::test]
+async fn only_proven_additions_can_pass_both_checks() {
+    let pool = pool().await;
+    seed_routes(&pool).await;
+    assert_eq!(published(&pool).await, -1);
+    assert!(!public_pages_ready(&pool).await.unwrap());
+    let captured_revision = counters(&pool).await.0;
+    let captured = capture(&pool, Policy::AllowAdditions).await.unwrap();
+    assert_eq!(insert_and_measure(&pool, FIRST_ADDITION).await, (1, 1));
+
+    assert!(public_input_changed(
+        &guard(&pool, captured_revision).await.unwrap_err()
+    ));
+    assert!(public_input_changed(
+        &check_capture(&pool, captured.strict()).await.unwrap_err()
+    ));
+    assert!(public_input_changed(
+        &guard_capture(&pool, captured.strict()).await.unwrap_err()
+    ));
+
+    check_capture(&pool, captured).await.unwrap();
+    assert_eq!(insert_and_measure(&pool, SECOND_ADDITION).await, (1, 1));
+    let (mut tx, locked) = guard_capture(&pool, captured).await.unwrap();
+    assert!(locked.needs_follow_up());
+    mark_captured_in(&mut tx, locked).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(published(&pool).await, captured_revision);
+    assert!(counters(&pool).await.0 > captured_revision);
+    assert!(public_pages_ready(&pool).await.unwrap());
+
+    let exact = capture(&pool, Policy::Exact).await.unwrap();
+    check_capture(&pool, exact).await.unwrap();
+    let (mut tx, locked) = guard_capture(&pool, exact).await.unwrap();
+    assert!(!locked.needs_follow_up());
+    mark_captured_in(&mut tx, locked).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(published(&pool).await, counters(&pool).await.0);
+    cleanup(pool).await;
+}
+
+async fn published(pool: &Pool) -> i64 {
+    sqlx::query_scalar("SELECT published_revision FROM public_build_state WHERE id=1")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_late_change_cancels_the_exception() {
+    let pool = pool().await;
+    seed_routes(&pool).await;
+    let revision = counters(&pool).await.0;
+    let mut tx = guard(&pool, revision).await.unwrap();
+    mark_published_in(&mut tx, revision).await.unwrap();
+    tx.commit().await.unwrap();
+    let captured = capture(&pool, Policy::AllowAdditions).await.unwrap();
+    assert!(public_pages_ready(&pool).await.unwrap());
+    assert_eq!(insert_and_measure(&pool, FIRST_ADDITION).await, (1, 1));
+    check_capture(&pool, captured).await.unwrap();
+
+    let mut tx = content_references::begin_write(&pool).await.unwrap();
+    sqlx::query("UPDATE posts SET visibility='private' WHERE space='news' AND slug='one'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    mark_privacy_change_in(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let error = guard_capture(&pool, captured).await.unwrap_err();
+    assert!(public_input_changed(&error));
+    assert_eq!(published(&pool).await, revision);
+    assert!(!public_pages_ready(&pool).await.unwrap());
+    cleanup(pool).await;
+}
+
+async fn seed_managed_source(pool: &Pool) {
+    let mut tx = content_references::begin_write(pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO post_document_heads (post_id,space,category,slug,draft_revision,created_at) \
+         VALUES ('managed','news','general','managed',2,0)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO post_document_revisions \
+         (post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES \
+         ('managed',1,'news','general','managed','Original','original',0,0), \
+         ('managed',2,'news','general','managed','Changed','changed',0,0)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO post_published_sources (post_id,revision,input_json,space,category,slug) \
+         VALUES ('managed',1,'{}','news','general','managed')",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn mixed_changes_fail_even_if_the_last_change_is_an_addition() {
+    for (reason, change) in [
+        (
+            "deletion",
+            "DELETE FROM posts WHERE space='news' AND slug='one'",
+        ),
+        (
+            "category edit",
+            "UPDATE categories SET name='Changed' WHERE space='news' AND slug='general'",
+        ),
+        (
+            "setting",
+            "INSERT INTO settings (key,value,updated_at) VALUES ('test.capture','new',0)",
+        ),
+        (
+            "theme assignment",
+            "INSERT INTO theme_assignments (scope,theme_slug,updated_at) VALUES ('space.news','vanilla-base',0)",
+        ),
+        (
+            "managed source update",
+            "UPDATE post_published_sources SET revision=2 WHERE post_id='managed'",
+        ),
+        (
+            "unknown bump",
+            "UPDATE public_build_state SET revision=revision+1 WHERE id=1",
+        ),
+    ] {
+        let pool = pool().await;
+        seed_routes(&pool).await;
+        if reason == "managed source update" {
+            seed_managed_source(&pool).await;
+        }
+        let captured = capture(&pool, Policy::AllowAdditions).await.unwrap();
+        assert_eq!(insert_and_measure(&pool, FIRST_ADDITION).await, (1, 1));
+        check_capture(&pool, captured).await.unwrap();
+
+        assert_eq!(
+            sqlx::query(change)
+                .execute(&pool)
+                .await
+                .unwrap()
+                .rows_affected(),
+            1,
+            "{reason}"
+        );
+        assert_eq!(insert_and_measure(&pool, SECOND_ADDITION).await, (1, 1));
+        let early = check_capture(&pool, captured).await.unwrap_err();
+        let late = guard_capture(&pool, captured).await.unwrap_err();
+        assert!(
+            public_input_changed(&early) && public_input_changed(&late),
+            "{reason}"
+        );
+        cleanup(pool).await;
+    }
+}
+
+#[tokio::test]
+async fn invalid_or_newer_state_never_moves_publication_back() {
+    let pool = pool().await;
+    for (change, valid_fresh_capture) in [
+        (
+            "UPDATE public_build_state SET revision=-1 WHERE id=1",
+            false,
+        ),
+        (
+            "UPDATE public_build_state SET public_post_additions=11 WHERE id=1",
+            false,
+        ),
+        (
+            "UPDATE public_build_state SET privacy_revision=-1 WHERE id=1",
+            false,
+        ),
+        (
+            "UPDATE public_build_state SET privacy_revision=11 WHERE id=1",
+            false,
+        ),
+        (
+            "UPDATE public_build_state SET published_revision=-2 WHERE id=1",
+            false,
+        ),
+        (
+            "UPDATE public_build_state SET published_revision=-1 WHERE id=1",
+            true,
+        ),
+        (
+            "UPDATE public_build_state SET published_revision=11 WHERE id=1",
+            false,
+        ),
+        (
+            "UPDATE public_build_state SET revision=9, public_post_additions=2 WHERE id=1",
+            true,
+        ),
+        (
+            "UPDATE public_build_state SET public_post_additions=2 WHERE id=1",
+            true,
+        ),
+        (
+            "UPDATE public_build_state SET public_post_additions=4 WHERE id=1",
+            true,
+        ),
+        (
+            "UPDATE public_build_state SET privacy_revision=4 WHERE id=1",
+            true,
+        ),
+        (
+            "UPDATE public_build_state SET published_revision=5 WHERE id=1",
+            true,
+        ),
+        (
+            "UPDATE public_build_state SET revision=11, public_post_additions=4, privacy_revision=11 WHERE id=1",
+            true,
+        ),
+        (
+            "UPDATE public_build_state SET revision=11, public_post_additions=4, published_revision=11 WHERE id=1",
+            true,
+        ),
+        ("DELETE FROM public_build_state WHERE id=1", false),
+    ] {
+        sqlx::query(
+            "UPDATE public_build_state SET revision=10, public_post_additions=3, \
+             privacy_revision=5, published_revision=6 WHERE id=1",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let captured = capture(&pool, Policy::AllowAdditions).await.unwrap();
+        sqlx::query(change).execute(&pool).await.unwrap();
+        assert_eq!(
+            capture(&pool, Policy::Exact).await.is_ok(),
+            valid_fresh_capture,
+            "{change}"
+        );
+        assert!(check_capture(&pool, captured).await.is_err(), "{change}");
+        assert!(guard_capture(&pool, captured).await.is_err(), "{change}");
+        if change.contains("published_revision=11") && valid_fresh_capture {
+            assert_eq!(published(&pool).await, 11);
+        }
+    }
+    cleanup(pool).await;
+}
+
+#[tokio::test]
+async fn marking_requires_the_locked_counters_and_respects_rollback() {
+    let pool = pool().await;
+    seed_routes(&pool).await;
+    let published_before = published(&pool).await;
+    let captured_revision = counters(&pool).await.0;
+    let captured = capture(&pool, Policy::AllowAdditions).await.unwrap();
+    assert_eq!(insert_and_measure(&pool, FIRST_ADDITION).await, (1, 1));
+    let (mut tx, locked) = guard_capture(&pool, captured).await.unwrap();
+    mark_captured_in(&mut tx, locked).await.unwrap();
+    let published_in_tx: i64 =
+        sqlx::query_scalar("SELECT published_revision FROM public_build_state WHERE id=1")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(published_in_tx, captured_revision);
+    tx.rollback().await.unwrap();
+    assert_eq!(published(&pool).await, published_before);
+
+    for change in [
+        "UPDATE public_build_state SET revision=revision+1 WHERE id=1",
+        "UPDATE public_build_state SET public_post_additions=public_post_additions+1 WHERE id=1",
+        "UPDATE public_build_state SET privacy_revision=revision WHERE id=1",
+        "UPDATE public_build_state SET published_revision=revision WHERE id=1",
+        "DELETE FROM public_build_state WHERE id=1",
+    ] {
+        let (mut tx, locked) = guard_capture(&pool, captured).await.unwrap();
+        sqlx::query(change).execute(&mut *tx).await.unwrap();
+        assert!(
+            matches!(
+                mark_captured_in(&mut tx, locked).await,
+                Err(sqlx::Error::RowNotFound)
+            ),
+            "{change}"
+        );
+        tx.rollback().await.unwrap();
+        assert_eq!(published(&pool).await, published_before);
+    }
+    cleanup(pool).await;
 }
 
 #[tokio::test]
