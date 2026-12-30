@@ -1,4 +1,5 @@
-use crate::logs::{AT_PER_SECOND, LogFilter, LogOrder, LogPage, LogReader, LogSeverity};
+use crate::logs::encode::EncodeCountRow;
+use crate::logs::{AT_PER_SECOND, LogFilter, LogOrder, LogPage, LogReader, LogSeverity, RowKey};
 use crate::test_support::{logs::encode_job, pool};
 
 const T: i64 = 1_798_300_000;
@@ -119,10 +120,57 @@ async fn an_encode_job_that_ends_after_the_list_opened_is_left_out() {
     reader.finish().await.unwrap();
 }
 
+#[tokio::test]
+async fn count_batches_mark_the_jobs_that_pass_the_narrower_filter() {
+    let pool = pool().await;
+    let job = async |name, status, end, error| {
+        encode_job(&pool, name, "avif", status, T - 90_000, Some(end), error).await
+    };
+    let done = job("done.jpg", "done", T, None).await;
+    let failed = job("failed.jpg", "failed", T - 1, Some("disk full")).await;
+    let renamed = job("disk.jpg", "failed", T - 2, None).await;
+    let old = job("old.jpg", "failed", T - 86_401, Some("disk full")).await;
+    let stored = LogFilter {
+        since_ms: None,
+        ..FILTER
+    };
+    let errors = LogFilter {
+        severities: &[LogSeverity::Error],
+        search: Some("DISK"),
+        ..FILTER
+    };
+    let warnings = LogFilter {
+        severities: &[LogSeverity::Warning],
+        ..FILTER
+    };
+
+    let mut reader = LogReader::begin(&pool).await.unwrap();
+    for (narrower, expected) in [
+        (None, [true; 4]),
+        (Some(&errors), [false, true, true, false]),
+        (Some(&warnings), [false; 4]),
+    ] {
+        let mut rows = Vec::new();
+        for size in [3, 1, 0] {
+            let after = rows.last().map(|row: &EncodeCountRow| row.key.clone());
+            let batch = reader
+                .encode_count_batch(&stored, narrower, after.as_ref(), 3)
+                .await
+                .unwrap();
+            assert_eq!(batch.len(), size);
+            rows.extend(batch);
+        }
+        let ids = rows.iter().map(|row| row.key.row.clone());
+        assert!(ids.eq([done, failed, renamed, old].map(RowKey::Id)));
+        assert!(rows.iter().map(|row| row.matches).eq(expected));
+    }
+    reader.finish().await.unwrap();
+}
+
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn deep_encode_batches_seek_to_the_cursor_in_both_orders() {
-    use crate::logs::{LogCategory, LogKey, RowKey};
+    use crate::logs::{LogCategory, LogKey};
 
     let pool = pool().await;
     // Each group shares an end time, including jobs using the creation time.

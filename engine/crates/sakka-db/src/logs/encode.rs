@@ -9,7 +9,9 @@ use crate::Db;
 use crate::baitai_jobs::JobRow;
 use crate::logs::severity::{encode_statuses, of_encode_status};
 use crate::logs::sql::{Column, Render, push_order, push_search, push_window};
-use crate::logs::{AT_PER_SECOND, LogCategory, LogKey, LogPage, LogPageRow, LogReader, RowKey};
+use crate::logs::{
+    AT_PER_SECOND, LogCategory, LogFilter, LogKey, LogOrder, LogPage, LogPageRow, LogReader, RowKey,
+};
 use crate::{media, permissions, spaces};
 
 const COLUMN: Column<'static> = Column {
@@ -21,7 +23,29 @@ const COLUMN: Column<'static> = Column {
     rank: LogCategory::Encode,
 };
 
+/// What counting needs of a terminal job.
+pub struct EncodeCountRow {
+    pub key: LogKey,
+    pub media_filename: String,
+    /// Whether the job passes the narrower filter of the request.
+    pub matches: bool,
+}
+
 const SEARCH_COLUMNS: [&str; 4] = ["media_filename", "kind", "status", "last_error"];
+
+/// The filter's severities as stored statuses. No status matches an empty list.
+fn push_statuses(query: &mut QueryBuilder<Db>, statuses: Vec<&'static str>) {
+    if statuses.is_empty() {
+        query.push("1 = 0");
+        return;
+    }
+    query.push("status IN (");
+    let mut values = query.separated(", ");
+    for status in statuses {
+        values.push_bind(status);
+    }
+    query.push(")");
+}
 
 impl LogReader {
     /// Use the open reader so concurrent page requests never need a second
@@ -68,18 +92,71 @@ impl LogReader {
         }
     }
 
+    /// Fetch one batch of jobs to count, newest first, and mark those that also
+    /// pass `narrower`. The caller filters them by visibility.
+    pub async fn encode_count_batch(
+        &mut self,
+        filter: &LogFilter<'_>,
+        narrower: Option<&LogFilter<'_>>,
+        after: Option<&LogKey>,
+        limit: i64,
+    ) -> Result<Vec<EncodeCountRow>> {
+        let statuses = encode_statuses(filter.severities);
+        if statuses.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut query = QueryBuilder::<Db>::new("SELECT id, media_filename, ");
+        query.push(COLUMN.time).push(", CASE WHEN ");
+        match narrower {
+            Some(narrower) => {
+                push_statuses(&mut query, encode_statuses(narrower.severities));
+                push_window(&mut query, &COLUMN, narrower, None)?;
+                push_search(&mut query, &SEARCH_COLUMNS, narrower.search);
+            }
+            None => {
+                query.push("1 = 1");
+            }
+        }
+        query.push(" THEN TRUE ELSE FALSE END FROM baitai_jobs WHERE ");
+        push_statuses(&mut query, statuses);
+        let cursor = after.map(|key| (key, LogOrder::Desc));
+        push_window(&mut query, &COLUMN, filter, cursor)?;
+        push_search(&mut query, &SEARCH_COLUMNS, filter.search);
+        push_order(&mut query, &COLUMN, LogOrder::Desc, limit);
+        let query = query.build_query_as::<(i64, String, i64, bool)>();
+
+        #[cfg(feature = "sqlite")]
+        let rows = query.fetch_all(&self.pool).await?;
+        #[cfg(feature = "postgres")]
+        let rows = {
+            let mut savepoint = crate::savepoint(&mut self.tx).await?;
+            let rows = query.fetch_all(&mut *savepoint).await?;
+            savepoint.commit().await?;
+            rows
+        };
+
+        Ok(rows
+            .into_iter()
+            .map(|(id, media_filename, ended_at, matches)| EncodeCountRow {
+                key: LogKey {
+                    at: ended_at * AT_PER_SECOND,
+                    category: LogCategory::Encode,
+                    row: RowKey::Id(id),
+                },
+                media_filename,
+                matches,
+            })
+            .collect())
+    }
+
     /// Fetch one batch of terminal jobs for the caller to filter by visibility.
     pub async fn encode_batch(&mut self, page: &LogPage<'_>) -> Result<Vec<LogPageRow<JobRow>>> {
         let statuses = encode_statuses(page.filter.severities);
         if statuses.is_empty() {
             return Ok(Vec::new());
         }
-        let mut query = QueryBuilder::<Db>::new("SELECT * FROM baitai_jobs WHERE status IN (");
-        let mut status_values = query.separated(", ");
-        for status in statuses {
-            status_values.push_bind(status);
-        }
-        query.push(")");
+        let mut query = QueryBuilder::<Db>::new("SELECT * FROM baitai_jobs WHERE ");
+        push_statuses(&mut query, statuses);
         push_window(&mut query, &COLUMN, &page.filter, page.cursor())?;
         push_search(&mut query, &SEARCH_COLUMNS, page.filter.search);
         push_order(&mut query, &COLUMN, page.order, page.limit);

@@ -81,35 +81,50 @@ impl Sources<'_> {
         }
     }
 
+    /// The rows that pass the page's filter and all the stored rows. A number
+    /// that was not asked for is 0.
+    async fn counts(
+        &mut self,
+        category: LogCategory,
+        listed: Option<&LogFilter<'_>>,
+        stored: Option<&LogFilter<'_>>,
+    ) -> Result<(i64, i64)> {
+        if category == LogCategory::Encode
+            && self.hub.is_none()
+            && let Some(filter) = stored.or(listed)
+        {
+            // Every listed row is a stored one, so one pass gives both numbers.
+            let narrower = listed.filter(|_| stored.is_some());
+            let reader = self.reader.as_mut().context("missing log reader")?;
+            let (count, matching) =
+                encode::count(self.actor, reader, filter, narrower, &mut self.visible).await?;
+            return Ok((
+                if listed.is_some() { matching } else { 0 },
+                if stored.is_some() { count } else { 0 },
+            ));
+        }
+        let mut counts = [0, 0];
+        for (count, filter) in counts.iter_mut().zip([listed, stored]) {
+            if let Some(filter) = filter {
+                *count = self.count(category, filter).await?;
+            }
+        }
+        Ok(counts.into())
+    }
+
     async fn count(&mut self, category: LogCategory, filter: &LogFilter<'_>) -> Result<i64> {
+        if category == LogCategory::Firewall {
+            return firewall::count(&self.state.firewall_pool, filter).await;
+        }
+        if category == LogCategory::Encode {
+            let jobs = self.hub.as_ref().context("missing hub jobs")?;
+            return Ok(encode::hub_count(jobs, filter));
+        }
+        let reader = self.reader.as_mut().context("missing log reader")?;
         match category {
-            LogCategory::Firewall => firewall::count(&self.state.firewall_pool, filter).await,
-            LogCategory::Audit => {
-                self.reader
-                    .as_mut()
-                    .context("missing log reader")?
-                    .audit_count(self.actor.id, filter)
-                    .await
-            }
-            LogCategory::Honeypot => {
-                self.reader
-                    .as_mut()
-                    .context("missing log reader")?
-                    .honeypot_count(filter)
-                    .await
-            }
-            LogCategory::Encode => match &self.hub {
-                Some(jobs) => Ok(encode::hub_count(jobs, filter)),
-                None => {
-                    encode::count(
-                        self.actor,
-                        self.reader.as_mut().context("missing log reader")?,
-                        filter,
-                        &mut self.visible,
-                    )
-                    .await
-                }
-            },
+            LogCategory::Audit => reader.audit_count(self.actor.id, filter).await,
+            LogCategory::Honeypot => reader.honeypot_count(filter).await,
+            LogCategory::Firewall | LogCategory::Encode => unreachable!(),
         }
     }
 }
@@ -135,16 +150,16 @@ impl Results {
         page: Option<&LogPage<'_>>,
         stored: Option<&LogFilter<'_>>,
     ) -> Result<()> {
-        let mut rows = Vec::new();
-        let mut count = 0;
-        if let Some(page) = page {
-            rows = sources.page(category, page).await?;
-            if page.after.is_none() {
-                count = sources.count(category, &page.filter).await?;
-            }
-        }
-        if let Some(filter) = stored {
-            let total = Some(sources.count(category, filter).await?);
+        let rows = match page {
+            Some(page) => sources.page(category, page).await?,
+            None => Vec::new(),
+        };
+        let listed = page
+            .filter(|page| page.after.is_none())
+            .map(|page| &page.filter);
+        let (count, total) = sources.counts(category, listed, stored).await?;
+        if stored.is_some() {
+            let total = Some(total);
             match category {
                 LogCategory::Audit => self.totals.audit = total,
                 LogCategory::Firewall => self.totals.firewall = total,

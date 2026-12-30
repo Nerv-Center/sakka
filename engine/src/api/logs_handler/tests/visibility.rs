@@ -230,3 +230,42 @@ async fn the_list_does_not_tell_of_events_the_actor_cannot_see() {
     let newer = f.audit(now - 5).await;
     assert_eq!(bound().await, newer);
 }
+
+#[tokio::test]
+async fn encode_counts_apply_the_filters_only_to_the_list() {
+    let f = setup().await;
+    let now = sakka_content::dates::now_seconds();
+    for (file, status, end) in [
+        ("blog/one-mk-77.png", "failed", now - 10),
+        ("blog/two-mk-77.png", "failed", now - 3 * 86_400),
+        ("blog/three-mk-77.png", "done", now - 10),
+        ("blog/other.png", "failed", now - 10),
+    ] {
+        visible_encode_job(&f, file, status, now - 4 * 86_400, Some(end)).await;
+    }
+    for (query, total) in [
+        ("days=1&severity=error&q=mk-77.png", 1),
+        ("days=7&severity=error&q=mk-77.png", 2),
+        ("days=7&severity=warning", 0),
+        ("days=7&q=DISK", 4),
+    ] {
+        let body = f.ok(&format!("category=encode&totals=1&{query}")).await;
+        assert_eq!(body["total"], json!(total), "{query}: {body}");
+        assert_eq!(body["totals"]["encode"], json!(4), "{query}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn counting_encode_jobs_does_not_read_their_error_logs() {
+    let f = setup().await;
+    let now = sakka_content::dates::now_seconds();
+    visible_encode_job(&f, "blog/mk-77.png", "failed", now - 20, Some(now - 10)).await;
+    // A count that selects the whole job row fails without this column.
+    sqlx::query("ALTER TABLE baitai_jobs RENAME COLUMN error_log TO error_log_away")
+        .execute(&f.state.pool)
+        .await
+        .unwrap();
+    let body = f.ok("category=audit&totals=1").await;
+    assert_eq!(body["failed"], json!([]), "{body}");
+    assert_eq!(body["totals"]["encode"], json!(1));
+}

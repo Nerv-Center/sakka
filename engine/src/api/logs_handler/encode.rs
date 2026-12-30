@@ -4,11 +4,10 @@ use std::{collections::HashMap, sync::Arc};
 
 use anyhow::{Context, Result};
 use baitai_types::BaitaiJobView;
-use sakka_db::baitai_jobs::JobRow;
 use sakka_db::logs::severity::of_encode_status;
 use sakka_db::logs::{
-    AT_PER_SECOND, LogCategory, LogFilter, LogKey, LogOrder, LogPage, LogPageRow, LogReader,
-    LogSeverity, RowKey, at_least, at_most, at_to_ms, ms_to_at,
+    AT_PER_SECOND, LogCategory, LogFilter, LogKey, LogOrder, LogPage, LogReader, LogSeverity,
+    RowKey, at_least, at_most, at_to_ms, ms_to_at,
 };
 use sakka_db::media::MediaRow;
 
@@ -29,80 +28,82 @@ pub(super) async fn page(
 ) -> Result<Vec<(LogKey, LogRow)>> {
     let limit = page.limit as usize;
     let mut rows = Vec::with_capacity(limit);
-    visit_visible(actor, reader, *page, cache, |job, media| {
-        rows.push(entry(job.key, job.severity, job_view(job.row, media)));
-        rows.len() < limit
-    })
-    .await?;
-    Ok(rows)
-}
-
-pub(super) async fn count(
-    actor: &AuthUser,
-    reader: &mut LogReader,
-    filter: &LogFilter<'_>,
-    cache: &mut VisibleCache,
-) -> Result<i64> {
-    let page = LogPage {
-        filter: *filter,
-        after: None,
-        order: LogOrder::Desc,
-        limit: 500,
-    };
-    let mut count = 0;
-    visit_visible(actor, reader, page, cache, |_, _| {
-        count += 1;
-        true
-    })
-    .await?;
-    Ok(count)
-}
-
-/// Advance by the last stored job, including jobs the caller cannot see.
-async fn visit_visible(
-    actor: &AuthUser,
-    reader: &mut LogReader,
-    page: LogPage<'_>,
-    cache: &mut VisibleCache,
-    mut visit: impl FnMut(LogPageRow<JobRow>, &HashMap<String, MediaRow>) -> bool,
-) -> Result<()> {
     let mut after = page.after.cloned();
     loop {
         let batch = reader
             .encode_batch(&LogPage {
                 after: after.as_ref(),
-                ..page
+                ..*page
             })
             .await?;
+        // Advance by the last stored job, including jobs the caller cannot see.
         let Some(last) = batch.last() else {
-            return Ok(());
+            return Ok(rows);
         };
         after = Some(last.key.clone());
-        let more = batch.len() == page.limit as usize;
-        let filenames = batch
+        let more = batch.len() == limit;
+        let filenames: Vec<_> = batch
             .iter()
             .map(|job| job.row.media_filename.clone())
-            .collect::<Vec<_>>();
+            .collect();
         let media = reader.media(&filenames).await?;
         for job in batch {
-            let filename = &job.row.media_filename;
-            let media_row = media.get(filename);
-            let visible = source_visible(
-                filename,
-                media_row,
-                cache,
-                media_filename_visible_in(reader, actor, filename, media_row),
-            )
-            .await
-            .context("encode visibility")?;
-            if visible && !visit(job, &media) {
-                return Ok(());
+            if visible(actor, reader, &job.row.media_filename, &media, cache).await? {
+                rows.push(entry(job.key, job.severity, job_view(job.row, &media)));
+                if rows.len() == limit {
+                    return Ok(rows);
+                }
             }
         }
         if !more {
-            return Ok(());
+            return Ok(rows);
         }
     }
+}
+
+/// Count the visible jobs that pass `filter` and, of those, the ones that also
+/// pass `narrower`, in one pass over the stored jobs.
+pub(super) async fn count(
+    actor: &AuthUser,
+    reader: &mut LogReader,
+    filter: &LogFilter<'_>,
+    narrower: Option<&LogFilter<'_>>,
+    cache: &mut VisibleCache,
+) -> Result<(i64, i64)> {
+    const BATCH: i64 = 500;
+    let (mut count, mut matching) = (0, 0);
+    let mut after = None;
+    loop {
+        let batch = reader
+            .encode_count_batch(filter, narrower, after.as_ref(), BATCH)
+            .await?;
+        let filenames: Vec<_> = batch.iter().map(|job| job.media_filename.clone()).collect();
+        let media = reader.media(&filenames).await?;
+        for job in &batch {
+            if visible(actor, reader, &job.media_filename, &media, cache).await? {
+                count += 1;
+                matching += i64::from(job.matches);
+            }
+        }
+        if (batch.len() as i64) < BATCH {
+            return Ok((count, matching));
+        }
+        after = batch.into_iter().last().map(|job| job.key);
+    }
+}
+
+async fn visible(
+    actor: &AuthUser,
+    reader: &mut LogReader,
+    filename: &str,
+    media: &HashMap<String, MediaRow>,
+    cache: &mut VisibleCache,
+) -> Result<bool> {
+    let row = media.get(filename);
+    let check = media_filename_visible_in(reader, actor, filename, row);
+    source_visible(filename, row, cache, check)
+        .await
+        .context("encode visibility")
 }
 
 fn entry(key: LogKey, severity: LogSeverity, view: BaitaiJobView) -> (LogKey, LogRow) {
