@@ -20,7 +20,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
-  /** How many posts have a blocked schedule, null when that is not known. `posts` can hold fewer of them. */
+  /** How many posts have a blocked schedule, null when that is not known. */
   blockedCount: number | null
   spaces: SpaceInfo[]
   stats: StatsResponse | null

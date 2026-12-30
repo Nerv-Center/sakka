@@ -21,6 +21,7 @@ export type CategoryInfo = Static<typeof CategoryInfo>;
 export const CategoryInfo = /* @__PURE__ */ (() => (Type.Object(
   {
     color: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    deleting: Type.Optional(Type.Boolean()),
     description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     icon: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     name: Type.String(),

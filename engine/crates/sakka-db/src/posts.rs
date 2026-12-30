@@ -61,7 +61,9 @@ pub(crate) use managed::{
     CATEGORY_IS_PUBLISHING, category_has_heads_in, guard_category_in, index_published_in,
 };
 pub use managed::{
-    active_heads_in_category_in, carry_category_records_in, guard_legacy_in, managed_at_in,
+    CarryBatch, ManagedSlugs, active_heads_in_category_in, active_heads_in_category_page_in,
+    carry_category_records_batch_in, carry_category_records_in, category_publishing_in,
+    guard_legacy_in, managed_at_in, managed_slugs_among_in, managed_slugs_in_category_in,
     read_move_draft_source_in, read_move_expects_file_in, read_move_file_state_in,
     read_move_row_in, read_withdrawn_file_in,
 };
@@ -860,6 +862,8 @@ pub async fn cascade_category_rename(
     Ok(())
 }
 
+#[cfg(test)]
+mod category_batch_tests;
 #[cfg(test)]
 mod category_record_tests;
 #[cfg(test)]

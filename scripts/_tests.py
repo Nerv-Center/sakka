@@ -94,15 +94,15 @@ PROBE_VARIABLE = "SAKKA_TEST_COMPILER_PROBE"
 BIN_TESTS = ("--bins",)
 # The binaries' unit tests run in these groups: in the local release check each
 # in a step of its own, on GitHub each on its own machine. A named group
-# runs the tests whose names contain one of its prefixes, except those of a
-# group inside its module; OTHER_BIN_TESTS runs every test no named group
-# selects, and the one-worker pass for every isolated test, named groups
-# included. Move a module here when its tests make one group much longer than
-# the rest.
+# runs the tests whose names contain one of its prefixes, except those that an
+# earlier group selects, so a group inside another one's module comes first;
+# OTHER_BIN_TESTS runs every test no named group selects, and the one-worker
+# pass for every isolated test, named groups included. Move a module here when
+# its tests make one group much longer than the rest.
 BIN_TEST_GROUPS = {
     "read-access-walk": ("api::read_access_walk::",),
-    "write-after-revocation": ("api::write_after_revocation::",),
     "write-after-cancellation": ("api::write_after_revocation::cancellation::",),
+    "write-after-revocation": ("api::write_after_revocation::",),
 }
 ALL_BIN_TESTS = "all"
 OTHER_BIN_TESTS = "other"
@@ -164,10 +164,12 @@ def run_bin_tests(threads: int, selection: tuple[str, ...], env: dict[str, str],
         named = tuple(prefix for prefixes in BIN_TEST_GROUPS.values() for prefix in prefixes)
         return run_rust_tests(threads, selection, env, exclude=named)
     include = BIN_TEST_GROUPS[group]
-    inner = tuple(prefix for name, prefixes in BIN_TEST_GROUPS.items() if name != group
-                  for prefix in prefixes if prefix.startswith(include))
+    # libtest filters match substrings. The first matching group owns the test.
+    groups = tuple(BIN_TEST_GROUPS)
+    earlier = tuple(prefix for name in groups[:groups.index(group)]
+                    for prefix in BIN_TEST_GROUPS[name])
     result = subprocess.run(["cargo", "test", *selection, "--locked", "--", "--list", "--format", "terse",
-                             *include, *skip_arguments((*ISOLATED_FILTERS, *inner))],
+                             *include, *skip_arguments((*ISOLATED_FILTERS, *earlier))],
                             cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, text=True)
     if result.returncode != 0:
         return result.returncode
@@ -175,7 +177,7 @@ def run_bin_tests(threads: int, selection: tuple[str, ...], env: dict[str, str],
         print(f"No test of the binaries matches {' or '.join(include)}: the {group} group would run none.",
               "Update BIN_TEST_GROUPS in scripts/_tests.py.", file=sys.stderr)
         return 1
-    return run_rust_tests(threads, selection, env, include=include, exclude=inner, isolated_pass=False)
+    return run_rust_tests(threads, selection, env, include=include, exclude=earlier, isolated_pass=False)
 
 
 def test_executables(command: list[str]) -> set[str] | None:

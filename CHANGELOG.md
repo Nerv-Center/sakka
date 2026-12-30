@@ -18,6 +18,7 @@
 - Resubmit queued encoding jobs created before source-bound worker capabilities were introduced. Use Retry in the admin queue for failed jobs whose originals are unchanged.
 - Existing sites keep their upload destination. An operator can select **Make default** on a loaded destination to redirect new uploads immediately. Existing files and space URLs stay unchanged. Restart Sakka after adding or editing a storage definition.
 - Uploads in a space now go to the storage chosen on the space's page. Check that choice for private spaces. Making a space private in its settings removes a storage chosen for it, unless that is a local storage.
+- Cover images and cover videos uploaded in a space's settings are now stored in that space. Older covers are in the shared media folder, where anyone with the link can open them. For a private space, upload the cover again and delete the old file.
 - Before removing a destination, make sure another working destination is the upload default. Move the files and reassign every space that uses the old destination. If the default is unavailable, choose another default or select a working destination for the upload. After an upload conflict, check the destination and file list before retrying.
 - Historical content audit records without recorded ownership remain available through local database access; web audit lists show only records with verified scope.
 
@@ -28,6 +29,11 @@
 - Reload every editor tab that was open during the upgrade.
 - Web administrators can no longer reset another user's password. Users can change their own password; password-only accounts that lose access require local recovery with `sakka reset-password USERNAME`.
 - Administrators signing in from outside localhost must sign in again with TOTP. Sessions created before this release record no second factor.
+- Requests that a reverse proxy passes on with a forwarding header, such as `X-Forwarded-For`, no longer count as local. With a proxy on the same server, the firewall and the internet sign-in policy now apply to its visitors.
+- An administrator without a second factor can no longer sign in through such a proxy. Stop Sakka and run `sakka setup totp USERNAME` on the server to set one up. The README has the commands for containers.
+- Through such a proxy, the token from `sakka token generate` no longer works, and neither do administrators' API tokens made without a second factor. Use them from localhost, or make a new API token after signing in with a second factor.
+- A development server without an instance token asks for a sign-in, unless you open it at `localhost` or another loopback address. Anywhere else, creating the first administrator needs a setup token.
+- The Ansible role runs Sakka on its own Podman network, `10.89.244.0/24`. The next run restarts Sakka once. If the server already uses that address range, the run stops before it changes Sakka. Set `sakka_network_subnet` and `sakka_network_gateway` then. Sakka can no longer reach containers on other Podman networks, such as a mail server. Connect such a container to the network `sakka` as well, and use its address there.
 
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 

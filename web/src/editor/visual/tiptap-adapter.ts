@@ -15,7 +15,7 @@ import { advanceLiteralProjection, displayToRaw, planVisualEdit, rawToDisplay } 
 import { present, presentMarks, samePresentation, type VisualBlock, type VisualFrame } from './tiptap-presentation'
 import { advanceCommandProjection, applyPlannedEdits } from './tiptap-projection'
 import { planRangeEdit, type RangeEdit, type RangePlan } from './range-edit'
-import { boundaryEdit, findRun, mappedRaw, matchingMarks, pointToRaw, runText, selectionEdit, startOf, target } from './tiptap-range'
+import { boundaryEdit, findRun, holdsText, mappedRaw, matchingMarks, pointToRaw, runText, selectionEdit, startOf, target } from './tiptap-range'
 import { planUnstyle } from './block-unstyle'
 import { planMarkEdit, type MarkEdit } from './mark-edit'
 import { overPasteLimit, parseClipboardContent } from './clipboard-content'
@@ -410,8 +410,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
   }
   /** Bold or italic over PM positions [from, to), which may cross runs and blocks; a stale refusal is handled as for range edits. */
   function format(mark: MarkEdit['mark'], action: MarkEdit['action'], from: number, to: number): boolean {
-    // Selected spaces alone have nothing to format: no edit and no message. A collapsed caret is refused below.
-    if (from < to && !editor.state.doc.textBetween(from, to, ' ', '\ufffc').trim()) return false
+    // Without selected text there is nothing to format: no edit and no message.
+    if (!holdsText(editor.state.doc, from, to)) return false
     const rawFrom = pointToRaw(frame, from, 'start'), rawTo = pointToRaw(frame, to, 'end')
     if (rawFrom === undefined || rawTo === undefined || rawFrom >= rawTo) { report('unsupported_edit'); return false }
     const forward = editor.state.selection.anchor <= editor.state.selection.head
@@ -512,7 +512,8 @@ export function attachVisualEditor(editor: Editor, session: SourceSession, getPr
       if ((typed ? perform({ kind: 'text', text: typed }, () => commitRange(range)) : commitRange(range)) !== true) view.updateState(view.state)
       return
     }
-    if (!composition && transaction.storedMarksSet && transaction.storedMarks?.length) { report('unsupported_edit'); return }
+    // The editor's own shortcuts set stored marks at a caret, which formats no text.
+    if (!composition && transaction.storedMarksSet && transaction.storedMarks?.length) { if (transaction.docChanged) report('unsupported_edit'); return }
     if (composition || !transaction.docChanged) { originalDispatch(transaction.setMeta('addToHistory', false)); return }
     const steps = transaction.steps, adding = steps.every(step => step instanceof AddMarkStep)
     if (adding || steps.every(step => step instanceof RemoveMarkStep)) {

@@ -6,8 +6,8 @@ import DashboardBody from '@/components/dashboard/DashboardBody.vue'
 import DashboardPage from './DashboardPage.vue'
 
 const { countBlockedPosts } = vi.hoisted(() => ({ countBlockedPosts: vi.fn() }))
-vi.mock('@/api/client', () => ({ listReadablePosts: async () => [{ slug: 'a' }], listSpaces: async () => [{ slug: 'news' }], getStats: async () => null }))
-vi.mock('@/api/post-lists', () => ({ countBlockedPosts }))
+vi.mock('@/api/client', () => ({ listSpaces: async () => [{ slug: 'news' }], getStats: async () => null }))
+vi.mock('@/api/post-lists', () => ({ countBlockedPosts, listEveryReadablePost: async () => [{ slug: 'a' }] }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 enableAutoUnmount(afterEach)
 

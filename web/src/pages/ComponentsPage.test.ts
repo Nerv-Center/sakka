@@ -7,7 +7,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 vi.mock('@/api/client', () => ({ listComponents: vi.fn(async () => []) }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { slug: 'default' } }),
-  useRouter: () => ({ push: vi.fn() }),
+  RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
 }))
 
 import ComponentsPage from './ComponentsPage.vue'
@@ -36,5 +36,20 @@ describe('components cards', () => {
     expect(w.text()).not.toContain('spoiler')
     await w.get('input[type="search"]').setValue('spoiler')
     expect(w.findAll('h3').map(h => h.text())).toEqual(['Spoiler'])
+  })
+
+  it('makes each card a link to its component, with no control inside', async () => {
+    vi.mocked(listComponents).mockResolvedValueOnce([
+      { name: 'spoiler', label: 'Spoiler', icon: 'i-carbon-view-off' },
+      { name: 'carousel', label: 'Carousel', icon: 'i-carbon-carousel-horizontal' },
+    ])
+    const w = mount(ComponentsPage, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] } })
+    await flushPromises()
+    const links = w.findAll('a')
+    expect(links.map(a => [a.text(), a.attributes('href')])).toEqual([
+      ['Spoiler', '/admin/themes/default/components/spoiler'],
+      ['Carousel', '/admin/themes/default/components/carousel'],
+    ])
+    expect(w.findAll('a a, a button, a input, a [tabindex]')).toHaveLength(0)
   })
 })

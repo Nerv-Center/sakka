@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createDocumentStore, reloadStored, startFixtureServer, type DocumentStore } from './support/visual-writing'
-import { routePostPageApi, type RecordedRequest } from './support/post-page'
+import { PUBLICATION_SHOWN, routePostPageApi, type RecordedRequest } from './support/post-page'
 import { formatDate, formatTime } from '../src/utils/time-format'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
 test.skip(!output, 'Build the recorded editor fixture and set SAKKA_MANAGED_EDITOR_FIXTURE to run this proof.')
@@ -28,7 +28,7 @@ test('Show changes compares the outside change, and Publish my draft publishes o
   await expect(comparison.locator('.diff-column h4')).toHaveText(['Published now', 'Your draft'])
   await comparison.getByRole('button', { name: 'Publish my draft' }).click()
   await expect(comparison).toHaveCount(0)
-  await expect(page.locator('.document-header .status-pill')).toHaveText('Published')
+  await expect(page.locator('.document-header .status-pill')).toHaveText('Published', PUBLICATION_SHOWN)
   await expect(notice).toHaveCount(0)
   const sent = requests.filter(request => request.method === 'POST' && request.path.endsWith('/publish'))
   expect(sent).toHaveLength(1)

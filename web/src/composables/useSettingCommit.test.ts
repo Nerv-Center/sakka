@@ -216,6 +216,15 @@ describe('confirmWhen', () => {
     expect(c.pendingConfirm.value).toBeNull()
     expect(c.value.value).toBe('required')
   })
+  it('cancel goes back to the stored value that the question found', async () => {
+    const c = useSettingCommit<string>({ ...opts(), confirmWhen: () => ({ title: 'Weaken?', stored: 'strict' }) })
+    await c.commit('optional')
+    expect(c.value.value).toBe('optional')
+    c.confirmCancel()
+    expect(c.value.value).toBe('strict')
+    await c.commit('required')
+    expect(c.pendingConfirm.value?.title).toBe('Weaken?')
+  })
   it('proceed sends the request', async () => {
     ok()
     const c = useSettingCommit<string>(opts())
@@ -254,9 +263,38 @@ describe('commitFn override', () => {
     const commitFn = vi.fn(async () => {})
     const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'display_name', initial: 'a', mode: 'text', commitFn })
     await c.commit('b')
-    expect(commitFn).toHaveBeenCalledWith('b')
+    expect(commitFn).toHaveBeenCalledWith('b', false)
     expect(patchInstanceSettings).not.toHaveBeenCalled()
     expect(c.stored.value).toBe('b')
+  })
+})
+
+describe('the checkbox of a question', () => {
+  function asking() {
+    const commitFn = vi.fn<(next: string, chosen: boolean) => Promise<void>>().mockResolvedValue(undefined)
+    const c = useSettingCommit<string>({
+      scope: INSTANCE_SCOPE, key: 'x', initial: 'private', mode: 'atomic', commitFn,
+      confirmWhen: () => ({ title: 'Make public?', choice: { label: 'Files too', ticked: 'Open', unticked: 'Closed' } }),
+    })
+    return { c, commitFn }
+  }
+
+  it.each([[true, true], [false, false], [undefined, false]])('passes %s on as %s', async (ticked, chosen) => {
+    const { c, commitFn } = asking()
+    await c.commit('public')
+    await c.confirmProceed(ticked)
+    expect(commitFn.mock.calls).toEqual([['public', chosen]])
+  })
+
+  it('keeps the choice for Retry after a failed save', async () => {
+    const { c, commitFn } = asking()
+    commitFn.mockRejectedValueOnce(new Error('offline'))
+    await c.commit('public')
+    await c.confirmProceed(true)
+    expect(c.state.value).toBe('error')
+    await c.retry()
+    expect(commitFn.mock.calls).toEqual([['public', true], ['public', true]])
+    expect(c.stored.value).toBe('public')
   })
 })
 

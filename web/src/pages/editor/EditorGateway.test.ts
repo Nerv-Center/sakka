@@ -13,6 +13,8 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import EditorGateway from './EditorGateway.vue'
 import { signedOut as endSession } from '../../api/http-request'
+/** What the server lists for the space. */
+const listedCategories = vi.hoisted(() => ({ current: [] as { slug: string; name: string; deleting?: boolean }[] }))
 // Sign-in is opened through the router; the mock records where the app was sent.
 vi.mock('../../router', () => ({ router: { push: vi.fn(async () => {}) } }))
 /** Ends the session as a 401 does, and returns where the app was sent. */
@@ -23,7 +25,7 @@ async function sessionEnds() {
   await vi.dynamicImportSettled(); await flushPromises()
   return vi.mocked(router.push).mock.calls
 }
-vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => [{ slug: 'journal', name: 'Journal' }], getMySpacePermission: async () => ({ can_write: true }), getSettings: vi.fn(async () => ({ config: {} })) }))
+vi.mock('../../api/client', () => ({ getSpace: vi.fn(async () => ({ slug: 'blog', name: 'Blog', space_type: 'blog' })), listSpaces: async () => [], listCategories: async () => listedCategories.current, getMySpacePermission: async () => ({ can_write: true }), getSettings: vi.fn(async () => ({ config: {} })) }))
 /** The sign-out checks the page registered. */
 const logoutGuards = vi.hoisted(() => new Set<() => Promise<boolean>>())
 /** What the page runs once every sign-out check has agreed. */
@@ -45,6 +47,7 @@ vi.mock('./EditorDocument.vue', async () => {
 })
 const blogSpace = { slug: 'blog', name: 'Blog', space_type: 'blog' }
 beforeEach(() => {
+  listedCategories.current = [{ slug: 'journal', name: 'Journal' }]
   user.current = ref({ id: 7, username: 'Lea' }); signedIn.id = null; localStorage.clear(); typstChunk.fails = false
   vi.mocked(getSpace).mockReset(); vi.mocked(getSpace).mockResolvedValue(blogSpace as never)
   vi.mocked(resolvePostDocument).mockReset(); vi.mocked(resolvePostDocument).mockResolvedValue({ kind: 'record', document: postFixture() })
@@ -478,5 +481,20 @@ it('a 401 while a post the visual editor cannot read is open sends the author to
   const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { EditorDocument: LegacyStub } } }); await flushPromises()
   await vi.waitFor(() => expect(wrapper.findComponent(LegacyStub).exists()).toBe(true))
   expect(await sessionEnds()).toEqual([['/login']])
+  wrapper.unmount()
+})
+
+it('leaves deleting categories out of the article\'s categories but keeps the one it is in', async () => {
+  listedCategories.current = [
+    { slug: 'travel', name: 'Travel', deleting: true },
+    { slug: 'journal', name: 'Journal', deleting: true },
+    { slug: 'general', name: 'General' },
+  ]
+  const Stub = defineComponent({ props: ['categories', 'category'], setup() { return () => h('div') } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/write/:space?/:category?/:slug?', component: EditorGateway }] })
+  await router.push('/write/blog/journal/a-story'); await router.isReady()
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { ManagedPostEditor: Stub } } }); await flushPromises()
+  await vi.waitFor(() => expect(wrapper.findComponent(Stub).exists()).toBe(true))
+  expect((wrapper.findComponent(Stub).props('categories') as { slug: string }[]).map(c => c.slug)).toEqual(['journal', 'general'])
   wrapper.unmount()
 })

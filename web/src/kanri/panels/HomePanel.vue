@@ -9,8 +9,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listReadablePosts, listSpaces, getStats } from '@/api/client'
-import { countBlockedPosts } from '@/api/post-lists'
+import { listSpaces, getStats } from '@/api/client'
+import { countBlockedPosts, listEveryReadablePost } from '@/api/post-lists'
 import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import DashboardBody from '@/components/dashboard/DashboardBody.vue'
@@ -23,6 +23,7 @@ const { user } = useAuth()
 const { t } = useI18n()
 
 const posts = ref<PostEntry[]>([])
+const postsFailed = ref(false)
 /** Null while the count is not known, also when only the count failed. */
 const blockedCount = ref<number | null>(null)
 const spaces = ref<SpaceInfo[]>([])
@@ -32,10 +33,17 @@ const isAdmin = computed(() => user.value?.role === 'admin')
 
 onMounted(async () => {
   try {
-    const [p, blocked, s] = await Promise.all([listReadablePosts(), countBlockedPosts().catch(() => null), listSpaces()])
-    posts.value = p
-    blockedCount.value = blocked
-    spaces.value = s
+    const [postList, blocked, spaceList] = await Promise.allSettled([
+      listEveryReadablePost(), countBlockedPosts(), listSpaces(),
+    ])
+    if (spaceList.status === 'rejected') throw spaceList.reason
+    spaces.value = spaceList.value
+    if (postList.status === 'rejected') {
+      postsFailed.value = true
+      throw postList.reason
+    }
+    posts.value = postList.value
+    blockedCount.value = blocked.status === 'fulfilled' ? blocked.value : null
     if (isAdmin.value) stats.value = await getStats().catch(() => null)
   } finally {
     loading.value = false
@@ -66,7 +74,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <!-- pointer: your spaces -->
     <section class="spaces-strip">
       <div class="col-label">{{ t('kanri.panels.homePanel.yourSpaces') }}</div>
-      <EmptyState v-if="!spaces.length" compact>{{ t('kanri.panels.homePanel.noSpaces') }}</EmptyState>
+      <EmptyState v-if="!loading && !spaces.length" compact>{{ t('kanri.panels.homePanel.noSpaces') }}</EmptyState>
       <div v-else class="space-cards">
         <button
           v-for="s in spaces" :key="s.slug"
@@ -76,7 +84,7 @@ function handleNewPostConfirm(space: string, category: string) {
           <span class="sc-glyph">{{ (s.name || s.slug).charAt(0).toUpperCase() }}</span>
           <span class="sc-text">
             <span class="sc-name">{{ s.name }}</span>
-            <span class="sc-sub">{{ t('kanri.panels.homePanel.postCount', { n: postsBySpace[s.slug] || 0 }) }}</span>
+            <span v-if="!postsFailed" class="sc-sub">{{ t('kanri.panels.homePanel.postCount', { n: postsBySpace[s.slug] || 0 }) }}</span>
           </span>
         </button>
       </div>
@@ -84,6 +92,7 @@ function handleNewPostConfirm(space: string, category: string) {
 
     <!-- merged: the shared dashboard surface -->
     <DashboardBody
+      v-if="!postsFailed"
       :posts="posts"
       :blocked-count="blockedCount"
       :spaces="spaces"

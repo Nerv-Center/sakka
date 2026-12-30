@@ -23,6 +23,8 @@ test('the address follows the title until it is edited', async ({ page }) => {
   await title.fill('My big trip')
   await expect.poll(() => updates().length, { timeout: 10_000 }).toBe(1)
   await expect.poll(() => store.latest()?.location.slug).toBe('my-big-trip')
+  // The settings show the address the page knows when they open, so the answer to the save has to be in.
+  await expect(page.locator('.document-header').getByRole('status')).toHaveText('Saved')
   await page.getByRole('button', { name: 'Article settings' }).first().click()
   const settings = page.getByRole('dialog', { name: 'Article settings' })
   await expect(settings.getByRole('textbox', { name: 'Address' })).toHaveValue('my-big-trip')

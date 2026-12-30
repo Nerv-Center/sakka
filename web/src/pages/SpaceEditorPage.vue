@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -11,6 +11,9 @@ import {
   listUsers, getThemeAssignments,
   listGitRemotes,
 } from '@/api/client'
+import type { CategoryDeletion } from '@/api/generated'
+import { useCategoryDeletions } from '@/composables/useCategoryDeletions'
+import CategoryDeletionStatus from '@/components/CategoryDeletionStatus.vue'
 import { listMediaBackends } from '@/api/media'
 import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry, GitRemoteInfo } from '@/api/types'
 import { colorToHex } from '@/utils/css-vars'
@@ -32,8 +35,12 @@ import { toErrorMessage } from '@/utils/error'
 import { useI18n } from 'vue-i18n'
 import { useRoleLabel } from '@/composables/useRoleLabel'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ConfirmChoice from '@/components/ui/ConfirmChoice.vue'
+import { useOperator } from '@/composables/useOperator'
+import { useSpaceMadePublic } from '@/composables/useSpaceMadePublic'
+import type { ConfirmRequest } from '@/composables/useSettingCommit'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const roleLabel = useRoleLabel()
 const route = useRoute()
 const router = useRouter()
@@ -87,7 +94,8 @@ function handleVisibilityPicked() {
     storageBeforePrivate = null
     return
   }
-  if (savedSettings.visibility !== 'private' && s3Backends.value.includes(spaceBackendName.value)) {
+  // The confirmation can update the visibility baseline without reloading storage.
+  if (space.value?.visibility !== 'private' && s3Backends.value.includes(spaceBackendName.value)) {
     storageBeforePrivate = spaceBackendName.value
     spaceBackendName.value = s3Backends.value.includes(savedSettings.backend_name)
       ? ''
@@ -114,7 +122,7 @@ function fillForm(data: SpaceInfo) {
   storagePickedSincePrivate = false
   savedSettings = formSettings()
 }
-const { isDirty, takeSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
+const { isDirty, takeSnapshot, editSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])
@@ -128,6 +136,76 @@ const deletingCategory = ref<CategoryInfo | null>(null)
 const deletingPosts = ref<PostInfo[]>([])
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
+/** The error of the last delete, shown in its open dialog. */
+const deleteError = ref('')
+
+// --- Category deletes ---
+const deletions = useCategoryDeletions(slug, handleDeleteFinished)
+/** The category whose Stop, Resume or Keep request is on its way. */
+const deletionBusy = ref<string | null>(null)
+const notices = ref<{ id: number, text: string }[]>([])
+/** Names by slug: a category can leave the list before its delete is seen to have finished. */
+const categoryNames = new Map<string, string>()
+watch(categories, list => list.forEach(c => categoryNames.set(c.slug, c.name)))
+
+function formatCount(n: number): string {
+  return new Intl.NumberFormat(locale.value).format(n)
+}
+
+function postCountLabel(cat: CategoryInfo): string {
+  const deletion = deletions.forCategory(cat.slug)
+  const n = deletion ? deletion.remaining : cat.post_count
+  return t('pages.spaceEditorPage.postCount', { n: formatCount(n) }, n)
+}
+
+// A deletion can finish and refresh the list while the page is still loading.
+let categoryRequest = 0
+async function loadCategories() {
+  const request = ++categoryRequest
+  const list = await listCategories(slug)
+  if (request === categoryRequest) categories.value = list
+}
+
+async function reloadCategories() {
+  try {
+    await loadCategories()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e)
+  }
+}
+
+function handleDeleteFinished(d: CategoryDeletion) {
+  const name = categories.value.find(c => c.slug === d.category)?.name ?? categoryNames.get(d.category) ?? d.category
+  const parts = [t('categoryDeletion.deleted', { name })]
+  if (d.moved_to_target > 0) {
+    parts.push(t('categoryDeletion.movedToTarget', {
+      n: formatCount(d.moved_to_target),
+      category: d.target_category_name ?? d.target_category,
+      space: d.target_space_name ?? d.target_space,
+    }, d.moved_to_target))
+  }
+  if (d.moved_to_general > 0) {
+    parts.push(t('categoryDeletion.movedToGeneral', { n: formatCount(d.moved_to_general) }, d.moved_to_general))
+  }
+  notices.value.push({ id: d.id, text: parts.join(' ') })
+  categories.value = categories.value.filter(c => c.slug !== d.category)
+  void reloadCategories()
+}
+
+async function handleDeletionAction(action: 'stop' | 'resume' | 'keep', category: string) {
+  deletionBusy.value = category
+  error.value = ''
+  try {
+    await deletions[action](category)
+    if (action === 'keep') await reloadCategories()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e)
+    // The delete may have changed elsewhere; show its current state.
+    await deletions.load().catch(() => {})
+  } finally {
+    deletionBusy.value = null
+  }
+}
 
 // --- Permissions ---
 const permissions = ref<PermissionEntry[]>([])
@@ -213,15 +291,24 @@ const pickerCat = computed(() => {
   return categories.value.find(c => c.slug === pickerCatSlug.value) ?? null
 })
 
+// Only operators may read the git remotes. For everybody else the page has no
+// git section.
+const { isOperator, refreshOperator } = useOperator()
+async function loadGitRemotes(): Promise<GitRemoteInfo[]> {
+  await refreshOperator()
+  return isOperator.value ? listGitRemotes() : []
+}
+
 const { loading } = usePageLoad(async () => {
-  const [spaceData, settings, cats, spaces, , backends, remotes] = await Promise.all([
+  const [spaceData, settings, spaces, backends, remotes] = await Promise.all([
     getSpace(slug),
     getSettings(),
-    listCategories(slug),
     listSpaces(),
-    loadPermissions(),
     listMediaBackends(),
-    listGitRemotes(),
+    loadGitRemotes(),
+    loadPermissions(),
+    loadCategories(),
+    deletions.load(),
   ])
   // Load theme assignment for this space
   const assigns = await getThemeAssignments()
@@ -235,7 +322,6 @@ const { loading } = usePageLoad(async () => {
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   instanceLicense.value = resolveLicense(null, undefined, settings.config).name
-  categories.value = cats
   allSpaces.value = spaces
   fillForm(spaceData)
   takeSnapshot()
@@ -266,8 +352,50 @@ const backendOptions = computed(() => [
   ...availableBackends.value.map(b => ({ name: storageLabel(b), slug: b })),
 ])
 
-function saveSpace() {
-  save(async () => {
+const spaceMadePublic = useSpaceMadePublic()
+/** What a save that takes the space out of private asks first. */
+const publicQuestion = ref<ConfirmRequest | null>(null)
+const makeFilesPublic = ref(false)
+/** Says how many files stayed private when the space was made public with them. */
+const filesLeft = ref('')
+
+async function handleSave() {
+  filesLeft.value = ''
+  if (spaceVisibility.value !== savedSettings.visibility && spaceVisibility.value !== 'private') {
+    saving.value = true
+    error.value = ''
+    try {
+      publicQuestion.value = await spaceMadePublic.question(slug, spaceVisibility.value)
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e)
+      return
+    } finally {
+      saving.value = false
+    }
+    makeFilesPublic.value = false
+    if (publicQuestion.value) {
+      takeOverPrivate()
+      return
+    }
+  }
+  await saveSpace()
+}
+
+/** The question found the space private, also when it was not yet as the page
+ *  loaded. Every other visibility is a change from here on. */
+function takeOverPrivate() {
+  savedSettings.visibility = 'private'
+  const field = Object.keys(savedSettings).indexOf('visibility')
+  editSnapshot((value, index) => index === field ? 'private' : value)
+}
+
+async function handleConfirmPublic() {
+  publicQuestion.value = null
+  await saveSpace(makeFilesPublic.value)
+}
+
+function saveSpace(withFiles = false) {
+  return save(async () => {
     // Presentation fields (layout, cover, card display) are intentionally
     // absent — they are edited in the space Settings tab and an infra save
     // here must not clobber them. A setting is sent only when it was changed
@@ -278,11 +406,14 @@ function saveSpace() {
     // The server takes a remote storage off a space made private and logs it,
     // unless the save names one. So a storage picked here is named, also when
     // it is the saved one, and the removal of S3 is left to the server.
-    if (settings.visibility === 'private' && savedSettings.visibility !== 'private') {
+    if (settings.visibility === 'private' && space.value?.visibility !== 'private') {
       if (storagePickedSincePrivate) changed.add('backend_name')
       else if (storageBeforePrivate !== null) changed.delete('backend_name')
     }
-    fillForm(await updateSpace(slug, Object.fromEntries([...changed].map(key => [key, settings[key]]))))
+    const data = Object.fromEntries([...changed].map(key => [key, settings[key]]))
+    const saved = await (withFiles ? updateSpace(slug, data, { makeFilesPublic: true }) : updateSpace(slug, data))
+    filesLeft.value = spaceMadePublic.filesLeft(saved.private_files)
+    fillForm(saved)
     takeSnapshot()
   })
 }
@@ -337,6 +468,7 @@ async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value:
 }
 
 async function startDelete(cat: CategoryInfo) {
+  deleteError.value = ''
   if (cat.post_count === 0) {
     confirmDeleteEmpty.value = cat
   } else {
@@ -351,18 +483,37 @@ async function startDelete(cat: CategoryInfo) {
   }
 }
 
+/**
+ * Whether the delete of `category` went ahead although its request failed: the
+ * response can be lost after the server started or finished the delete. Reads
+ * the deletes and the categories again, so the page shows what happened.
+ */
+async function deleteWentAhead(category: string): Promise<boolean> {
+  await Promise.all([
+    deletions.load().catch(() => {}),
+    loadCategories().catch(() => {}),
+  ])
+  return deletions.forCategory(category) !== undefined || !categories.value.some(c => c.slug === category)
+}
+
 async function handleDeleteEmpty() {
   if (!confirmDeleteEmpty.value) return
+  const category = confirmDeleteEmpty.value.slug
   deleteLoading.value = true
-  error.value = ''
+  deleteError.value = ''
   try {
-    await deleteCategory(slug, confirmDeleteEmpty.value.slug)
-    categories.value = categories.value.filter(
-      c => c.slug !== confirmDeleteEmpty.value!.slug,
-    )
+    const result = await deleteCategory(slug, category)
+    if ('deletion' in result) {
+      deletions.add(result.deletion)
+    } else {
+      categories.value = categories.value.filter(
+        c => c.slug !== category,
+      )
+    }
     confirmDeleteEmpty.value = null
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not delete category. Try again.')
+    if (await deleteWentAhead(category)) confirmDeleteEmpty.value = null
+    else deleteError.value = toErrorMessage(e, 'Could not delete category. Try again.')
   } finally {
     deleteLoading.value = false
   }
@@ -374,16 +525,23 @@ async function handleDeleteCategory(
   targetCategory?: string,
 ) {
   if (!deletingCategory.value) return
+  const category = deletingCategory.value.slug
   deleteLoading.value = true
-  error.value = ''
+  deleteError.value = ''
   try {
-    const result = await deleteCategory(slug, deletingCategory.value.slug, {
+    const result = await deleteCategory(slug, category, {
       selected_posts: selectedSlugs,
       target_space: targetSpace,
       target_category: targetCategory,
     })
+    if ('deletion' in result) {
+      deletions.add(result.deletion)
+      deletingCategory.value = null
+      deletingPosts.value = []
+      return
+    }
     categories.value = categories.value.filter(
-      c => c.slug !== deletingCategory.value!.slug,
+      c => c.slug !== category,
     )
     // Update general's count
     const general = categories.value.find(c => c.slug === 'general')
@@ -400,7 +558,12 @@ async function handleDeleteCategory(
     deletingCategory.value = null
     deletingPosts.value = []
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Could not delete category. Try again.')
+    if (await deleteWentAhead(category)) {
+      deletingCategory.value = null
+      deletingPosts.value = []
+    } else {
+      deleteError.value = toErrorMessage(e, 'Could not delete category. Try again.')
+    }
   } finally {
     deleteLoading.value = false
   }
@@ -417,7 +580,7 @@ async function handleDeleteCategory(
         <div class="i-carbon-arrow-left text-base"></div>
         {{ t('pages.spaceEditorPage.backToSpaces') }}
       </button>
-      <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSpace">
+      <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="handleSave">
         {{ saving ? t('pages.spaceEditorPage.saving') : t('pages.spaceEditorPage.save') }}
       </button>
       <span v-if="saveStatus === 'saved'" class="text-sm text-admin-success-text">{{ t('pages.spaceEditorPage.saved') }}</span>
@@ -427,9 +590,11 @@ async function handleDeleteCategory(
   <div class="flex-1 overflow-y-auto p-8">
     <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">{{ t('pages.spaceEditorPage.loadingSpace') }}</div>
 
+    <ErrorBanner v-else-if="!space" class="max-w-xl" :message="error" :dismissible="false" />
     <template v-else>
       <div class="max-w-xl space-y-4">
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+        <ErrorBanner v-if="filesLeft" tone="warning" :message="filesLeft" @dismiss="filesLeft = ''" />
 
         <SectionCard>
           <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionInfo') }}</h3>
@@ -465,6 +630,7 @@ async function handleDeleteCategory(
               <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelSpaceVisibility') }}</label>
               <select
                 v-model="spaceVisibility"
+                :disabled="saving"
                 @change="handleVisibilityPicked"
                 class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
@@ -580,18 +746,42 @@ async function handleDeleteCategory(
             </button>
           </div>
 
+          <!-- Finished deletes -->
+          <div
+            v-for="notice in notices"
+            :key="notice.id"
+            data-testid="category-deleted-notice"
+            class="flex items-center gap-2 mb-2.5 px-2.5 py-2 rounded-md border border-solid border-admin-border text-[13px] text-admin-success-text"
+          >
+            <div class="i-carbon-checkmark shrink-0 text-sm" aria-hidden="true"></div>
+            <span class="min-w-0">{{ notice.text }}</span>
+            <button
+              type="button"
+              class="ml-auto shrink-0 text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1"
+              :title="t('categoryDeletion.dismiss')"
+              :aria-label="t('categoryDeletion.dismiss')"
+              @click="notices = notices.filter(n => n.id !== notice.id)"
+            >
+              <div class="i-carbon-close block text-xs"></div>
+            </button>
+          </div>
+
           <!-- Category list -->
           <EmptyState v-if="categories.length === 0 && !showNewCategory" compact>{{ t('pages.spaceEditorPage.noCategoriesYet') }}</EmptyState>
           <div v-else class="divide-y divide-admin-border">
             <div
               v-for="cat in categories"
               :key="cat.slug"
+              :data-testid="`category-row-${cat.slug}`"
               class="py-2 flex items-center gap-2"
+              :class="{ 'flex-wrap': deletions.forCategory(cat.slug) }"
             >
               <!-- Color dot -->
               <button
                 type="button"
                 class="cat-color-swatch"
+                :class="{ 'opacity-45': deletions.forCategory(cat.slug) }"
+                :disabled="!!deletions.forCategory(cat.slug)"
                 :style="{ background: cat.color || '#d1d5db' }"
                 :title="t('pages.spaceEditorPage.titleCategoryColor')"
                 @click="openColorPickerAt(cat, $event)"
@@ -601,6 +791,8 @@ async function handleDeleteCategory(
               <div class="relative">
                 <button
                   class="cat-icon-btn"
+                  :class="{ 'opacity-45': deletions.forCategory(cat.slug) }"
+                  :disabled="!!deletions.forCategory(cat.slug)"
                   :title="t('pages.spaceEditorPage.titleSetIcon')"
                   @click="openIconPicker(cat)"
                 >
@@ -608,7 +800,7 @@ async function handleDeleteCategory(
                   <div v-else class="i-carbon-image text-xs text-admin-muted"></div>
                 </button>
                 <button
-                  v-if="cat.icon"
+                  v-if="cat.icon && !deletions.forCategory(cat.slug)"
                   class="cat-icon-remove"
                   :title="t('pages.spaceEditorPage.titleRemoveIcon')"
                   @click="clearIcon(cat)"
@@ -629,7 +821,8 @@ async function handleDeleteCategory(
                 </template>
                 <template v-else>
                   <button
-                    class="text-sm text-admin-fg hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
+                    class="text-sm text-admin-fg enabled:hover:text-admin-accent bg-transparent border-none cursor-pointer disabled:cursor-default p-0 transition-colors text-left"
+                    :disabled="!!deletions.forCategory(cat.slug)"
                     :title="t('pages.spaceEditorPage.titleClickToRename')"
                     @click="startRename(cat)"
                   >
@@ -641,18 +834,28 @@ async function handleDeleteCategory(
 
               <!-- Post count -->
               <span class="text-xs text-admin-muted whitespace-nowrap">
-                {{ t('pages.spaceEditorPage.postCount', { n: cat.post_count }, cat.post_count) }}
+                {{ postCountLabel(cat) }}
               </span>
 
               <!-- Delete (hidden for "general") -->
               <button
-                v-if="cat.slug !== 'general'"
+                v-if="cat.slug !== 'general' && !deletions.forCategory(cat.slug)"
                 class="text-admin-muted hover:text-admin-danger-text bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-danger-soft transition-colors"
                 :title="t('pages.spaceEditorPage.titleDeleteCategory')"
                 @click="startDelete(cat)"
               >
                 <div class="i-carbon-trash-can block text-sm"></div>
               </button>
+
+              <!-- Progress of this category's delete -->
+              <CategoryDeletionStatus
+                v-if="deletions.forCategory(cat.slug)"
+                :deletion="deletions.forCategory(cat.slug)!"
+                :busy="deletionBusy === cat.slug"
+                @stop="handleDeletionAction('stop', cat.slug)"
+                @resume="handleDeletionAction('resume', cat.slug)"
+                @keep="handleDeletionAction('keep', cat.slug)"
+              />
             </div>
           </div>
         </SectionCard>
@@ -698,6 +901,20 @@ async function handleDeleteCategory(
     </template>
   </div>
 
+  <ConfirmModal
+    v-if="publicQuestion"
+    :title="publicQuestion.title"
+    :details="publicQuestion.details"
+    :confirm-label="publicQuestion.confirmLabel"
+    variant="primary"
+    @confirm="handleConfirmPublic"
+    @cancel="publicQuestion = null"
+  >
+    <template v-if="publicQuestion.choice" #content>
+      <ConfirmChoice v-model="makeFilesPublic" v-bind="publicQuestion.choice" />
+    </template>
+  </ConfirmModal>
+
   <!-- Empty category confirm -->
   <ConfirmModal
     v-if="confirmDeleteEmpty"
@@ -705,7 +922,9 @@ async function handleDeleteCategory(
     :message="t('pages.spaceEditorPage.deleteCategoryEmptyMsg')"
     :confirm-label="t('pages.spaceEditorPage.delete')"
     :loading="deleteLoading"
+    :error="deleteError"
     @confirm="handleDeleteEmpty"
+    @dismiss-error="deleteError = ''"
     @cancel="confirmDeleteEmpty = null"
   />
 
@@ -732,7 +951,9 @@ async function handleDeleteCategory(
     :spaces="allSpaces"
     :current-space="slug"
     :loading="deleteLoading"
+    :error="deleteError"
     @confirm="handleDeleteCategory"
+    @dismiss-error="deleteError = ''"
     @close="deletingCategory = null; deletingPosts = []"
   />
 
@@ -761,7 +982,10 @@ async function handleDeleteCategory(
   overflow: hidden;
   transition: border-color 0.15s;
 }
-.cat-icon-btn:hover {
+.cat-icon-btn:disabled {
+  cursor: default;
+}
+.cat-icon-btn:enabled:hover {
   border-color: var(--admin-accent);
   border-style: solid;
 }
@@ -802,7 +1026,10 @@ async function handleDeleteCategory(
   flex-shrink: 0;
   transition: border-color 0.15s;
 }
-.cat-color-swatch:hover {
+.cat-color-swatch:disabled {
+  cursor: default;
+}
+.cat-color-swatch:enabled:hover {
   border-color: var(--admin-accent);
 }
 </style>

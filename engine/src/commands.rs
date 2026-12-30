@@ -2,8 +2,10 @@
 
 #[cfg(feature = "serve")]
 mod server;
+#[cfg(all(test, feature = "serve"))]
+pub(crate) use server::enroll_account;
 #[cfg(feature = "serve")]
-pub use server::{password_audit, reset_password, setup};
+pub use server::{password_audit, reset_password, setup, setup_totp};
 #[cfg(feature = "serve")]
 mod baitai_key;
 #[cfg(feature = "serve")]

@@ -16,6 +16,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
+  postsLoading?: boolean
   spaces: SpaceInfo[]
 }>()
 
@@ -289,6 +290,21 @@ function noteToItem(n: PaletteNote): PaletteItem {
 // small search-mode dispatcher so groupedResults becomes a thin dispatcher
 // rather than a monolithic conditional chain.
 
+/** A short query matches most posts of a large site, and the palette draws every result. */
+const MAX_POSTS_PER_TYPE = 100
+
+/** The posts to show of those that match `text`. When some have to go, those with the text in the title stay first. */
+function firstMatches(posts: PostEntry[], text: string): PostEntry[] {
+  if (posts.length <= MAX_POSTS_PER_TYPE) return posts
+  const [exact, inTitle, elsewhere] = [[], [], []] as [PostEntry[], PostEntry[], PostEntry[]]
+  for (const post of posts) {
+    const title = post.title.toLowerCase()
+    const matches = title === text ? exact : title.includes(text) ? inTitle : elsewhere
+    matches.push(post)
+  }
+  return [...exact, ...inTitle, ...elsewhere].slice(0, MAX_POSTS_PER_TYPE)
+}
+
 const groupedResults = computed((): GroupedResult[] => {
   const q = query.value.trim()
   const qLower = q.toLowerCase()
@@ -409,7 +425,7 @@ const groupedResults = computed((): GroupedResult[] => {
     idx += commandItems.length
   }
 
-  // Legacy: non-notes post search from the existing `posts` prop (for blog/wiki spaces)
+  // Every post from the `posts` prop, and the notes that the content section does not show
   if (props.posts.length > 0) {
     const spaceTypeMap = new Map(props.spaces.map(s => [s.slug, s.space_type]))
     const typeConfig: Record<string, { label: string; icon: string }> = {
@@ -417,50 +433,51 @@ const groupedResults = computed((): GroupedResult[] => {
       notes: { label: t('palette.groups.notes'), icon: 'i-carbon-notebook' },
       blog:  { label: t('palette.groups.posts'), icon: 'i-carbon-document' },
     }
-    const byType = new Map<string, PaletteItem[]>()
+    const inContent = new Set(matchedNotes.map(n => `${n.spaceSlug}/${n.category_slug}/${n.slug}`))
+    const byType = new Map<string, PostEntry[]>()
     for (const p of props.posts) {
-      if (p.space && spaceTypeMap.get(p.space) === 'notes') continue // handled by content section
+      const isHidden = inContent.has(`${p.space}/${p.category}/${p.slug}`) || (scopeLocked.value && currentKind.value !== null && currentKind.value !== 'notes')
+      if (spaceTypeMap.get(p.space) === 'notes' && isHidden) continue
       const matchText = [p.title, p.slug, p.space, p.category, ...p.tags]
         .join(' ').toLowerCase()
       if (!matchText.includes(qLower)) continue
       const spaceType = spaceTypeMap.get(p.space) || 'blog'
-      const cfg = typeConfig[spaceType] ?? typeConfig.blog!
-      const item: PaletteItem = {
-        id: `post-${p.space}-${p.category}-${p.slug}`,
-        label: p.title || p.slug,
-        description: `${p.space} / ${p.category}`,
-        icon: cfg.icon,
-        action: () => router.push(`/editor/${p.space}/${p.category}/${p.slug}`),
-      }
       const group = byType.get(spaceType) || []
-      group.push(item)
+      group.push(p)
       byType.set(spaceType, group)
     }
-    for (const type of ['blog', 'wiki']) {
-      const items = byType.get(type)
-      if (items?.length) {
+    for (const type of ['blog', 'wiki', 'notes']) {
+      const matches = byType.get(type)
+      if (matches) {
         const cfg = typeConfig[type] ?? typeConfig.blog!
+        const items = firstMatches(matches, qLower).map((p): PaletteItem => ({
+          id: `post-${p.space}-${p.category}-${p.slug}`,
+          label: p.title || p.slug,
+          description: `${p.space} / ${p.category}`,
+          icon: cfg.icon,
+          action: () => router.push(type === 'notes' ? noteRoute(p.space, p.category, p.slug) : `/editor/${p.space}/${p.category}/${p.slug}`),
+        }))
         results.push({ label: cfg.label, startIndex: idx, items })
         idx += items.length
       }
     }
+  }
 
-    // Spaces match
-    const spaceItems = props.spaces
-      .filter(s =>
-        s.name.toLowerCase().includes(qLower) ||
-        s.slug.toLowerCase().includes(qLower),
-      )
-      .map(s => ({
-        id: `space-${s.slug}`,
-        label: s.name,
-        description: s.slug,
-        icon: 'i-carbon-categories',
-        action: () => router.push(`/s/${s.slug}`),
-      }))
-    if (spaceItems.length) {
-      results.push({ label: t('palette.groups.spaces'), startIndex: idx, items: spaceItems })
-    }
+  // Spaces match
+  const spaceItems = props.spaces
+    .filter(s =>
+      s.name.toLowerCase().includes(qLower) ||
+      s.slug.toLowerCase().includes(qLower),
+    )
+    .map(s => ({
+      id: `space-${s.slug}`,
+      label: s.name,
+      description: s.slug,
+      icon: 'i-carbon-categories',
+      action: () => router.push(`/s/${s.slug}`),
+    }))
+  if (spaceItems.length) {
+    results.push({ label: t('palette.groups.spaces'), startIndex: idx, items: spaceItems })
   }
 
   return results
@@ -537,7 +554,7 @@ onMounted(() => {
         {{ scopeLockLabel }}
       </button>
       <div
-        v-if="notesLoading"
+        v-if="notesLoading || postsLoading"
         class="i-carbon-circle-dash text-admin-muted text-base shrink-0 ml-2 animate-spin"
       />
     </div>
@@ -578,7 +595,7 @@ onMounted(() => {
           </button>
         </div>
       </template>
-      <EmptyState v-else compact>{{ t('palette.noResults') }}</EmptyState>
+      <EmptyState v-else-if="!notesLoading && !postsLoading" compact>{{ t('palette.noResults') }}</EmptyState>
     </div>
   </dialog>
 </template>

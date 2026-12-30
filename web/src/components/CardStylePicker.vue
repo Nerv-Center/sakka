@@ -38,20 +38,26 @@ const styles = ref<CardStyleInfo[]>([])
 const themeDefault = ref('')
 const open = ref(false)
 
-async function load() {
-  if (!props.theme) { styles.value = []; return }
+watch(() => props.theme, async (theme, _previous, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  styles.value = []
+  themeDefault.value = ''
+  if (!theme) return
   try {
-    styles.value = await getCardStyles(props.theme)
-  } catch { styles.value = [] }
+    const catalog = await getCardStyles(theme)
+    if (stale) return
+    styles.value = catalog
+  } catch { return }
   // The theme's declared default (its cards component image_style), validated
   // against the catalog so the badge always points at a real entry.
   let def = ''
   try {
-    def = (await getComponentConfig('cards', props.theme)).values.image_style ?? ''
+    def = (await getComponentConfig('cards', theme)).values.image_style ?? ''
   } catch { /* fall through to the first style */ }
+  if (stale) return
   themeDefault.value = styles.value.some(s => s.key === def) ? def : (styles.value[0]?.key ?? '')
-}
-watch(() => props.theme, load, { immediate: true })
+}, { immediate: true })
 
 // What is effectively selected: the override if it names a real style, else the default.
 const selected = computed(() =>
@@ -205,6 +211,7 @@ onUnmounted(() => {
     >
       <span class="csp-mini">
         <iframe
+          v-if="selected"
           :key="selected"
           class="csp-mini-frame"
           :src="previewSrc(selected)"

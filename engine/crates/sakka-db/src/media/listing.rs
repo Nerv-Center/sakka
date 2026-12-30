@@ -109,6 +109,82 @@ pub async fn count_in_space_on(pool: &Pool, space: &str, backends: &[String]) ->
     Ok(query.fetch_one(pool).await?)
 }
 
+/// The private files that the writers of one space may switch: those directly
+/// in its folder. A file with any other name belongs to its uploader.
+const PRIVATE_IN_SPACE: &str = "is_private = TRUE
+           AND filename LIKE $1 ESCAPE '!'
+           AND substr(filename, 1, length($2)) = $3
+           AND filename NOT LIKE '%/%/%'
+           AND replace(filename, '\\', '') = filename
+           AND substr(filename, length($2) + 1, 1) <> '.'";
+
+/// Whether the files in the folder of `space` belong to the space.
+fn owns_its_folder(space: &str) -> bool {
+    sakka_content::media_scope::is_scoped_path(&format!("{space}/file"))
+}
+
+/// The number of private files that the writers of one space may switch, with
+/// those whose first upload is still running. A file whose upload failed or
+/// ended with the server is not counted.
+pub async fn count_private_in_space(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    space: &str,
+) -> Result<i64> {
+    if !owns_its_folder(space) {
+        return Ok(0);
+    }
+    let (prefix, pattern) = space_prefix(space);
+    let sql = format!(
+        "SELECT unfinished, COUNT(*) FROM (
+           SELECT (SELECT u.token FROM media_uploads u
+             WHERE u.filename = m.filename AND u.verified = FALSE) AS unfinished
+           FROM media m WHERE {PRIVATE_IN_SPACE}) files
+         GROUP BY unfinished"
+    );
+    let files: Vec<(Option<String>, i64)> = sqlx::query_as(crate::sq(&sql))
+        .bind(pattern)
+        .bind(&prefix)
+        .bind(&prefix)
+        .fetch_all(executor)
+        .await?;
+    let shown =
+        |upload: &Option<String>| upload.as_deref().is_none_or(super::uploads::locally_active);
+    Ok(files
+        .iter()
+        .filter(|(upload, _)| shown(upload))
+        .map(|(_, count)| count)
+        .sum())
+}
+
+/// Make the private files of one space public and return how many changed. The
+/// caller holds the lock on the space, so no upload and no change by a person
+/// starts on one of its files meanwhile.
+///
+/// The files that the switch of a single file refuses stay private: those that
+/// an operation is working on, those whose upload failed, and those whose name
+/// may still get files from an earlier use.
+pub(crate) async fn make_public_in_space(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    space: &str,
+) -> Result<u64> {
+    if !owns_its_folder(space) {
+        return Ok(0);
+    }
+    let (prefix, pattern) = space_prefix(space);
+    let sql = format!(
+        "UPDATE media AS m SET is_private = FALSE WHERE {PRIVATE_IN_SPACE}
+           AND NOT EXISTS (SELECT 1 FROM media_uploads u WHERE u.filename = m.filename
+             AND (u.pending = TRUE OR u.verified = FALSE OR u.own_versions_only = FALSE))"
+    );
+    Ok(sqlx::query(crate::sq(&sql))
+        .bind(pattern)
+        .bind(&prefix)
+        .bind(&prefix)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected())
+}
+
 /// The space folder of the `media` row aliased `m`, `NULL` for a file outside
 /// any space and in the `_meta/` folder.
 #[cfg(feature = "sqlite")]

@@ -25,6 +25,7 @@ const config = ref<Record<string, string>>({})
 const originalConfig = ref<Record<string, string>>({})
 // The cascade: where each value comes from + what reset restores.
 const sources = ref<Record<string, ComponentSource>>({})
+const sourceKeys = computed(() => Object.keys(sources.value).sort())
 const inherited = ref<Record<string, string>>({})
 const pendingResets = ref<Set<string>>(new Set())
 const previewRef = ref<HTMLIFrameElement | null>(null)
@@ -232,7 +233,7 @@ function onCustomVideo(e: Event) {
              value comes from, with reset back to the theme/builtin default. -->
         <div class="cascade-panel" data-testid="component-cascade-panel">
           <div class="cascade-title">{{ t('pages.componentEditorPage.inheritance') }}</div>
-          <div v-for="(src, key) in sources" :key="key" class="cascade-row">
+          <div v-for="key in sourceKeys" :key="key" class="cascade-row">
             <span class="cascade-key">{{ key }}</span>
             <span class="cascade-val">{{ config[key] }}</span>
             <Badge :variant="isOverridden(key) ? 'amber' : 'emerald'" size="xs" class="src-chip">{{ chipLabel(key) }}</Badge>

@@ -1,7 +1,7 @@
 import { API_BASE, request } from './http-request'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
-  CategoryInfo, CreateCategory, UpdateCategory, MovePost,
+  MovePost,
   PostInfo, SavedPost, CreatePost, UpdatePost, BacklinkRef,
   ContributorsResponse,
   TrashedPost,
@@ -76,8 +76,6 @@ import {
   SavedPost as SavedPostSchema,
   BacklinkRef as BacklinkRefSchema,
   ContributorsResponse as ContributorsResponseSchema,
-  CategoryInfo as CategoryInfoSchema,
-  CategoryDeleteResponse as CategoryDeleteResponseSchema,
   TrashedPost as TrashedPostSchema,
   TagInfo as TagInfoSchema,
   StatsResponse as StatsResponseSchema,
@@ -186,8 +184,8 @@ export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
   }, SpaceInfoSchema)
 }
 
-export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo> {
-  return request(`/spaces/${e(slug)}`, {
+export function updateSpace(slug: string, data: UpdateSpace, options?: SpaceSaveOptions): Promise<SpaceInfo> {
+  return request(`/spaces/${e(slug)}${spaceSaveQuery(options)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   }, SpaceInfoSchema)
@@ -230,45 +228,10 @@ export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
 
 // --- Categories ---
 
-export function listCategories(space: string): Promise<CategoryInfo[]> {
-  return request(`/spaces/${e(space)}/categories`, {}, Type.Array(CategoryInfoSchema))
-}
-
-export function createCategory(
-  space: string,
-  data: CreateCategory,
-): Promise<CategoryInfo> {
-  return request(`/spaces/${e(space)}/categories`, {
-    method: 'POST',
-    body: JSON.stringify(data),
-  }, CategoryInfoSchema)
-}
-
-export function updateCategory(
-  space: string,
-  slug: string,
-  data: UpdateCategory,
-): Promise<CategoryInfo> {
-  return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  }, CategoryInfoSchema)
-}
-
-export function deleteCategory(
-  space: string,
-  slug: string,
-  payload?: {
-    selected_posts?: string[]
-    target_space?: string
-    target_category?: string
-  },
-): Promise<{ deleted: string; moved_to_target: number; moved_to_general: number }> {
-  return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
-    method: 'DELETE',
-    body: JSON.stringify(payload ?? {}),
-  }, CategoryDeleteResponseSchema)
-}
+export {
+  listCategories, createCategory, updateCategory, deleteCategory,
+  listCategoryDeletions, stopCategoryDeletion, resumeCategoryDeletion, keepCategory,
+} from './categories'
 
 // --- Posts ---
 
@@ -282,22 +245,6 @@ export function deleteCategory(
  *  the rest — a bigger change than raising this cap. */
 export function listAllPosts(): Promise<PostEntry[]> {
   return request('/posts?limit=500', {}, Type.Array(PostEntrySchema))
-}
-
-/** Authenticated per-space management list: every post in `space` the caller
- *  may read — own drafts and (for members of a private space) private/unlisted
- *  content included. Unlike `listAllPosts` (the anonymous public feed), this is
- *  the source for the space management panels, which must show drafts and
- *  private content. RBAC-scoped server-side. */
-export function listSpacePosts(space: string): Promise<PostEntry[]> {
-  return request(`/spaces/${e(space)}/posts`, {}, Type.Array(PostEntrySchema))
-}
-
-/** Authenticated cross-space list: every post the caller may read across all
- *  spaces they can read — own drafts + readable spaces' content included.
- *  The house-level counterpart to listSpacePosts. RBAC-scoped server-side. */
-export function listReadablePosts(): Promise<PostEntry[]> {
-  return request('/posts/readable', {}, Type.Array(PostEntrySchema))
 }
 
 export function listPosts(
@@ -640,8 +587,6 @@ export type PostSource = 'title' | 'summary' | 'cover' | 'tags' | 'date' | 'read
 /** One per-post item slot of a section style: a region (reused from cards) + the
  *  post field it shows (+ optional effect). The section analogue of CardSlot. */
 export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName | null }
-export interface SectionSpec { style: string; slots?: SectionSlot[] }
-export interface SectionPayload { spec: SectionSpec; css: string }
 
 export const POST_SOURCES: PostSource[] = ['title', 'summary', 'cover', 'tags', 'date', 'read_time', 'space_name']
 
@@ -856,6 +801,18 @@ export interface ScopeSettings {
     private_uploads_refused: boolean
     s3_files: number
   } | null
+  /** Space settings reads only: the number of private files of the space. */
+  private_files?: number | null
+}
+
+/** What a save that makes a private space public or unlisted does with the
+ *  private files of the space. They stay private unless asked for. */
+export interface SpaceSaveOptions {
+  makeFilesPublic?: boolean
+}
+
+function spaceSaveQuery(options?: SpaceSaveOptions): string {
+  return options?.makeFilesPublic ? '?make_files_public=true' : ''
 }
 
 /** A scoped PATCH response, and GET /settings/instance: the re-read scope,
@@ -893,8 +850,8 @@ export function getSpaceScopedSettings(space: string): Promise<ScopeSettings> {
   return request(`/settings/space/${e(space)}`, {}, ScopeSettingsSchema)
 }
 
-export function patchSpaceSettings(space: string, patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
-  return request(`/settings/space/${e(space)}`, {
+export function patchSpaceSettings(space: string, patch: Record<string, unknown>, options?: SpaceSaveOptions): Promise<PatchSettingsResponse> {
+  return request(`/settings/space/${e(space)}${spaceSaveQuery(options)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
   }, PatchSettingsResponseSchema)
@@ -1562,7 +1519,7 @@ export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
 }
 
 /** The theme's section-style catalog (every `[sections.*]` key). The single
- *  source of truth for the section-style library + the in-page section picker:
+ *  source of truth for the in-page section picker:
  *  a theme that ships a new `[sections.*]` style appears here automatically.
  *  The section analogue of `getCardStyles` (sections have no `has_body`, so the
  *  catalog is a flat key list). */
@@ -1589,8 +1546,7 @@ export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
 
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
-/** A style-catalog write's result: confirmation plus the key written —
- *  shared by the card and section style PUTs below. */
+/** A style-catalog write's result: confirmation plus the key written. */
 export interface OkKeyResponse {
   ok: boolean
   key: string
@@ -1624,48 +1580,6 @@ export async function cardPreview(
   body: { spec: CardSpec; css: string },
 ): Promise<string> {
   const res = await fetch(`${API_BASE}/themes/${e(theme)}/card-preview`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key, ...body }),
-  })
-  if (!res.ok) {
-    if (res.status === 401) {
-      removeToken()
-      import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Your session has ended. Sign in again.')
-    }
-    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    throw new Error(err.error)
-  }
-  return res.text()
-}
-
-// --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
-
-export const putSection = (theme: string, key: string, body: SectionPayload): Promise<OkKeyResponse> =>
-  request(
-    `/themes/${e(theme)}/sections/${e(key)}`,
-    { method: 'PUT', body: JSON.stringify(body) },
-    OkKeyResponseSchema,
-  )
-
-export const deleteSection = (theme: string, key: string): Promise<{ ok: boolean }> =>
-  request(
-    `/themes/${e(theme)}/sections/${e(key)}`,
-    { method: 'DELETE' },
-    OkResponseSchema,
-  )
-
-/** Live preview from an in-progress section ({ spec, css }) — the section
- *  analogue of cardPreview. Returns the response **text** (a self-contained HTML
- *  page) for an iframe `srcdoc`. */
-export async function sectionPreview(
-  theme: string,
-  key: string,
-  body: { spec: SectionSpec; css: string },
-): Promise<string> {
-  const res = await fetch(`${API_BASE}/themes/${e(theme)}/section-preview`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

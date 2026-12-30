@@ -37,6 +37,8 @@ let active = true, remembered: RawSelection = { anchor: 0, head: 0, affinity: 'a
 let pendingVisualSelection: RawSelection | undefined
 // The style of the block holding the caret in each view, for the paragraph style control.
 const visualStyle = ref('paragraph'), sourceStyle = ref('paragraph')
+// The Typst view writes empty marks at a caret, so its Bold and Italic need no selected text.
+const visualText = ref(false)
 const stopSession = props.session.subscribe(change => { remembered = change.selectionAfter })
 /** The caret of the editor that is shown, if it has one. */
 function shownSelection() { return mode.value === 'source' ? source.value?.selection() : visual.value?.selection() }
@@ -257,7 +259,7 @@ defineExpose({ selection, settled: flushed, composing, undo: () => { void comman
 
 <template>
   <div class="writing-editor">
-    <ManagedWritingToolbar :mode="mode" :disabled="disabled" :block-style="mode === 'visual' ? visualStyle : sourceStyle" @command="command" @mode="switchMode()" @preview="openPreview" @remember="remember" />
+    <ManagedWritingToolbar :mode="mode" :disabled="disabled" :block-style="mode === 'visual' ? visualStyle : sourceStyle" :text-selected="mode === 'source' || visualText" @command="command" @mode="switchMode()" @preview="openPreview" @remember="remember" />
     <slot name="notices"></slot>
     <div v-if="notice" class="editor-notice" role="status"><span>{{ notice }}</span></div>
     <div v-if="discarded" class="editor-notice" role="alert"><span class="i-carbon-warning notice-warning" aria-hidden="true"></span><span>{{ t('held.notApplied') }}</span><button v-if="discarded.text" @click="showDropped">{{ t('held.showText') }}</button><button @click="discarded = null">{{ t('held.dismiss') }}</button></div>
@@ -266,7 +268,7 @@ defineExpose({ selection, settled: flushed, composing, undo: () => { void comman
         <slot name="head"></slot>
         <p v-if="parser.loading.value" class="projection-status" role="status">{{ t('editor.opening') }}</p>
         <div v-if="parser.failed.value" class="projection-status" role="alert">{{ t('editor.visualUnavailable') }} <button @click="switchMode('source')">{{ t('editor.openTypst') }}</button></div>
-        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @block-style="style => visualStyle = style" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" @held="held => emit('held', held)" @discarded="dropped" />
+        <VisualDocument ref="visual" :session="session" :projection="parser.projection.value" :preview="preview.state.value" :media="media" :refresh-states="tableRefreshStates" :paste-mode="pasteMode" :writer-selection="shownSelection" @request-source="range => switchMode('source', range)" @edit-rejected="editRejected" @request-refresh="id => emit('requestTableRefresh', id)" @request-table-source="id => emit('requestTableSource', id)" @media-selection="selectImage" @block-style="style => visualStyle = style" @text-selected="selected => visualText = selected" @notice="message => notice = message" @pending-uploads="count => emit('pendingUploads', count)" @held="held => emit('held', held)" @discarded="dropped" />
       </article>
       <ManagedSourceEditor v-show="mode === 'source'" ref="source" :session="session" :active="mode === 'source'" :lsp="lsp" @selection="sourceSelection" @rejected="editRejected" @save="emit('save')" />
     </div>

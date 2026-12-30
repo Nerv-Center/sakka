@@ -88,6 +88,14 @@ def run_pipeline(command: list[str], cwd: Path, log: Path, timeout: float, env=N
             stop_process(process)
 
 
+def run_woodpecker(command: list[str], source: Path, pipeline: Path, env: dict[str, str]) -> int:
+    # The full local check can reach two hours during the first release build.
+    hours = 3
+    # Give Woodpecker time to stop its containers before terminating the process group.
+    return run_pipeline([*command, '--timeout', f'{hours}h', str(pipeline)], source,
+                        pipeline.parent / 'pipeline.log', hours * 3600 + 30, env)
+
+
 def tree_workflows(repo: Path, tree: str) -> dict[str, dict]:
     """The workflows of a source tree by workflow name: those Woodpecker would
     read, and RELEASE_CHECK_PATH when the tree has it."""
@@ -246,8 +254,8 @@ def run(repo: Path, config: dict) -> int:
                     '--pipeline-event', 'tag', '--commit-ref', 'refs/tags/' + version,
                     '--commit-branch', 'main', '--commit-sha', commit,
                     '--commit-message', 'Local release validation', '--repo', '0xdev/sakka',
-                    '--repo-path', str(source), '--timeout', '2h', str(pipeline)]
-                code = run_pipeline(command, source, evidence / 'pipeline.log', 7230, env)
+                    '--repo-path', str(source)]
+                code = run_woodpecker(command, source, pipeline, env)
             if code:
                 raise RuntimeError(f'Woodpecker failed with exit {code}; see pipeline.log')
             record['browser'] = verify_results(results)

@@ -134,8 +134,9 @@ impl WriteAuthority {
         self.open(state, Opener::Plain).await
     }
 
-    /// [`Self::begin`] for a write to posts or their access, which takes the
-    /// publication queue lock before the authority check.
+    /// [`Self::begin`] for a write to posts or their access, or one that locks
+    /// a space besides the route's. It takes the publication queue lock before
+    /// the authority check.
     pub(crate) async fn begin_content(&self, state: &AppState) -> Result<Authorized, ApiError> {
         self.open(state, Opener::Content).await
     }

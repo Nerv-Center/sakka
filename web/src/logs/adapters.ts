@@ -139,7 +139,7 @@ export const AUDIT_EVENT_KEYS = [
   'settings.update',
   'lib.update', 'lib.delete',
   'space.create', 'space.update', 'space.role_ceiling_update', 'space.customization_policy_update',
-  'category.create', 'category.update', 'category.delete',
+  'category.create', 'category.update', 'category.delete', 'category.delete_kept',
   'theme.create', 'theme.update', 'theme.delete', 'theme.import', 'theme.export',
   'git.sync', 'git.config',
   'invite.create', 'invite.redeem',

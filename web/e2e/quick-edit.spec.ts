@@ -25,8 +25,9 @@ function makePostEntry() {
 async function mockPostsList(page: Page) {
   // /_kanri/posts 301-redirects to /admin/posts, where the scope-aware
   // PostsPanel (no space scope) loads the cross-space readable set from
-  // /api/posts/readable — so that's the endpoint to stub.
-  await page.route('**/api/posts/readable', route => {
+  // /api/posts/readable, in pages — so that's the endpoint to stub. A page
+  // with fewer posts than were asked for is the last one.
+  await page.route(/\/api\/posts\/readable\?/, route => {
     if (route.request().method() === 'GET') {
       return route.fulfill({
         status: 200, contentType: 'application/json',

@@ -419,6 +419,42 @@ base_url = "http://localhost"
     );
 }
 
+/// On a server without an instance token, only the request without a credential
+/// acts as the administrator. An account that signed in reads what it reads on
+/// any other server.
+#[tokio::test]
+async fn a_signed_in_account_reads_no_admin_settings_on_a_server_without_a_token() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("sakka.toml"),
+        "title = \"Test\"\nbase_url = \"http://localhost\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(tmp.path().join("themes/unpublished")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    sakka_db::settings::set(&pool, "registration_open", "true")
+        .await
+        .unwrap();
+    let mut app = crate::serve::test_app_state(tmp.path(), pool).await;
+    app.api_token_hash = None;
+    app.dev_mode = true;
+    let state = Arc::new(app);
+    let signed_in = bearer_for(&state, "plain-user", sakka_db::users::Role::User).await;
+    for (headers, admin) in [(HeaderMap::new(), true), (signed_in, false)] {
+        let Json(reply) = get_settings(
+            axum::extract::State(state.clone()),
+            headers,
+            crate::api::RequestOrigin(crate::api::origin_from("127.0.0.1").0),
+        )
+        .await
+        .unwrap();
+        let private = reply.runtime_settings.contains_key("registration_open");
+        assert_eq!(private, admin, "runtime settings");
+        assert_eq!(!reply.themes.is_empty(), admin, "themes");
+        assert_eq!(reply.project_root_uri.is_some(), admin, "project path");
+    }
+}
+
 /// `dev_mode` must never widen the settings read path on its
 /// own. With a real API
 /// token configured (so this is NOT the tokenless local-dev UX) and dev mode

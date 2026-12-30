@@ -459,10 +459,7 @@ async fn finish_verified_passkey_login(
     let session = match admission.session() {
         Ok(session) => session,
         Err(sakka_db::admission::Refusal::MfaRequired) => {
-            let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
-                .await
-                .unwrap_or(false);
-            if has_totp {
+            if sakka_db::totp::has_totp(&state.pool, user.id).await? {
                 let mfa_token = crate::api::auth::issue_mfa_challenge(
                     state,
                     user.id,
@@ -479,10 +476,7 @@ async fn finish_verified_passkey_login(
                 }))
                 .into_response());
             }
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-            ));
+            return Err(crate::api::auth::second_factor_missing(&user.username));
         }
         Err(
             sakka_db::admission::Refusal::CredentialsChanged

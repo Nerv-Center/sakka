@@ -13,22 +13,12 @@ import { backdropHasMedia, type BackdropConfig } from '@/composables/useThemePag
 export function isBgOverridden(effect: string, backdrop: BackdropConfig | null): boolean {
   return effect !== 'none' || backdropHasMedia(backdrop)
 }
-
-// Panels whose variables a token theme cannot store: they are stylesheet
-// variables, not tokens, and token themes save token overrides only.
-const FILE_ONLY_GROUPS = new Set(['body', 'header', 'footer'])
-
-/** The variable groups the editor offers: all of them for a theme edited as a
- *  stylesheet, and only those whose edits can be saved for a token theme. */
-export function editableVarGroups<G extends { key: string }>(groups: G[], tokenMode: boolean): G[] {
-  return tokenMode ? groups.filter(g => !FILE_ONLY_GROUPS.has(g.key)) : groups
-}
 </script>
 
 <script setup lang="ts">
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { patchPreview } from '@/composables/previewBridge'
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -40,7 +30,7 @@ import {
 import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
-import { colorToHex, varLabel } from '@/utils/css-vars'
+import { colorToHex, editableVarGroups, varLabel, TOKEN_VAR_GROUPS, VAR_GROUPS } from '@/utils/css-vars'
 import { optionLabel } from '@/utils/option-label'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
@@ -265,11 +255,30 @@ const editorGroups = computed<UiEditorGroup[]>(() => {
 })
 
 const activeGroupVars = computed(() =>
-  tv.activeGroupVars(activeGroup.value, editorRef.value?.filterText ?? ''),
+  tv.activeGroupVars(
+    activeGroup.value,
+    editorRef.value?.filterText ?? '',
+    props.tokenMode ? TOKEN_VAR_GROUPS : VAR_GROUPS,
+  ),
 )
 
 // --- Color drill-down state ---
 const colorDrillGroup = ref<string | null>(null)
+const colorOverview = ref<InstanceType<typeof ColorScopeOverview> | null>(null)
+const colorDetail = ref<InstanceType<typeof ColorScopeDetail> | null>(null)
+
+// Each view replaces the other, and with it the button that had the focus.
+async function openColorGroup(name: string) {
+  colorDrillGroup.value = name
+  await nextTick()
+  colorDetail.value?.focusBack()
+}
+async function closeColorGroup() {
+  const name = colorDrillGroup.value
+  colorDrillGroup.value = null
+  await nextTick()
+  if (name) colorOverview.value?.focusGroup(name)
+}
 
 /** Known component color fields — matches the Rust KeyDef registry. */
 const COMPONENT_COLOR_FIELDS: Record<string, { label: string; fields: { key: string; label: string }[] }> = {
@@ -442,10 +451,7 @@ const { loading } = usePageLoad(async () => {
     ])
     scopeReady = true
 
-    // Fonts are file-based (FontManager uploads into the theme dir); a token
-    // theme owns no such dir, so the upload UI is skipped. Component colours
-    // and page-scope settings still apply.
-    await loadComponentColors()
+    await Promise.all([fonts.loadFonts(), loadComponentColors()])
   } else {
     const styleFile = await getThemeFile(themeSlug, 'static/style.css')
     tv.loadContent(styleFile.content)
@@ -618,7 +624,7 @@ function resetAll() {
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors focus-visible:-outline-offset-2"
             :class="editMode === 'light'
-              ? 'bg-admin-warning-soft text-admin-warning-text font-medium'
+              ? 'bg-admin-accent-soft text-admin-accent-text font-medium'
               : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
             @click="editMode = 'light'"
           >
@@ -722,6 +728,8 @@ function resetAll() {
             :families="fonts.fontFamilies.value"
             :theme-slug="themeSlug"
             :read-only="isReadOnly"
+            @uploaded="fonts.uploaded"
+            @deleted="fonts.deleted"
             @refresh="fonts.loadFonts(); refreshPreview()"
           />
 
@@ -826,8 +834,9 @@ function resetAll() {
 
             <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">{{ t('pages.fileThemeEditor.colorsHeading') }}</h3>
             <ColorScopeOverview
+              ref="colorOverview"
               :groups="colorGroups"
-              @select="colorDrillGroup = $event"
+              @select="openColorGroup"
             />
           </template>
 
@@ -835,19 +844,21 @@ function resetAll() {
           <template v-else>
             <ColorScopeDetail
               v-if="colorDrillGroup === 'site'"
+              ref="colorDetail"
               group-label="Site"
               :colors="colorGroups.find(g => g.name === 'site')?.colors ?? []"
               :read-only="isReadOnly"
-              @back="colorDrillGroup = null"
+              @back="closeColorGroup"
               @change="tv.updateCssVar"
               @open-picker="openPickerAt"
             />
             <ColorScopeDetail
               v-else
+              ref="colorDetail"
               :group-label="colorGroups.find(g => g.name === colorDrillGroup)?.label ?? ''"
               :colors="colorGroups.find(g => g.name === colorDrillGroup)?.colors ?? []"
               :read-only="isReadOnly"
-              @back="colorDrillGroup = null"
+              @back="closeColorGroup"
               @change="handleColorScopeChange"
               @open-picker="openPickerAt"
             />

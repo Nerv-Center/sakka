@@ -355,6 +355,63 @@ New jobs bind reads and outputs to the current original; deleting, moving, or
 reusing its filename invalidates those URLs. Worker output retries for the same
 original remain valid until the capability expires.
 
+### Behind a reverse proxy
+
+Add the proxy's address to `sakka.toml`, above the first `[section]`, and restart
+Sakka. It then reads the visitor's address from the `X-Forwarded-For` header the proxy
+sends:
+
+```toml
+trusted_proxies = ["127.0.0.1"]  # a proxy on the same server
+```
+
+If Sakka runs in a container on that server, the proxy has another address. With the
+`podman run` command above and Podman 5.7, it is `10.88.0.1` by default if Podman runs as
+root, and the server's own IP address if Podman runs as a normal user. In any other setup,
+set up a second factor as shown below, then sign in through the proxy before you set
+`trusted_proxies`. The sign-in's entry on the Logs page shows the proxy's IP address. If
+it shows no address, the proxy connects from localhost: use `["127.0.0.1", "::1"]`.
+
+List only the proxy. Any other machine on the list can claim to be any visitor.
+
+Caddy sends the header without extra settings. nginx needs this line next to
+`proxy_pass`:
+
+```nginx
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+Without this line, nginx passes on the header a visitor sends, so a visitor can claim
+any address. If a proxy on the same server sends no forwarding header at all, every
+visitor counts as local: the firewall does not apply, and an administrator without a
+second factor can sign in.
+
+A request with a forwarding header never counts as local. An administrator needs a
+second factor to sign in through the proxy. To set one up, stop Sakka and run this in
+the project folder on the server:
+
+```bash
+sakka setup totp USERNAME
+
+# In a container. Without --log-driver=none, the secret can end up in the system journal.
+podman run --rm -it --log-driver=none -v ./mysite:/site:Z sakka setup totp USERNAME
+```
+
+On a server set up by the Ansible role, use the image tag from its inventory:
+
+```bash
+systemctl stop sakka-default
+podman run --rm -it --log-driver=none --userns auto \
+  -v /var/lib/sakka/default/site:/site:Z,U \
+  codeberg.org/0xdev/sakka:TAG setup totp USERNAME
+systemctl start sakka-default
+```
+
+The token from `sakka token generate` and administrators' API tokens made without a
+second factor work only from localhost, not through the proxy. In a container, localhost
+is inside the container. For access through the proxy, make a new API token after signing
+in with a second factor.
+
 ## Project structure
 
 ```

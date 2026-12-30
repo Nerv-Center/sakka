@@ -1,4 +1,10 @@
 import { test, expect } from './fixtures'
+import { raiseRoleCeiling } from './_helpers'
+
+test.beforeEach(async () => {
+  // Earlier tests can push the worker's initial audit entry off the first page.
+  await raiseRoleCeiling('example', 'space-admin')
+})
 
 test('log messages stay on one line inside narrow panels', async ({ page }, testInfo) => {
   for (const colorScheme of ['dark', 'light'] as const) {

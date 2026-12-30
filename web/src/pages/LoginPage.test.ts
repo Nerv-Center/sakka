@@ -20,10 +20,8 @@ const signInWithPasskey = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/webauthn', () => ({ signInWithPasskey }))
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
-vi.mock('vue-router', () => ({
-  useRouter: () => router,
-  useRoute: () => ({ path: '/login', query: {}, hash: '' }),
-}))
+const route = vi.hoisted(() => ({ path: '/login', query: {} as Record<string, string>, hash: '' }))
+vi.mock('vue-router', () => ({ useRouter: () => router, useRoute: () => route }))
 
 const loadUser = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useAuth', async () => {
@@ -39,6 +37,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 const serverOptions = { publicKey: { challenge: '-_-_ECA', rpId: 'cms.example.com', allowCredentials: [] } }
 
 beforeEach(() => {
+  route.query = {}
   for (const fn of Object.values(api)) fn.mockReset()
   api.checkBootstrapStatus.mockResolvedValue({ needs_setup: false })
   api.getOidcProviders.mockResolvedValue([])
@@ -85,6 +84,19 @@ describe('LoginPage passkey sign-in', () => {
     expect(api.finishPasskeyAuthentication).not.toHaveBeenCalled()
     expect(wrapper.find('.auth-error').text()).toBe('The operation either timed out or was not allowed.')
     expect(router.push).not.toHaveBeenCalled()
+  })
+})
+
+describe('LoginPage OIDC sign-in', () => {
+  it.each([
+    ['mfa_required', 'This network requires two-factor authentication. Contact an administrator.'],
+    ['mfa_not_set_up', 'This account needs two-factor authentication to sign in from this network. Set it up on the server with: sakka setup totp USERNAME'],
+  ])('says what a sign-in refused with %s needs', async (code, message) => {
+    route.query = { oidc_error: code }
+    const wrapper = mount(LoginPage, { global: { stubs: { AuthShell: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+
+    expect(wrapper.find('.auth-error').text()).toBe(message)
   })
 })
 

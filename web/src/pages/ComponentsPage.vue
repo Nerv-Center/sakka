@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { listComponents } from '@/api/client'
 import type { ComponentInfo } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -13,7 +13,6 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 const { t } = useI18n()
 
 const route = useRoute()
-const router = useRouter()
 // Mounted inside a theme workspace (/admin/themes/:slug/components);
 // /admin/components redirects here for the default theme.
 const themeSlug = computed(() => route.params.slug as string)
@@ -54,11 +53,11 @@ const filtered = computed(() => {
 
         <!-- Grid -->
         <div v-if="filtered.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div
+          <RouterLink
             v-for="c in filtered"
             :key="c.name"
-            class="bg-admin-surface border border-admin-border rounded-xl p-5 flex flex-col gap-3 hover:border-admin-accent hover:shadow-sm transition-all cursor-pointer"
-            @click="router.push(`/admin/themes/${themeSlug}/components/${c.name}`)"
+            :to="`/admin/themes/${themeSlug}/components/${c.name}`"
+            class="component-card no-underline bg-admin-surface border border-admin-border rounded-xl p-5 flex flex-col gap-3 hover:border-admin-accent hover:shadow-sm transition-all"
           >
             <div class="flex items-center gap-3">
               <div class="w-10 h-10 rounded-lg bg-admin-accent-soft flex items-center justify-center shrink-0">
@@ -66,7 +65,7 @@ const filtered = computed(() => {
               </div>
               <h3 class="min-w-0 text-sm font-semibold text-admin-fg">{{ c.label }}</h3>
             </div>
-          </div>
+          </RouterLink>
         </div>
 
         <EmptyState v-else compact>{{ t('pages.componentsPage.noMatch') }}</EmptyState>
@@ -74,3 +73,7 @@ const filtered = computed(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.component-card:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+</style>

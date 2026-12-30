@@ -3,29 +3,51 @@
 //! it runs in a task of its own (`mutation_store::operation::run`): dropping
 //! the request does not stop it, and it commits after the 504.
 
-use super::category_delete::{CATEGORY, committed, delete, posts_in, seeded_with};
-use super::support::{PUBLIC_SPACE, json_request, send};
+use super::category_delete::{CATEGORY, committed, delete, finish_delete, posts_in, seeded_with};
+use super::support::{Instance, PUBLIC_SPACE, json_request, send};
+use crate::api::categories::{self, BatchLimits};
 use crate::api::web_config::ROUTE_TIMEOUT;
 use crate::api::write_after_revocation::check_points::{count, pause_at};
 use axum::http::StatusCode;
 use sakka_db::test_support::HANG_LIMIT;
 use std::time::{Duration, Instant};
 
-/// The last check point the delete passes before it writes, in its own task:
-/// the space write check. The write transaction it opens next, through
+/// The last check point the delete passes before it writes: the first one in
+/// its own task, once it holds the write gate. The access checks and the
+/// category scan before it run in the request, so a request dropped there
+/// writes nothing. The write transaction the task opens next, through
 /// `begin_content_write_for_spaces`, has no check point.
-const BEFORE_WRITE: &str = "request_policy::require_space_write";
+const BEFORE_WRITE: &str = "categories::deletion::delete";
 
 const POSTS: usize = 3;
 /// The account [`delete`] sends the request as.
 const AUTHOR: &str = "rb-author";
 
-/// The hit number of [`BEFORE_WRITE`] in a delete that runs to the end.
-async fn before_write_hit() -> usize {
+/// Even three posts can exceed the first batch time limit on a busy server.
+/// Require another batch without depending on the speed of the machine.
+async fn batched_delete() -> Instance {
     let instance = seeded_with(POSTS, 0).await;
+    categories::set_test_limits(
+        &instance.state.project_dir,
+        BatchLimits {
+            posts: 1,
+            ..BatchLimits::DEFAULT
+        },
+    );
+    instance
+}
+
+/// The hit number of [`BEFORE_WRITE`] in a request that returns after its first batch.
+async fn before_write_hit() -> usize {
+    let instance = batched_delete().await;
     let armed = count(AUTHOR);
     let answer = send(&instance.app, delete(&instance)).await;
-    assert_eq!(answer.status, StatusCode::OK, "control: {}", answer.start);
+    assert_eq!(
+        answer.status,
+        StatusCode::ACCEPTED,
+        "control: {}",
+        answer.start
+    );
     let hits = armed.hits();
     let at: Vec<usize> = hits
         .iter()
@@ -42,7 +64,7 @@ async fn before_write_hit() -> usize {
 #[tokio::test]
 async fn a_category_delete_past_the_route_timeout_answers_504_and_still_commits() {
     let hit = before_write_hit().await;
-    let instance = seeded_with(POSTS, 0).await;
+    let instance = batched_delete().await;
     let (_armed, pause) = pause_at(AUTHOR, hit);
     let sent = tokio::spawn({
         let (app, request) = (instance.app.clone(), delete(&instance));
@@ -75,7 +97,7 @@ async fn a_category_delete_past_the_route_timeout_answers_504_and_still_commits(
         .resume
         .send(())
         .expect("the delete was dropped with its request");
-    committed(&instance, resumed).await;
+    finish_delete(&instance, resumed).await;
     assert_eq!(posts_in(&instance, "general").await, (POSTS as i64, POSTS));
     assert_eq!(posts_in(&instance, CATEGORY).await, (0, 0));
     // The project's write gate was released: the next write goes through.

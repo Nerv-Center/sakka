@@ -31,4 +31,26 @@ describe('ComponentEditorPage inheritance chips', () => {
     expect(chip('label').classes()).toContain('badge--amber')
     w.unmount()
   })
+
+  it.each([
+    ['style', 'label', 'color'],
+    ['label', 'color', 'style'],
+  ])('keeps the same order when the reply starts with %s', async (...keys) => {
+    const values = { style: 'blur', label: 'Show', color: 'red' }
+    vi.mocked(getComponentConfig).mockResolvedValue({
+      values,
+      sources: Object.fromEntries(keys.map(key => [key, 'theme' as const])),
+      inherited: values,
+    })
+    const wrapper = mount(ComponentEditorPage, {
+      global: {
+        plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        stubs: { UiEditor: Editor, EditorToolbarNav: true, SpoilerConfig: true, CardStyleLibrary: true },
+      },
+    })
+    await flushPromises()
+    expect(wrapper.findAll('.cascade-key').map(el => el.text())).toEqual(['color', 'label', 'style'])
+    expect(wrapper.findAll('.cascade-val').map(el => el.text())).toEqual(['red', 'Show', 'blur'])
+    wrapper.unmount()
+  })
 })

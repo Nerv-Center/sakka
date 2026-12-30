@@ -833,3 +833,17 @@ describe('NavigatorPanel — tree mode', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
   })
 })
+
+describe('NavigatorPanel categories being deleted', () => {
+  it('keeps them in the list, so their notes can still be opened', async () => {
+    mockListCategories.mockResolvedValue([
+      { slug: 'general', name: 'General', post_count: 0 },
+      { slug: 'travel', name: 'Travel', post_count: 4, deleting: true },
+    ])
+    const wrapper = mount(NavigatorPanel, { props: { spaceSlug: 'notes' }, global: globalPlugins })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="nav-category-general"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="nav-category-travel"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})

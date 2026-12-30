@@ -12,7 +12,8 @@ vi.mock('@/components/auth/SignInCheckFailed.vue', async () => {
   // defineAsyncComponent takes `default` only from an object marked as an ES module.
   return { __esModule: true, default: { render: () => h('div', { class: 'sign-in-check-failed' }) } }
 })
-vi.mock('@/api/client', () => ({ listReadablePosts: vi.fn(async () => []), listSpaces: vi.fn(async () => []) }))
+vi.mock('@/api/client', () => ({ listSpaces: vi.fn(async () => []) }))
+vi.mock('@/api/post-lists', () => ({ listEveryReadablePost: vi.fn(async () => []) }))
 const modalOpen = vi.hoisted(() => ({ value: false }))
 vi.mock('@/utils/modal-dialog', () => ({ isModalDialogOpen: () => modalOpen.value }))
 

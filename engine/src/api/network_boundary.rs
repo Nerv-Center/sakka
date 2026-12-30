@@ -1,13 +1,15 @@
 //! Sakka firewall persistence and reputation decisions for shared network admission.
 //! The framework supplies transport identity; database rules and provider policy stay here.
 use crate::api::ApiState;
+use crate::serve::AppState;
 use axum::{
-    http::{Extensions, StatusCode},
+    http::{Extensions, HeaderMap, StatusCode, header},
     response::IntoResponse,
 };
 use kiban::host::{AccessFailure, NetworkInput};
 pub(super) use kiban::limits::RealClientIp;
 use mamori::ip_reputation::LocalVerdict;
+use std::net::{IpAddr, Ipv4Addr};
 // Burst sizes used by the GovernorLayer configs below. Under `cfg(test)`
 // they're inflated so the route-coverage and handler tests — which fire
 // many requests in sequence under a shared loopback bucket — don't hit
@@ -43,9 +45,82 @@ pub(super) fn effective_burst(dev_mode: bool, base: u32) -> u32 {
 /// Injected as a request extension so any handler that needs the caller's IP
 /// (primarily audit logging) can extract it without duplicating the
 /// ConnectInfo boilerplate.  `None` when ConnectInfo is unavailable
-/// (e.g. in unit tests that call handlers directly).
+/// (e.g. in unit tests that call handlers directly) and when a proxy did not
+/// say who the client is ([`known_client`]).
 #[derive(Clone)]
 pub struct ClientIp(pub Option<String>);
+
+/// Whether a proxy passed this request on. A proxy adds at least one of these
+/// headers unless it is set up not to. Their values are not read: a client
+/// that sends one itself can only lose what localhost is allowed.
+pub(super) fn came_through_proxy(headers: &HeaderMap) -> bool {
+    headers.keys().any(|name| {
+        let name = name.as_str();
+        name.starts_with("x-forwarded-")
+            || matches!(name, "forwarded" | "x-real-ip" | "cf-connecting-ip")
+    })
+}
+
+/// Whether this request has an administrator's rights without a credential.
+/// A server without an instance token listens on localhost and gives them to
+/// every request made there under one of this machine's own names, but not to
+/// one that a proxy passed on.
+pub(super) fn open_without_credential(state: &AppState, headers: &HeaderMap) -> bool {
+    state.api_token_hash.is_none()
+        && !came_through_proxy(headers)
+        && addressed_to_this_machine(headers)
+}
+
+/// Whether `url` names the machine Sakka runs on.
+pub(crate) fn names_this_machine(url: &url::Url) -> bool {
+    match url.host() {
+        None => false,
+        Some(url::Host::Domain(name)) => name == "localhost" || name.ends_with(".localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+    }
+}
+
+/// Whether the request asks for one of this machine's own names. The name of
+/// another website can resolve to this machine, and its pages then reach
+/// Sakka from the browser here. Browsers always send the header, so a request
+/// without it comes from another program.
+pub(super) fn addressed_to_this_machine(headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(header::HOST) else {
+        return true;
+    };
+    host.to_str()
+        .ok()
+        .and_then(|host| url::Url::parse(&format!("http://{host}")).ok())
+        .is_some_and(|url| names_this_machine(&url))
+}
+
+/// Whether the page that sent this request came from this machine. A request
+/// that no page sent has no `Origin`.
+pub(super) fn sent_by_this_machine(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    origin
+        .to_str()
+        .ok()
+        .and_then(|origin| url::Url::parse(origin).ok())
+        .is_some_and(|url| names_this_machine(&url))
+}
+
+/// The client address Sakka acts on, given the `resolved` one.
+///
+/// A request that a proxy passed on never counts as local. When it resolves
+/// to loopback, that is the address of the proxy, not of the client, so the
+/// client is unknown. An unknown client has the unspecified address and
+/// counts as WAN.
+pub(super) fn known_client(resolved: IpAddr, headers: &HeaderMap) -> IpAddr {
+    if resolved.is_loopback() && came_through_proxy(headers) {
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+    } else {
+        resolved
+    }
+}
 
 /// Whether a request is genuinely-local traffic that bypasses the firewall and
 /// reputation checks. Requires BOTH the TCP `peer` AND the `resolved` client IP
@@ -57,8 +132,9 @@ pub struct ClientIp(pub Option<String>);
 /// firewall + reputation bypass. And a loopback reverse proxy forwarding a
 /// remote client resolves to that remote IP, so requiring the peer to also be
 /// loopback correctly denies the bypass there too. Only a direct localhost
-/// connection satisfies both.
-pub(super) fn is_local_bypass(peer: std::net::IpAddr, resolved: std::net::IpAddr) -> bool {
+/// connection satisfies both: [`known_client`] keeps a request that came
+/// through a proxy from resolving to loopback.
+pub(super) fn is_local_bypass(peer: IpAddr, resolved: IpAddr) -> bool {
     peer.is_loopback() && resolved.is_loopback()
 }
 
@@ -69,8 +145,8 @@ pub(super) async fn check(
     let peer = input
         .peer
         .map(|peer| peer.ip())
-        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    let ip = input.client;
+        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    let ip = known_client(input.client, input.headers);
     let mut extensions = Extensions::new();
     extensions.insert(ClientIp(if ip.is_unspecified() {
         None
@@ -193,7 +269,7 @@ pub(crate) fn request_origin(extensions: &axum::http::Extensions) -> sakka_db::a
         .get::<sakka_db::admission::Origin>()
         .copied()
         .unwrap_or_else(|| {
-            let unspecified = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+            let unspecified = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
             sakka_db::admission::Origin::network(unspecified, unspecified)
         })
 }
@@ -224,7 +300,7 @@ pub(crate) fn local_peer() -> axum::extract::ConnectInfo<std::net::SocketAddr> {
 /// admitting handlers without the network boundary.
 #[cfg(test)]
 pub(crate) fn origin_from(ip: &str) -> axum::Extension<sakka_db::admission::Origin> {
-    let ip: std::net::IpAddr = ip.parse().expect("test address parses");
+    let ip: IpAddr = ip.parse().expect("test address parses");
     axum::Extension(sakka_db::admission::Origin::network(ip, ip))
 }
 
@@ -247,7 +323,7 @@ pub(crate) fn local_router(state: ApiState) -> axum::Router {
 /// The origin of a request without a known client address.
 #[cfg(test)]
 pub(crate) fn origin_unknown() -> axum::Extension<sakka_db::admission::Origin> {
-    let unspecified = std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+    let unspecified = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
     axum::Extension(sakka_db::admission::Origin::network(
         unspecified,
         unspecified,

@@ -129,7 +129,7 @@ describe('control derivation', () => {
     expect(w.find('[data-badge]').exists()).toBe(false)
     const input = w.get('input')
     await input.setValue('b'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
-    expect(commitFn).toHaveBeenCalledWith('b')
+    expect(commitFn).toHaveBeenCalledWith('b', false)
     expect(patchInstanceSettings).not.toHaveBeenCalled()
   })
 })

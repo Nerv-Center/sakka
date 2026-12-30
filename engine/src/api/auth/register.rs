@@ -14,6 +14,7 @@ use super::*;
 pub async fn register(
     State(state): State<Arc<AppState>>,
     Extension(origin): Extension<sakka_db::admission::Origin>,
+    headers: HeaderMap,
     Json(body): Json<RegisterRequest>,
 ) -> Result<axum::response::Response, ApiError> {
     let pool = &state.pool;
@@ -46,7 +47,7 @@ pub async fn register(
     let mut setup_token_verified = false;
     if is_bootstrap {
         let config = crate::site_config::load(&state.project_dir).await?;
-        let dev_local = config.server.dev_mode && is_loopback_ip(ip.as_deref());
+        let dev_local = setup_needs_no_token(config.server.dev_mode, ip.as_deref(), &headers);
         let token_ok =
             setup_token_matches(config.setup_token_hash.clone(), body.setup_token.as_deref()).await;
         setup_token_verified = token_ok;
@@ -161,14 +162,15 @@ pub async fn register(
             role_enum.as_str(),
             zone,
         ) {
-            MacDecision::Deny => return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                format!("login from {zone} is not allowed for this account"),
-            )),
-            MacDecision::Allow(MfaRequirement::Required) => return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
-            )),
+            MacDecision::Deny => {
+                return Err(ApiError(
+                    StatusCode::FORBIDDEN,
+                    format!("login from {zone} is not allowed for this account"),
+                ));
+            }
+            MacDecision::Allow(MfaRequirement::Required) => {
+                return Err(ApiError(StatusCode::FORBIDDEN, TWO_FACTOR_REQUIRED.into()));
+            }
             MacDecision::Allow(_) => {}
         }
     }
@@ -304,6 +306,11 @@ pub async fn register(
         .into_response())
 }
 
+/// The refusal of a registration from a network that requires a second factor,
+/// which a new account does not have.
+const TWO_FACTOR_REQUIRED: &str =
+    "This network requires two-factor authentication. Contact an administrator.";
+
 /// The response to a refused account admission.
 fn account_refusal(
     refusal: sakka_db::admission::Refusal,
@@ -330,11 +337,7 @@ fn account_refusal(
             StatusCode::FORBIDDEN,
             format!("login from {zone} is not allowed for this account"),
         ),
-        Refusal::MfaRequired => ApiError(
-            StatusCode::FORBIDDEN,
-            "MFA is required for this network zone but not enrolled. Set up MFA via localhost first."
-                .into(),
-        ),
+        Refusal::MfaRequired => ApiError(StatusCode::FORBIDDEN, TWO_FACTOR_REQUIRED.into()),
         other => sign_in_refusal(other),
     }
 }

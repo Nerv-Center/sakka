@@ -15,6 +15,14 @@
         }
       ]
     },
+    "private_files": {
+      "description": "The number of private files of the space, in the answer to a read of\nits settings by somebody who may switch them, and in the answer to a\nsave that made the others public.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
     "secrets_set": {
       "description": "Instance scope only: for every `Secret`-flagged key, whether a\nnon-empty value is currently stored. The value itself never appears\nin `values` — this lets a settings UI render \"configured\" / \"not\nconfigured\" without ever seeing the secret.",
       "type": [

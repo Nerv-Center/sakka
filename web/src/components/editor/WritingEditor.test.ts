@@ -10,6 +10,7 @@ import writingEditor from './WritingEditor.vue?raw'
 import editorHost from '../../editor/visual/editor-host.ts?raw'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
+import type { Editor } from '@tiptap/core'
 import { projectionFixture } from '../../editor/visual/test-projections'
 import { parseBody } from '../../editor/visual/syntax-test-parser'
 import type { EditorMediaOperations, EditorPreview } from '../../editor/visual/editor-host'
@@ -748,6 +749,23 @@ describe('link dialog in the writing view', () => {
     expect(session.snapshot().document.body).toBe(body)
     expect(wrapper.findAll('[role="status"]').map(status => status.text())).toContain(refusal)
   })
+})
+
+it('offers Bold and Italic for selected text, and always in the Typst view', async () => {
+  parsed.projection = projectionFixture('two-paragraphs').projection
+  const wrapper = mountEditor({}, { body: projectionFixture('two-paragraphs').body, visual: true })
+  await flushPromises()
+  const toolbar = wrapper.findComponent({ name: 'ManagedWritingToolbar' })
+  const view = (wrapper.findComponent(VisualDocument).find('.tiptap').element as HTMLElement & { editor: Editor }).editor
+  expect(toolbar.props('textSelected')).toBe(false)
+  view.commands.setTextSelection({ from: 1, to: 3 }); await flushPromises()
+  expect(toolbar.props('textSelected')).toBe(true)
+  view.commands.setTextSelection(2); await flushPromises()
+  expect(toolbar.props('textSelected')).toBe(false)
+  toolbar.vm.$emit('mode'); await flushPromises()
+  expect(toolbar.props('textSelected')).toBe(true)
+  toolbar.vm.$emit('mode'); await flushPromises()
+  expect(toolbar.props('textSelected')).toBe(false)
 })
 
 it('reads the Typst caret line for the paragraph style only while the Typst view is shown', async () => {

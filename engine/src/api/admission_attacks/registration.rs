@@ -82,6 +82,13 @@ async fn registration_refused_when_mfa_requirement_lands_after_policy_check() {
     resume.send(()).unwrap();
     let reply = joined(task).await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+    assert!(
+        reply
+            .body
+            .contains("This network requires two-factor authentication. Contact an administrator."),
+        "{}",
+        reply.body
+    );
     assert_no_account(&h, &reply, "reg-mfa-race").await;
 }
 

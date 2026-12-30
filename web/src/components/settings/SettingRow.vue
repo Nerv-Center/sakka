@@ -17,6 +17,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import ConfirmChoice from '@/components/ui/ConfirmChoice.vue'
 import Badge from '@/components/ui/Badge.vue'
 
 const props = withDefaults(defineProps<{
@@ -35,7 +36,7 @@ const props = withDefaults(defineProps<{
   commitMode?: CommitMode
   undoable?: boolean
   confirmWhen?: (next: unknown, current: unknown) => ConfirmRequest | null | Promise<ConfirmRequest | null>
-  commitFn?: (next: unknown) => Promise<void>
+  commitFn?: (next: unknown, chosen: boolean) => Promise<void>
   inheritsFrom?: string
   instanceDefault?: unknown
   secretSet?: boolean
@@ -91,6 +92,9 @@ const c = useSettingCommit<unknown>({
   // Must never throw: commit() rejects if this hook does.
   onSuccess: (next) => { overriding.value = false; emit('committed', next) },
 })
+/** Whether the checkbox of the open question is ticked. */
+const chosen = ref(false)
+watch(c.pendingConfirm, () => { chosen.value = false })
 // The page may reload the scope (e.g. after an import). A clean saved field
 // accepts the imported value too, while a newer local text draft stays put.
 watch(() => props.initialValue, (v) => {
@@ -376,9 +380,13 @@ function onRowEscape(e: KeyboardEvent) {
       :confirm-label="c.pendingConfirm.value.confirmLabel"
       :variant="c.pendingConfirm.value.variant ?? 'danger'"
       :loading="c.busy.value"
-      @confirm="c.confirmProceed()"
+      @confirm="c.confirmProceed(chosen)"
       @cancel="c.confirmCancel()"
-    />
+    >
+      <template v-if="c.pendingConfirm.value.choice" #content>
+        <ConfirmChoice v-model="chosen" v-bind="c.pendingConfirm.value.choice" />
+      </template>
+    </ConfirmModal>
   </div>
 </template>
 

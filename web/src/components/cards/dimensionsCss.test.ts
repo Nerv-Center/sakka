@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  composeCardCss, splitCardCss, buildDimensionsBlock, rekeyCardCss, rekeySectionCss, hasManagedMarker, DEFAULT_DIMENSIONS,
+  composeCardCss, splitCardCss, buildDimensionsBlock, rekeyCardCss, hasManagedMarker, DEFAULT_DIMENSIONS,
   type CardDimensions,
 } from './dimensionsCss'
 
@@ -112,39 +112,6 @@ describe('dimensionsCss', () => {
       const css = '.space-card--my-card .card-body,\n.space-card--my-card:hover { opacity: 1; }'
       const out = rekeyCardCss(css, 'my-card', 'preview')
       expect(out).toBe('.space-card--preview .card-body,\n.space-card--preview:hover { opacity: 1; }')
-    })
-  })
-
-  describe('rekeySectionCss', () => {
-    it('rewrites every old-key selector to the new key', () => {
-      const css = '.section--old { display: grid; }\n.section--old .item-title { font-weight: 700; }'
-      const out = rekeySectionCss(css, 'old', 'new')
-      expect(out).toBe('.section--new { display: grid; }\n.section--new .item-title { font-weight: 700; }')
-    })
-
-    it('is a no-op when the key is unchanged or empty', () => {
-      const css = '.section--k { display: flex; }'
-      expect(rekeySectionCss(css, 'k', 'k')).toBe(css)
-      expect(rekeySectionCss(css, '', 'k')).toBe(css)
-    })
-
-    it('only rewrites the exact key token, not a prefix match', () => {
-      // oldKey "ed" must NOT rewrite ".section--editorial".
-      const css = '.section--editorial { display: grid; }'
-      expect(rekeySectionCss(css, 'ed', 'bar')).toBe(css)
-    })
-
-    it('handles hyphen/underscore keys and descendant selectors', () => {
-      const css = '.section--my-grid .item-card,\n.section--my-grid:hover { opacity: 1; }'
-      const out = rekeySectionCss(css, 'my-grid', 'preview')
-      expect(out).toBe('.section--preview .item-card,\n.section--preview:hover { opacity: 1; }')
-    })
-
-    it('does not touch the card hook (.space-card--) — distinct namespace', () => {
-      // A section editor never emits .space-card-- rules, but if mixed CSS were
-      // present, rekeying the section key must leave the card hook intact.
-      const css = '.section--k {}\n.space-card--k {}'
-      expect(rekeySectionCss(css, 'k', 'new')).toBe('.section--new {}\n.space-card--k {}')
     })
   })
 })

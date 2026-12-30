@@ -407,6 +407,106 @@ async fn media_tags_for_normalises_locale() {
     assert_eq!(shown[0].name, "General");
 }
 
+/// Adding a tag list to a space locks the space, then the list. A move of a
+/// file with a tag of that list also renames the cover of the space.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn a_move_waits_for_a_space_before_it_holds_a_tag_list() {
+    use crate::media::rename;
+    let pool = crate::test_support::pool().await;
+    let list = instance_list(&pool, "Subjects").await;
+    let (_, tags) = tags(&pool, list, "Subject", Cardinality::Many, &["One"]).await;
+    media(&pool, "x.png", &tags).await;
+    make_space(&pool, "shop").await;
+    sqlx::query("UPDATE spaces SET cover = 'x.png'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut adding = begin_write(&pool).await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut **adding)
+        .await
+        .unwrap();
+    crate::grant_authority::lock_space(&mut adding, "shop")
+        .await
+        .unwrap();
+    let moving = tokio::spawn({
+        let pool = pool.clone();
+        async move {
+            let old = crate::media::find(&pool, "x.png").await.unwrap().unwrap();
+            let new = crate::media::MediaRow {
+                filename: "y.png".into(),
+                ..old
+            };
+            let mut tx = rename::begin(&pool).await.unwrap();
+            rename::record(
+                &mut tx,
+                None,
+                &[("x.png", "y.png")],
+                &[("x.png".into(), new)],
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+    });
+    crate::test_support::wait_until_blocked_by(&pool, holder).await;
+    add_to_space_in(&mut adding, list, "shop", None)
+        .await
+        .unwrap();
+    adding.commit().await.unwrap();
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, moving)
+        .await
+        .expect("the move must end")
+        .unwrap();
+    let cover: String = sqlx::query_scalar("SELECT cover FROM spaces")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(cover, "y.png");
+}
+
+/// A space that adds a list holds itself while it waits for the list.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn an_offer_waits_for_the_space_before_it_holds_the_list() {
+    let pool = crate::test_support::pool().await;
+    let list = instance_list(&pool, "Subjects").await;
+    make_space(&pool, "shop").await;
+
+    let mut adding = begin_write(&pool).await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut **adding)
+        .await
+        .unwrap();
+    crate::grant_authority::lock_space(&mut adding, "shop")
+        .await
+        .unwrap();
+    let offering = tokio::spawn({
+        let pool = pool.clone();
+        async move {
+            let mut tx = begin_write(&pool).await.unwrap();
+            offer_in(&mut tx, list, "shop").await.unwrap();
+            tx.commit().await.unwrap();
+        }
+    });
+    crate::test_support::wait_until_blocked_by(&pool, holder).await;
+    add_to_space_in(&mut adding, list, "shop", None)
+        .await
+        .unwrap();
+    adding.commit().await.unwrap();
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, offering)
+        .await
+        .expect("the offer must end")
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    assert_eq!(
+        crate::tag_lists::offers(&mut conn, list).await.unwrap(),
+        ["shop"]
+    );
+}
+
 #[tokio::test]
 async fn rename_row_carries_media_tags() {
     let pool = crate::test_support::pool().await;

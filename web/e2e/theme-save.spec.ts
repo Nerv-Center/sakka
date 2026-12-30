@@ -23,7 +23,7 @@ test.describe('Theme Editor - Save Persistence', () => {
     await expect(siteCard).toBeVisible({ timeout: 10_000 })
     await siteCard.click()
 
-    // First palette field (foreground). The detail wraps each hex input in .pl-9.
+    // First palette field (background). The detail wraps each hex input in .pl-9.
     const hexInput = page.locator('.pl-9 input[type="text"]').first()
     await expect(hexInput).toBeVisible({ timeout: 10_000 })
     const savedColor = await hexInput.inputValue()

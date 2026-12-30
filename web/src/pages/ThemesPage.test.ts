@@ -6,7 +6,9 @@ import ThemesPage, { BUILD_WAIT_MS } from './ThemesPage.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
-import { createTheme, getSettings, getThemeAssignments, listAdminSpaces, listThemes, waitForBuild } from '@/api/client'
+import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
+import { deferred } from '@/composables/visual-post/test-fixtures'
+import { createTheme, deleteTheme, getSettings, getThemeAssignments, listAdminSpaces, listThemes, waitForBuild } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   listThemes: vi.fn(async () => ['codex', 'editorial', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] }))),
@@ -18,8 +20,8 @@ vi.mock('@/api/client', () => ({
 }))
 enableAutoUnmount(afterEach)
 
-async function render() {
-  const wrapper = mount(ThemesPage, { global: {
+async function render(attachTo?: HTMLElement) {
+  const wrapper = mount(ThemesPage, { attachTo, global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
     stubs: { ThemeThumbnail: true, AssignThemeModal: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, teleport: true },
   } })
@@ -31,6 +33,12 @@ function card(wrapper: VueWrapper, slug: string) {
   const match = wrapper.findAll('.theme-card').find(c => c.get('.theme-name').text() === slug)
   expect(match, `${slug} card`).toBeDefined()
   return match!
+}
+
+/** Press a card's footer button and return the dialog it opens. */
+async function openDialog(wrapper: VueWrapper, slug: string, title: string) {
+  await card(wrapper, slug).get(`button[title="${title}"]`).trigger('click')
+  return wrapper.getComponent(BaseModal)
 }
 
 describe('theme gallery header', () => {
@@ -104,17 +112,154 @@ describe('theme space usage', () => {
   })
 })
 
+describe('theme gallery after a changed assignment', () => {
+  type Assignments = Awaited<ReturnType<typeof getThemeAssignments>>
+  function change(wrapper: VueWrapper) {
+    const answer = deferred<Assignments>()
+    vi.mocked(getThemeAssignments).mockReturnValueOnce(answer.promise)
+    wrapper.getComponent(AssignThemeModal).vm.$emit('changed')
+    return answer
+  }
+  async function renderAssigned() {
+    vi.mocked(getThemeAssignments).mockResolvedValueOnce([['space.kyoto', 'terminal']])
+    const wrapper = await render()
+    await card(wrapper, 'terminal').get('button[title="Assign theme"]').trigger('click')
+    return wrapper
+  }
+  const terminalSpaces = (wrapper: VueWrapper) => card(wrapper, 'terminal').get('.theme-spaces').text()
+
+  it('shows the newest of two reloads that answer in reverse order', async () => {
+    const wrapper = await renderAssigned()
+    const older = change(wrapper)
+    change(wrapper).resolve([['space.example', 'terminal']])
+    await flushPromises()
+    older.resolve([])
+    await flushPromises()
+    expect(terminalSpaces(wrapper)).toBe('example')
+  })
+
+  it('keeps the assignments and shows the error when the reload fails', async () => {
+    const wrapper = await renderAssigned()
+    change(wrapper).reject(new Error('server unreachable'))
+    await flushPromises()
+    expect(terminalSpaces(wrapper)).toBe('kyoto')
+    expect(wrapper.text()).toContain('server unreachable')
+  })
+
+  it('drops the error of a failed reload once a reload succeeds', async () => {
+    const wrapper = await renderAssigned()
+    change(wrapper).reject(new Error('server unreachable'))
+    await flushPromises()
+    change(wrapper).resolve([])
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('server unreachable')
+  })
+
+  it('does not report the failure of an older reload', async () => {
+    const wrapper = await renderAssigned()
+    const older = change(wrapper)
+    change(wrapper).resolve([])
+    older.reject(new Error('server unreachable'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('server unreachable')
+  })
+})
+
 describe('theme duplicate', () => {
   // A duplicate must look like the theme it copies, edits included, and the
   // edits are stored on the server, not in the theme files.
   it('asks the server to copy the theme settings too', async () => {
     vi.mocked(createTheme).mockResolvedValueOnce({ slug: 'terminal-copy', templates: [] })
-    vi.stubGlobal('prompt', vi.fn(() => 'terminal-copy'))
-    onTestFinished(() => { vi.unstubAllGlobals() })
     const wrapper = await render()
-    await card(wrapper, 'terminal').get('button[title="Duplicate"]').trigger('click')
+    const modal = await openDialog(wrapper, 'terminal', 'Duplicate')
+    expect(modal.get('h2').text()).toBe('Duplicate the theme “terminal”')
+    expect(modal.get('label').text()).toBe('Name')
+    expect(modal.get<HTMLInputElement>('input').element.value).toBe('terminal-copy')
+    await modal.get('input').setValue('  Night terminal ')
+    await modal.get('form').trigger('submit')
     await flushPromises()
-    expect(createTheme).toHaveBeenCalledWith({ name: 'terminal-copy', from: 'terminal', copy_settings: true })
+    expect(createTheme).toHaveBeenCalledWith({ name: 'Night terminal', from: 'terminal', copy_settings: true })
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).toContain('terminal-copy')
+  })
+
+  it('needs a name', async () => {
+    vi.mocked(createTheme).mockClear()
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Duplicate')
+    await modal.get('input').setValue('   ')
+    expect(modal.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await modal.get('form').trigger('submit')
+    expect(createTheme).not.toHaveBeenCalled()
+  })
+
+  it('stays open with the error when the copy is not created', async () => {
+    vi.mocked(createTheme).mockRejectedValueOnce(new Error("Theme 'codex' already exists"))
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Duplicate')
+    await modal.get('input').setValue('codex')
+    await modal.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).text()).toContain("Theme 'codex' already exists")
+    expect(modal.get<HTMLInputElement>('input').element.value).toBe('codex')
+  })
+})
+
+describe('theme delete', () => {
+  it('asks first, naming the theme and what is lost, and removes the card after', async () => {
+    vi.mocked(deleteTheme).mockClear()
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    expect(modal.get('h2').text()).toBe('Delete the theme “terminal”?')
+    expect(modal.findAll('p').map(p => p.text())).toEqual(['Its files and saved changes are deleted.', 'This cannot be undone.'])
+    expect(deleteTheme).not.toHaveBeenCalled()
+    expect(modal.get('[data-testid="confirm-modal-confirm"]').text()).toBe('Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(deleteTheme).toHaveBeenCalledExactlyOnceWith('terminal')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(wrapper.findAll('.theme-name').map(el => el.text())).not.toContain('terminal')
+  })
+
+  // The pressed button goes with the theme's card.
+  it('moves the focus to the search field after a delete', async () => {
+    const wrapper = await render(document.body)
+    card(wrapper, 'terminal').get<HTMLButtonElement>('button[title="Delete"]').element.focus()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement === wrapper.getComponent(FilterBar).get('input').element).toBe(true)
+  })
+
+  it('moves the focus to New theme when too few themes are left for a search field', async () => {
+    vi.mocked(listThemes).mockResolvedValueOnce(['harbour', 'terminal', 'vanilla-base'].map(slug => ({ slug, templates: [] })) as never)
+    const wrapper = await render(document.body)
+    card(wrapper, 'terminal').get<HTMLButtonElement>('button[title="Delete"]').element.focus()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(FilterBar).exists()).toBe(false)
+    const button = wrapper.getComponent(PageHeader).get('button.btn-primary').element
+    expect(document.activeElement === button).toBe(true)
+  })
+
+  it('deletes nothing on Cancel', async () => {
+    vi.mocked(deleteTheme).mockClear()
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-cancel"]').trigger('click')
+    expect(wrapper.findComponent(BaseModal).exists()).toBe(false)
+    expect(deleteTheme).not.toHaveBeenCalled()
+  })
+
+  it('stays open with the error when the theme is not deleted', async () => {
+    vi.mocked(deleteTheme).mockRejectedValueOnce(new Error("Theme 'terminal' is in use by the login page."))
+    const wrapper = await render()
+    const modal = await openDialog(wrapper, 'terminal', 'Delete')
+    await modal.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).get('[role="alert"]').text()).toBe("Theme 'terminal' is in use by the login page.")
+    expect(card(wrapper, 'terminal').exists()).toBe(true)
   })
 })
 
@@ -129,6 +274,72 @@ describe('theme create', () => {
     await modal.findAll('button').find(b => b.text() === 'Create')!.trigger('click')
     await flushPromises()
     expect(createTheme).toHaveBeenCalledWith({ name: 'Harbour', from: undefined, copy_settings: true })
+  })
+})
+
+describe('theme create that fails', () => {
+  const pageButton = (wrapper: VueWrapper) => wrapper.getComponent(PageHeader).findAll('button').at(-1)!
+  const button = (wrapper: VueWrapper, text: string) => wrapper.getComponent(BaseModal).findAll('button').find(b => b.text() === text)!
+
+  async function startCreate() {
+    const answer = deferred<Awaited<ReturnType<typeof createTheme>>>()
+    vi.mocked(createTheme).mockClear()
+    vi.mocked(createTheme).mockReturnValueOnce(answer.promise)
+    const wrapper = await render()
+    await pageButton(wrapper).trigger('click')
+    const name = wrapper.getComponent(BaseModal).get('input[type="text"]')
+    await name.setValue('Codex')
+    await name.trigger('keydown', { key: 'Enter' })
+    return { wrapper, name, answer }
+  }
+
+  it('shows the error in the dialog and keeps the name', async () => {
+    const { wrapper, answer } = await startCreate()
+    answer.reject(new Error("Theme 'codex' already exists"))
+    await flushPromises()
+    const modal = wrapper.getComponent(BaseModal)
+    expect(modal.get('[role="alert"]').text()).toContain("Theme 'codex' already exists")
+    expect(modal.get<HTMLInputElement>('input[type="text"]').element.value).toBe('Codex')
+    expect(wrapper.get('.theme-gallery').text()).not.toContain('already exists')
+  })
+
+  it('cannot be closed or sent again while the request runs', async () => {
+    const { wrapper, name, answer } = await startCreate()
+    expect(wrapper.getComponent(BaseModal).props('dismissible')).toBe(false)
+    expect(button(wrapper, 'Cancel').attributes('disabled')).toBeDefined()
+    await name.trigger('keydown', { key: 'Enter' })
+    expect(createTheme).toHaveBeenCalledOnce()
+    answer.reject(new Error('disk full'))
+    await flushPromises()
+    expect(wrapper.getComponent(BaseModal).props('dismissible')).toBe(true)
+    expect(button(wrapper, 'Cancel').attributes('disabled')).toBeUndefined()
+  })
+
+  it('opens again without the old error and name, ready to type', async () => {
+    const { wrapper, answer } = await startCreate()
+    answer.reject(new Error('disk full'))
+    await flushPromises()
+    await button(wrapper, 'Cancel').trigger('click')
+    await pageButton(wrapper).trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    expect(modal.find('[role="alert"]').exists()).toBe(false)
+    expect(modal.get<HTMLInputElement>('input[type="text"]').element.value).toBe('')
+    expect(modal.props('initialFocus')).toBe('input')
+  })
+
+  it('names its fields after their labels', async () => {
+    const wrapper = await render()
+    await pageButton(wrapper).trigger('click')
+    const modal = wrapper.getComponent(BaseModal)
+    const label = modal.findAll('label').find(l => l.text() === 'Name')!
+    expect(label.attributes('for')).toBe(modal.get('input[type="text"]').attributes('id'))
+    expect(label.attributes('for')).toBeTruthy()
+  })
+
+  it('keeps the name of the page button while the dialog is open', async () => {
+    const wrapper = await render()
+    await pageButton(wrapper).trigger('click')
+    expect(pageButton(wrapper).text()).toBe('New theme')
   })
 })
 

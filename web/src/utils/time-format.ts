@@ -1,15 +1,32 @@
 /** Dates and times as the post page shows them. A number is Unix seconds, a string any date `Date` parses. */
 const toDate = (value: number | string) => new Date(typeof value === 'number' ? value * 1000 : value)
 
-export function formatDateTime(value: number | string, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(toDate(value))
+/**
+ * Formats with one kept formatter for each language: making one takes many times longer than using it, and a long
+ * list shows thousands of dates. The formatters run in UTC on the local day and time, so they follow a change of the
+ * computer's time zone.
+ */
+function keptFormat(parts: Intl.DateTimeFormatOptions) {
+  const kept = new Map<string | undefined, Intl.DateTimeFormat>()
+  return (value: number | string, locale?: string): string => {
+    let formatter = kept.get(locale)
+    if (!formatter) kept.set(locale, formatter = new Intl.DateTimeFormat(locale, { ...parts, timeZone: 'UTC' }))
+    const date = toDate(value)
+    const local = new Date(0)
+    // Date.UTC would read a year below 100 as 19xx.
+    local.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate())
+    local.setUTCHours(date.getHours(), date.getMinutes())
+    // Near either end of Date's range, reading the local time as UTC can overflow.
+    if (Number.isNaN(local.getTime()) && Number.isFinite(date.getTime())) {
+      return new Intl.DateTimeFormat(locale, parts).format(date)
+    }
+    return formatter.format(local)
+  }
 }
-export function formatDate(value: number | string, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(toDate(value))
-}
-export function formatTime(value: number | string, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(toDate(value))
-}
+
+export const formatDateTime = keptFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+export const formatDate = keptFormat({ day: 'numeric', month: 'short', year: 'numeric' })
+export const formatTime = keptFormat({ hour: 'numeric', minute: '2-digit' })
 
 const MINUTE = 60, HOUR = 60 * MINUTE, DAY = 24 * HOUR, WEEK = 7 * DAY, MONTH = 30.44 * DAY, YEAR = 365.25 * DAY
 /** The largest unit the distance reaches; each limit is where the next unit starts. */

@@ -13,7 +13,8 @@ pub(super) fn active_tokens() -> &'static Mutex<HashSet<String>> {
     ACTIVE.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-pub(super) fn locally_active(token: &str) -> bool {
+/// Whether the operation `token` is running in this process.
+pub(in crate::media) fn locally_active(token: &str) -> bool {
     active_tokens()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -83,6 +84,13 @@ impl Claim {
     /// Waits in the write queue with other claim operations; see `begin_write`.
     pub async fn transaction(&self) -> Result<WriteTransaction> {
         let mut tx = crate::begin_write(&self.pool).await?;
+        self.verify(&mut tx).await?;
+        Ok(tx)
+    }
+
+    /// Like [`Self::transaction`], to record a move.
+    pub async fn move_transaction(&self) -> Result<crate::media::rename::Recording> {
+        let mut tx = crate::media::rename::begin(&self.pool).await?;
         self.verify(&mut tx).await?;
         Ok(tx)
     }

@@ -22,6 +22,20 @@ mod delete_revocation_tests;
 #[cfg(test)]
 mod enrollment_revocation_tests;
 
+/// The name an authenticator app shows for the site with this title. A colon
+/// separates it from the account name there, so it cannot contain one.
+pub(crate) fn authenticator_issuer(title: &str) -> String {
+    let words: Vec<&str> = title
+        .split(|c: char| c == ':' || c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.is_empty() {
+        "Sakka".to_owned()
+    } else {
+        words.join(" ")
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Request types
 // ---------------------------------------------------------------------------
@@ -263,10 +277,10 @@ pub async fn setup_start(
 
     // Load site title for the otpauth URI issuer field
     let sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-    let issuer = crate::site_config::load(&state.project_dir)
+    let title = crate::site_config::load(&state.project_dir)
         .await
         .map(|c| c.title)
-        .unwrap_or_else(|_| "Sakka".to_string());
+        .unwrap_or_default();
     drop(sources);
 
     let totp = TOTP::new(
@@ -275,7 +289,7 @@ pub async fn setup_start(
         1,
         30,
         secret_bytes.to_vec(),
-        Some(issuer),
+        Some(authenticator_issuer(&title)),
         auth_user.username.clone(),
     )
     .map_err(|e| totp_setup_failed(format!("TOTP setup error: {e}")))?;
@@ -483,6 +497,29 @@ mod tests {
             format!("sakka_session={token}").parse().unwrap(),
         );
         headers
+    }
+
+    #[tokio::test]
+    async fn a_site_title_with_a_colon_does_not_stop_the_setup() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"My Site: Blog\"\nbase_url = \"http://localhost\"\n",
+        )
+        .unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state).await;
+        let setup = setup_start(State(state.clone()), Extension(make_auth_user(uid))).await;
+        let Ok(Json(setup)) = setup else {
+            panic!("the setup was refused")
+        };
+        assert!(
+            setup.otpauth_uri.contains("issuer=My%20Site%20Blog"),
+            "{}",
+            setup.otpauth_uri
+        );
+        assert_eq!(authenticator_issuer("Plain title"), "Plain title");
+        assert_eq!(authenticator_issuer(" : "), "Sakka");
     }
 
     #[tokio::test]

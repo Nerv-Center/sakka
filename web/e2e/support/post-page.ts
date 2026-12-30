@@ -9,6 +9,8 @@ import { documentFixture, postFixture } from '../../src/composables/visual-post/
 export type RecordedRequest = { method: string; path: string; body: unknown }
 /** A publish or unpublish the mocked server accepted; it succeeds when the page first asks for its status. */
 export type RecordedPublication = { id: string; kind: 'publish' | 'unpublish'; status: 'queued' | 'succeeded'; body: unknown }
+/** How long the page may take to show a publication: three requests and the 2 s before it asks for the status. */
+export const PUBLICATION_SHOWN = { timeout: 15_000 }
 
 /** The address the server gives a post whose address follows its title. */
 export const followedSlug = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
@@ -107,7 +109,7 @@ export async function routePostPageApi(page: Page, store: DocumentStore): Promis
       store.record(state); await route.fulfill({ json: state }); return
     }
     // Before it publishes an unchanged draft, the page reads the post again.
-    if (/\/post-documents\/[^/]+$/.test(url.pathname) && method === 'GET' && !latest && openedPublished) {
+    if (url.pathname === `/api/post-documents/${postId}` && method === 'GET' && !latest && openedPublished) {
       const state: PostDocumentState = { ...postFixture(publishedDraft), publishedRevision: '1', liveVersion: live.version,
         status: { state: 'published', scheduledFor: null, invalidPublishAt: null, draftDiffers: true, liveChanged: live.changed, draftSavedAt: 1_794_492_000,
           live: { version: live.version, publishedAt: 1_794_405_720, publishedBy: live.changed ? null : publishedBy } } }

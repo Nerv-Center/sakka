@@ -11,8 +11,10 @@ pub mod rename;
 pub mod upload_limits;
 pub mod uploads;
 pub mod versions;
+pub(crate) use listing::make_public_in_space;
 pub use listing::{
-    count_in_space_on, list_filtered, list_in_space, list_named_in_space, list_visible_on,
+    count_in_space_on, count_private_in_space, list_filtered, list_in_space, list_named_in_space,
+    list_visible_on,
 };
 pub use read_facts::{ReadFacts, read_facts_many};
 

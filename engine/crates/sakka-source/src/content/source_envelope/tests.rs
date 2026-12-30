@@ -212,6 +212,63 @@ fn source_envelope_scaffold_noop_corpus() {
 }
 
 #[test]
+fn source_envelope_synthetic_noop_corpus() {
+    let cases = [
+        (
+            "commented CRLF without final newline",
+            concat!(
+                "---\r\n",
+                "title = 'Café'\r\n",
+                "date = '2026-03-04'\r\n",
+                "# Palette\r\n",
+                "[custom]\r\n",
+                "ink = '青' # swatch\r\n",
+                "---",
+            ),
+            "\r\n",
+            "一行目\r\n終わり",
+        ),
+        (
+            "BOM and padded delimiters",
+            "\u{feff}--- \t\ndate = '2026-03-05'\ntitle = 'Map'\n---\t",
+            "\n",
+            "A  \n---\nB\n",
+        ),
+        (
+            "multiline tags and empty body",
+            concat!(
+                "---\n",
+                "title = 'Sky'\n",
+                "date = '2026-03-06'\n",
+                "tags = [\n",
+                "  'red', # first\n",
+                "  'blue',\n",
+                "]\n",
+                "---",
+            ),
+            "\n",
+            "",
+        ),
+    ];
+
+    for (name, header, separator, body) in cases {
+        let raw = format!("{header}{separator}{body}");
+        let envelope =
+            SourceEnvelope::parse(raw.clone()).unwrap_or_else(|err| panic!("{name}: {err:?}"));
+        let draft = envelope.draft();
+
+        assert_eq!(draft.frontmatter.raw, header, "{name}");
+        assert_eq!(draft.frontmatter.body_separator, separator, "{name}");
+        assert_eq!(draft.body, body, "{name}");
+
+        let saved = envelope
+            .apply(&draft)
+            .unwrap_or_else(|err| panic!("{name}: {err:?}"));
+        assert_eq!(saved.raw().as_bytes(), raw.as_bytes(), "{name}");
+    }
+}
+
+#[test]
 fn source_envelope_leading_body_separators_remain_body_bytes() {
     for separator in ["\n", "\r", "\r\n"] {
         let raw = format!("---\ntitle = 'x'\ndate = '2026-10-27'\n---{separator}Body");

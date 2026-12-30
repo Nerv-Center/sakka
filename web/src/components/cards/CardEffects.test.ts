@@ -44,12 +44,12 @@ describe('CardEffects', () => {
     expect(emitted[0]!.effect).toBeUndefined()
   })
 
-  // ── Parameterized for section authoring: SectionSlot[] + POST_SOURCES ───────
+  // ── Post fields: SectionSlot[] + POST_SOURCES ───────────────────────────────
   //
-  // The panel is generic over the slot type, so a section editor passing
-  // SectionSlot[] (post-field sources) gets SectionSlot[] back. Effects are
-  // source-agnostic, so the gallery is unchanged — `sources` is accepted only to
-  // share one prop contract with the structure editor.
+  // The panel is generic over the slot type, so SectionSlot[] (post-field
+  // sources) comes back as SectionSlot[]. Effects are source-agnostic, so the
+  // gallery is unchanged — `sources` is accepted only to share one prop contract
+  // with the structure editor.
 
   it('applies an effect to a SectionSlot[] and emits the section slot type', async () => {
     const sectionSlots: SectionSlot[] = [

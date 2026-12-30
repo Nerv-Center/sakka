@@ -151,6 +151,10 @@ async fn acquire_inner(
     // Reads the current claim before replacing it, so it must hold the write
     // lock from the start; see `begin_write`.
     let mut tx = crate::begin_write(pool).await?;
+    if matches!(mutation_actor, Some((_, MutationPurpose::Move { .. }))) {
+        // The spaces of both names get locked; see `rename::Recording`.
+        crate::sidebars::lock_queue(&mut tx).await?;
+    }
     let (actor, admin, scoped_private) = if let Some(upload_actor) = upload_actor {
         let filename = &names[0];
         match current_uploader(&mut tx, upload_actor, filename).await? {
@@ -642,7 +646,8 @@ mod stored_files;
 pub use actors::{MutationPurpose, UploadActor};
 use actors::{current_mutator, current_uploader};
 pub use claim::Claim;
-use claim::{active_tokens, locally_active};
+use claim::active_tokens;
+pub(super) use claim::locally_active;
 pub use mutation_authority::*;
 pub use stored_files::storage_of_closed_name;
 

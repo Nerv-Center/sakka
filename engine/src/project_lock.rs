@@ -4,14 +4,22 @@
 use anyhow::{Context, Result, ensure};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[cfg(all(feature = "serve", target_os = "linux"))]
 pub(crate) mod linux;
 #[cfg(windows)]
 pub(crate) mod windows;
 
+pub(crate) mod permissions;
+
 pub(crate) const STORE: &str = ".sakka-mutations";
+pub(crate) const MEDIA_LOCKS: &str = ".sakka-media-locks";
 pub(crate) const FORMAT: &[u8] = b"sakka-mutations-v1\n";
+/// How often a process waiting for another process's project lock tries it again.
+pub(crate) const LOCK_POLL: Duration = Duration::from_millis(25);
+/// How long a CLI command waits for a server's project write to end.
+const SOURCE_LOCK_WAIT: Duration = Duration::from_secs(10);
 
 pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
     let metadata = match fs::symlink_metadata(path) {
@@ -101,17 +109,48 @@ pub(crate) fn private_file(path: &Path) -> std::io::Result<File> {
 
 pub(crate) fn check_private_directory(path: &Path, metadata: &Metadata) -> Result<()> {
     ensure!(metadata.is_dir(), "{} is not a directory", path.display());
+    ensure!(
+        is_private(path, metadata)?,
+        "The permissions of {} changed. Stop Sakka and start it again.",
+        path.display()
+    );
+    Ok(())
+}
+
+/// Whether only the account that created the folder can open it.
+fn is_private(path: &Path, metadata: &Metadata) -> Result<bool> {
     #[cfg(windows)]
-    windows::check_private_directory(path)?;
+    {
+        let _ = metadata;
+        windows::is_private(path)
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        ensure!(
-            metadata.permissions().mode() & 0o077 == 0,
-            "Journal directory permissions changed; refusing to expose recovery data"
-        );
+        let _ = path;
+        Ok(metadata.permissions().mode() & 0o077 == 0)
     }
-    Ok(())
+}
+
+/// Closes a file or folder to other accounts. What is in a folder keeps its permissions.
+fn make_private(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        windows::make_private(path)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let found = ordinary(path)?.context("it is missing")?;
+        let file = File::open(path)?;
+        let opened = file.metadata()?;
+        ensure!(
+            (found.dev(), found.ino()) == (opened.dev(), opened.ino()),
+            "it was replaced"
+        );
+        file.set_permissions(fs::Permissions::from_mode(opened.mode() & 0o7700))?;
+        Ok(())
+    }
 }
 
 /// Create only the lock's parent; the caller initializes metadata under its gate.
@@ -161,12 +200,25 @@ impl SourceLease {
     }
 }
 
-/// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
-pub(crate) fn source(project: &Path) -> Result<SourceLease> {
+fn source_within(project: &Path, wait: Duration) -> Result<SourceLease> {
     let project = project.canonicalize()?;
     let file = open(&project)?;
-    fs2::FileExt::try_lock_exclusive(&file)
-        .context("A project write or recovery is active. Retry when it finishes.")?;
+    let started = Instant::now();
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&file) {
+            Ok(()) => break,
+            Err(error)
+                if error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+                    && started.elapsed() < wait =>
+            {
+                std::thread::sleep(LOCK_POLL);
+            }
+            Err(error) => {
+                return Err(error)
+                    .context("A project write or recovery is active. Retry when it finishes.");
+            }
+        }
+    }
     let lease = SourceLease { _file: file };
     let root = project.join(STORE);
     let operations = root.join("operations");
@@ -211,29 +263,12 @@ pub(crate) fn source(project: &Path) -> Result<SourceLease> {
     Ok(lease)
 }
 
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn source_releases_lock_with_inherited_descriptor_open() {
-        let project = tempfile::tempdir().unwrap();
-        let writer = source(project.path()).unwrap();
-        let inherited = writer.try_clone_file().unwrap();
-
-        let Err(competing_writer) = source(project.path()) else {
-            panic!("writer holds lock");
-        };
-        assert_eq!(
-            competing_writer
-                .downcast_ref::<std::io::Error>()
-                .unwrap()
-                .kind(),
-            std::io::ErrorKind::WouldBlock
-        );
-
-        drop(writer);
-        let _next_writer = source(project.path()).expect("dropped writer released lock");
-        drop(inherited);
-    }
+/// Source-only CLI work refuses recovery instead of guessing a SQL outcome.
+/// Waits up to 10 seconds for a server's project write to end.
+pub(crate) fn source(project: &Path) -> Result<SourceLease> {
+    permissions::restore(project)?;
+    source_within(project, SOURCE_LOCK_WAIT)
 }
+
+#[cfg(test)]
+mod tests;

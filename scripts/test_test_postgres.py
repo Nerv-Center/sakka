@@ -169,25 +169,25 @@ class TestPostgresScope(unittest.TestCase):
         self.assertEqual(code, 0)
         groups = [argument for prefixes in _tests.BIN_TEST_GROUPS.values() for prefix in prefixes
                   for argument in ("--skip", prefix)]
-        self.assertEqual(["--skip", "api::read_access_walk::", "--skip", "api::write_after_revocation::",
-                          "--skip", "api::write_after_revocation::cancellation::"], groups)
+        self.assertEqual(["--skip", "api::read_access_walk::", "--skip", "api::write_after_revocation::cancellation::",
+                          "--skip", "api::write_after_revocation::"], groups)
         self.assertEqual(commands, [
             PROBE_BUILD,
             ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=3", *SKIPPED, *groups],
             ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=1", *_tests.ISOLATED_FILTERS],
         ])
 
-    def test_a_group_leaves_out_the_group_inside_its_module(self):
+    def test_a_group_leaves_out_the_tests_of_earlier_groups(self):
         code, commands, _ = self.run_scope({"SAKKA_TEST_DATABASE_URL": "postgres://test"},
                                            part=("--bin-tests", "write-after-revocation"))
         self.assertEqual(code, 0)
-        inner = ["--skip", "api::write_after_revocation::cancellation::"]
+        earlier = ["--skip", "api::read_access_walk::", "--skip", "api::write_after_revocation::cancellation::"]
         self.assertEqual(commands, [
             PROBE_BUILD,
             ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--list", "--format", "terse",
-             "api::write_after_revocation::", *SKIPPED, *inner],
+             "api::write_after_revocation::", *SKIPPED, *earlier],
             ["cargo", "test", *ENGINE, "--bins", "--locked", "--", "--test-threads=3",
-             "api::write_after_revocation::", *SKIPPED, *inner],
+             "api::write_after_revocation::", *SKIPPED, *earlier],
         ])
 
     def test_a_named_group_that_selects_no_test_fails_before_running(self):

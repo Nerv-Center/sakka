@@ -220,7 +220,7 @@ async function handleRetry(job: BaitaiJobView) {
   retrying.value = true
   try {
     await retryBaitaiJob(job.id)
-    await refresh()
+    await refresh({ afterChange: true })
   } catch (e: unknown) {
     retryError.value = e instanceof Error ? e.message : t('pages.baitaiPage.retryFailed')
   } finally {
@@ -238,7 +238,7 @@ async function handleCancel(job: BaitaiJobView) {
   canceling.value = true
   try {
     await cancelBaitaiJob(job.id)
-    await refresh()
+    await refresh({ afterChange: true })
   } catch (e: unknown) {
     cancelError.value = e instanceof Error ? e.message : t('pages.baitaiPage.cancelFailed')
   } finally {
