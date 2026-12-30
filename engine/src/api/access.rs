@@ -231,6 +231,30 @@ fn private_media_owned_by(auth_user: Option<&AuthUser>, row: &sakka_db::media::M
     )
 }
 
+/// Which rule keeps a media file from a reader.
+enum MediaRefusal {
+    Space,
+    PrivateFile,
+}
+
+/// The media read rule. `scope` is the reader's standing in the file's space:
+/// `None` for a file outside every space, `Some(None)` for a hidden space.
+fn media_refusal(
+    auth_user: &AuthUser,
+    row: Option<&sakka_db::media::MediaRow>,
+    scope: Option<Option<&SpaceScope>>,
+) -> Option<MediaRefusal> {
+    if matches!(scope, Some(None)) {
+        return Some(MediaRefusal::Space);
+    }
+    let row = row.filter(|row| row.is_private)?;
+    let readable = match scope.flatten() {
+        Some(scope) => scope.may_read_private_media(),
+        None => private_media_owned_by(Some(auth_user), row),
+    };
+    (!readable).then_some(MediaRefusal::PrivateFile)
+}
+
 /// Apply the same space and private-row gates as `/media` before issuing a
 /// worker capability or serving an encoded derivative of a source file.
 pub(crate) async fn require_media_source_read(
@@ -238,12 +262,7 @@ pub(crate) async fn require_media_source_read(
     auth_user: &AuthUser,
     row: &sakka_db::media::MediaRow,
 ) -> Result<(), ApiError> {
-    if let Some(space) = sakka_media::scoped_prefix(&row.filename) {
-        require_space_read(state, Some(auth_user), space).await?;
-    }
-    if row.is_private && !can_view_private_media(state, Some(auth_user), &row.filename, row).await {
-        return Err(ApiError::not_found("Media file not found"));
-    }
+    require_media_read(state, auth_user, &row.filename, Some(row)).await?;
     #[cfg(test)]
     passed("access::require_media_source_read", Some(auth_user)).await;
     Ok(())
@@ -258,12 +277,33 @@ pub(crate) async fn require_media_filename_read(
 ) -> Result<(), ApiError> {
     if let Some(row) = row {
         require_media_source_read(state, auth_user, row).await?;
-    } else if let Some(space) = sakka_media::scoped_prefix(filename) {
-        require_space_read(state, Some(auth_user), space).await?;
+    } else {
+        require_media_read(state, auth_user, filename, None).await?;
     }
     #[cfg(test)]
     passed("access::require_media_filename_read", Some(auth_user)).await;
     Ok(())
+}
+
+async fn require_media_read(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> Result<(), ApiError> {
+    let scope = match sakka_media::scoped_prefix(filename) {
+        Some(space) => Some(SpaceScope::lookup(&state.pool, Some(auth_user), space).await?),
+        None => None,
+    };
+    #[cfg(test)]
+    if matches!(scope, Some(Some(_))) {
+        passed("access::require_space_read", Some(auth_user)).await;
+    }
+    match media_refusal(auth_user, row, scope.as_ref().map(Option::as_ref)) {
+        None => Ok(()),
+        Some(MediaRefusal::Space) => Err(space_scope::space_hidden()),
+        Some(MediaRefusal::PrivateFile) => Err(ApiError::not_found("Media file not found")),
+    }
 }
 
 /// Apply the media read gate using the log request's database connection.
@@ -274,15 +314,19 @@ pub(crate) async fn media_filename_visible_in(
     row: Option<&sakka_db::media::MediaRow>,
 ) -> anyhow::Result<bool> {
     let filename = row.map_or(filename, |row| row.filename.as_str());
-    let Some(slug) = sakka_media::scoped_prefix(filename) else {
-        return Ok(
-            row.is_none_or(|row| !row.is_private || private_media_owned_by(Some(auth_user), row))
-        );
+    let scope = match sakka_media::scoped_prefix(filename) {
+        Some(slug) => {
+            let (space, permission) = reader.space_access(auth_user.id, slug).await?;
+            Some(SpaceScope::from_facts(
+                Some(auth_user),
+                slug,
+                space,
+                permission,
+            ))
+        }
+        None => None,
     };
-    let (space, permission) = reader.space_access(auth_user.id, slug).await?;
-    let scope = SpaceScope::from_facts(Some(auth_user), slug, space, permission);
-    let private = row.is_some_and(|row| row.is_private);
-    Ok(scope.is_some_and(|scope| !private || scope.may_read_private_media()))
+    Ok(media_refusal(auth_user, row, scope.as_ref().map(Option::as_ref)).is_none())
 }
 
 /// A cover must resolve to a file the writer can read, in the page's space,
