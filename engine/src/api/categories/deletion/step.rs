@@ -444,13 +444,14 @@ pub(crate) async fn run(
             row.category = destination_category.into();
             row
         } else {
-            loses_public_readability |= chosen
-                && moves_to_private_space
-                && !fm.draft
-                && fm.visibility.is_readable_without_grant()
-                && !sakka_content::content::publish_at::hidden_by_publish_at(
-                    fm.publish_at.as_deref(),
-                );
+            // A post whose publication time was refused is not on the public
+            // site, so moving it out of public reach changes nothing there.
+            if !loses_public_readability && chosen && moves_to_private_space {
+                loses_public_readability =
+                    sakka_db::publications::posts::released_in(tx, &from, &fm)
+                        .await
+                        .map_err(|error| relocate_error(anyhow::Error::new(error), slug))?;
+            }
             let old = sakka_db::posts::row_from_fm(space, category, slug, &fm, path, None);
             if !managed.holds(slug) {
                 sakka_db::posts::upsert_in(tx, &old).await?;

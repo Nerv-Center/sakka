@@ -545,3 +545,81 @@ fn limits_default_unless_set_for_the_project() {
     assert_eq!(step::limits(tmp.path()), custom);
     assert_eq!(step::limits(&other), BatchLimits::DEFAULT);
 }
+
+/// Write post-0 of a legacy job with a publication time that is due, and
+/// refuse that time when `refused`: its scheduler lost access before it was
+/// due, so the post stays off the public site.
+async fn schedule_post_0(state: &AppState, project: &Path, refused: bool, scheduled_by: i64) {
+    let publish_at = "2020-01-01T00:00:00Z";
+    std::fs::write(
+        project.join("content/news/articles/post-0.typ"),
+        format!(
+            "---\ntitle = \"post-0\"\ndate = \"2026-01-01\"\ndraft = false\n\
+             visibility = \"public\"\npublish_at = \"{publish_at}\"\n---\n\n= post-0\n\nTest content.\n"
+        ),
+    )
+    .unwrap();
+    sqlx::query(
+        "UPDATE posts SET publish_at=$1, access_lost_at=$2, scheduled_by=$3 \
+         WHERE space='news' AND category='articles' AND slug='post-0'",
+    )
+    .bind(publish_at)
+    .bind(refused.then_some(1_i64))
+    .bind(scheduled_by)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+}
+
+/// Move post-0 into the private space `vault` and the other posts to General.
+/// Says whether the public pages are still served afterwards.
+async fn move_post_0_to_a_private_space(refused: bool) -> bool {
+    let tmp = TempDir::new().unwrap();
+    let (state, user_id, id) = legacy_job(&tmp, Some(("vault", "shelf")), &["post-0"]).await;
+    seed_space(&state.pool, tmp.path(), "vault", "private").await;
+    grant_space_role(&state.pool, user_id, "vault", "editor").await;
+    sqlx::query("INSERT INTO categories(space,slug,name) VALUES('vault','shelf','Shelf')")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    schedule_post_0(&state, tmp.path(), refused, user_id).await;
+    // A build has published everything so far.
+    let revision = sakka_db::build_revision::read(&state.pool).await.unwrap();
+    let mut published = sakka_db::build_revision::guard(&state.pool, revision)
+        .await
+        .unwrap();
+    sakka_db::build_revision::mark_published_in(&mut published, revision)
+        .await
+        .unwrap();
+    published.commit().await.unwrap();
+    assert!(
+        sakka_db::build_revision::public_pages_ready(&state.pool)
+            .await
+            .unwrap()
+    );
+    let limits = BatchLimits {
+        time: Duration::from_secs(3600),
+        ..BatchLimits::DEFAULT
+    };
+    assert_eq!(
+        step(&state, id, limits, 2).await.unwrap(),
+        StepDone::Finished {
+            moved_to_general: 6,
+            moved_to_target: 1,
+        }
+    );
+    assert!(tmp.path().join("content/vault/shelf/post-0.typ").exists());
+    sakka_db::build_revision::public_pages_ready(&state.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_public_post_moved_to_a_private_space_closes_the_public_pages_until_a_build() {
+    assert!(!move_post_0_to_a_private_space(false).await);
+}
+
+#[tokio::test]
+async fn a_post_whose_publication_time_was_refused_leaves_the_public_pages_open() {
+    assert!(move_post_0_to_a_private_space(true).await);
+}
