@@ -33,26 +33,50 @@ UNFINISHED = {'created', 'pending', 'running', 'blocked'}
 VARIABLES = ('CI_SYSTEM_URL', 'CI_REPO_ID', 'CI_PIPELINE_NUMBER')
 
 
+def valid_entry(item: Any) -> bool:
+    """Workflows and steps both need a nonblank name and state."""
+    return isinstance(item, dict) and all(
+        isinstance(item.get(key), str) and item[key].strip() for key in ('name', 'state'))
+
+
 def verdict(pipeline: Any, workflow: str, steps: list[str]) -> tuple[str, str]:
     """('wait', state), ('pass', '') or ('fail', reason) for `workflow` in a pipeline from the API."""
     workflows = pipeline.get('workflows') if isinstance(pipeline, dict) else None
-    found = [item for item in workflows or [] if isinstance(item, dict) and item.get('name') == workflow]
+    if workflows is None:
+        return 'fail', f'the pipeline has no workflow {workflow}'
+    if not isinstance(workflows, list):
+        return 'fail', 'invalid pipeline: workflows must be a list'
+    if not all(valid_entry(item) for item in workflows):
+        return 'fail', 'invalid workflow: expected a nonblank name and state'
+    found = [item for item in workflows if item['name'] == workflow]
     if not found:
         return 'fail', f'the pipeline has no workflow {workflow}'
     if len(found) > 1:
         return 'fail', f'the pipeline has {len(found)} workflows named {workflow}'
-    state = found[0].get('state')
+    state = found[0]['state']
     if state in UNFINISHED:
         return 'wait', f'workflow {workflow} is {state}'
     if state != 'success':
         return 'fail', f'workflow {workflow} ended with state {state}'
-    children = {child.get('name'): child.get('state') for child in found[0].get('children') or []
-                if isinstance(child, dict)}
+    children = found[0].get('children')
+    if not isinstance(children, list):
+        return 'fail', f'invalid workflow {workflow}: children must be a list'
+    required = set(steps)
+    states = {}
+    for child in children:
+        if not valid_entry(child):
+            return 'fail', f'invalid step in workflow {workflow}: expected a nonblank name and state'
+        name = child['name']
+        if name not in required:
+            continue
+        if name in states:
+            return 'fail', f'workflow {workflow} has duplicate step {name}'
+        states[name] = child['state']
     for step in steps:
-        if step not in children:
+        if step not in states:
             return 'fail', f'workflow {workflow} has no step {step}'
-        if children[step] != 'success':
-            return 'fail', f'step {step} of workflow {workflow} ended with state {children[step]}'
+        if states[step] != 'success':
+            return 'fail', f'step {step} of workflow {workflow} ended with state {states[step]}'
     return 'pass', ''
 
 

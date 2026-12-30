@@ -12,23 +12,14 @@ fn later_post_is_read_only_after_the_first_observation() {
     let second = source.join("two.typ");
     std::fs::write(&first, raw("Before")).unwrap();
     std::fs::write(&second, raw("Before")).unwrap();
-    let scan = scan_category(
-        &source,
-        &source.join("_category.toml"),
-        &HashSet::new(),
-        &tmp.path().join("target"),
-        &tmp.path().join("general"),
-    )
-    .unwrap();
-    let mut observations = observe_posts(scan.posts);
-    let (observed, _) = observations.next().unwrap().unwrap();
-    let later = if observed.path == first {
-        second
-    } else {
-        first
-    };
+    let slugs = scan_category(&source, &source.join("_category.toml")).unwrap();
+    let paths: Vec<_> = slugs
+        .iter()
+        .map(|slug| (slug.clone(), source.join(format!("{slug}.typ"))))
+        .collect();
+    observe_post(&paths[0].1).unwrap();
+    let later = paths[1].1.clone();
     std::fs::write(later, raw("Changed after first observation")).unwrap();
-    let (_, fm) = observations.next().unwrap().unwrap();
+    let (_, fm) = observe_post(&paths[1].1).unwrap();
     assert_eq!(fm.title, "Changed after first observation");
-    assert!(observations.next().is_none());
 }

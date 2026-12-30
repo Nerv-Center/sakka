@@ -161,8 +161,12 @@ def run_bin_tests(threads: int, selection: tuple[str, ...], env: dict[str, str],
         named = tuple(prefix for prefixes in BIN_TEST_GROUPS.values() for prefix in prefixes)
         return run_rust_tests(threads, selection, env, exclude=named)
     include = BIN_TEST_GROUPS[group]
+    # libtest filters match substrings. The first matching group owns the test.
+    groups = tuple(BIN_TEST_GROUPS)
+    earlier = tuple(prefix for name in groups[:groups.index(group)]
+                    for prefix in BIN_TEST_GROUPS[name])
     result = subprocess.run(["cargo", "test", *selection, "--locked", "--", "--list", "--format", "terse",
-                             *include, *skip_arguments(ISOLATED_FILTERS)],
+                             *include, *skip_arguments((*ISOLATED_FILTERS, *earlier))],
                             cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, text=True)
     if result.returncode != 0:
         return result.returncode
@@ -170,7 +174,7 @@ def run_bin_tests(threads: int, selection: tuple[str, ...], env: dict[str, str],
         print(f"No test of the binaries matches {' or '.join(include)}: the {group} group would run none.",
               "Update BIN_TEST_GROUPS in scripts/_tests.py.", file=sys.stderr)
         return 1
-    return run_rust_tests(threads, selection, env, include=include, isolated_pass=False)
+    return run_rust_tests(threads, selection, env, include=include, exclude=earlier, isolated_pass=False)
 
 
 def test_executables(command: list[str]) -> set[str] | None:

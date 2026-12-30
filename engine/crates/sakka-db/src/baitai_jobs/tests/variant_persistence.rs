@@ -20,6 +20,103 @@ async fn source(pool: &Pool, filename: &str) {
     .unwrap();
 }
 
+#[tokio::test]
+#[ignore = "Diagnostic for overlapping local video claims on one source"]
+async fn diagnose_overlapping_local_video_claims() -> Result<()> {
+    let pool = test_database().await;
+    let filename = "C.mp4";
+    source(&pool, filename).await;
+    let media = crate::media::find(&pool, filename).await?.expect("source");
+    let version = crate::media::versions::ensure(&pool, filename).await?;
+    let admit_video = async |av1: bool| -> Result<(i64, String)> {
+        let params = serde_json::to_string(&baitai_types::VideoParams {
+            normalize: true,
+            optimize: true,
+            crf: 23,
+            av1,
+            max_height: 0,
+        })?;
+        let outcome = admit(
+            &pool,
+            Admission {
+                authority: JobAuthority::System,
+                presented: None,
+                media_filename: filename,
+                backend: &media.backend,
+                kind: "video",
+                quality: 0,
+                params_json: Some(&params),
+                expected_version: Some(&version),
+                expected_source: Some(&media),
+                retry_of: None,
+                route: JobRoute::Local,
+            },
+        )
+        .await?;
+        let Admit::Admitted(id) = outcome else {
+            panic!("video admission failed with {outcome:?}");
+        };
+        Ok((id, params))
+    };
+
+    let (a, recipe_a) = admit_video(true).await?;
+    let (b, recipe_b) = admit_video(false).await?;
+    assert_ne!(a, b);
+    assert_ne!(recipe_a, recipe_b);
+
+    let worker_a = make_token(&pool, "a").await;
+    let worker_b = make_token(&pool, "b").await;
+    let worker_c = make_token(&pool, "c").await;
+    let kinds = [String::from("video")];
+    let first = claim_next(&pool, worker_a, LEASE, &kinds)
+        .await?
+        .expect("first video claim");
+    let second = claim_next(&pool, worker_b, LEASE, &kinds)
+        .await?
+        .expect("second video claim");
+    assert_ne!(first.id, second.id, "second worker reclaimed the first job");
+    let ids = (first.id, second.id);
+    assert!(
+        ids == (a, b) || ids == (b, a),
+        "expected jobs {a} and {b}, got {ids:?}"
+    );
+
+    let first_at = first.claimed_at.expect("first claim time");
+    let second_at = second.claimed_at.expect("second claim time");
+    assert!(
+        first_at >= second_at - LEASE,
+        "first lease had expired by the second claim"
+    );
+
+    if let Some(third) = claim_next(&pool, worker_c, LEASE, &kinds).await? {
+        let third_at = third.claimed_at.expect("third claim time");
+        let previous_at = match third.id {
+            id if id == first.id => first_at,
+            id if id == second.id => second_at,
+            id => panic!("third poll returned unexpected job {id}"),
+        };
+        if previous_at < third_at - LEASE {
+            panic!(
+                "third poll reclaimed job {} after its lease expired",
+                third.id
+            );
+        }
+        panic!("third worker reclaimed job {} with a fresh lease", third.id);
+    }
+
+    for (claim, worker) in [(&first, worker_a), (&second, worker_b)] {
+        let recipe = if claim.id == a { &recipe_a } else { &recipe_b };
+        let row = get(&pool, claim.id).await?.expect("claimed job");
+        assert_eq!(row.media_filename, filename);
+        assert_eq!(row.source_version.as_deref(), Some(version.as_str()));
+        assert_eq!(row.params_json.as_deref(), Some(recipe.as_str()));
+        assert_eq!(row.status, "processing");
+        assert_eq!(row.claimed_by, Some(worker));
+        assert_eq!(row.claimed_at, claim.claimed_at);
+    }
+    Ok(())
+}
+
 async fn processing_video(pool: &Pool, filename: &str, av1: bool, created_at: i64) -> i64 {
     crate::media::versions::ensure(pool, filename)
         .await

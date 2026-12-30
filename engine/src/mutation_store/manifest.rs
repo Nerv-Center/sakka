@@ -3,7 +3,7 @@
 
 use crate::mutation_store::actions::Action;
 use crate::mutation_store::cleanup;
-use crate::mutation_store::paths::{ordinary, relative, valid_id};
+use crate::mutation_store::paths::{State, ordinary, relative, valid_id};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -52,6 +52,42 @@ fn encoded(record: &Record) -> Result<Vec<u8>> {
     let mut bytes = serde_json::to_vec(record)?;
     bytes.push(b'\n');
     Ok(bytes)
+}
+
+pub(crate) fn move_metadata_bound(from: &str, to: &str) -> u64 {
+    encoded(&Record::Action {
+        action: Action::Move {
+            from: from.into(),
+            to: to.into(),
+            before: State::File {
+                digest: "0".repeat(64),
+            },
+        },
+    })
+    .map(|bytes| bytes.len() as u64 + 128)
+    .unwrap_or(u64::MAX)
+}
+
+/// The most metadata a journaled removal of `path` can append: the record of
+/// its backup name and the removal itself.
+pub(crate) fn remove_metadata_bound(path: &str) -> u64 {
+    let backup = format!("artifact-{}", uuid::Uuid::nil());
+    let artifact = encoded(&Record::Artifact {
+        name: backup.clone(),
+    });
+    let removal = encoded(&Record::Action {
+        action: Action::Remove {
+            path: path.into(),
+            before: State::File {
+                digest: "0".repeat(64),
+            },
+            backup,
+        },
+    });
+    match (artifact, removal) {
+        (Ok(artifact), Ok(removal)) => (artifact.len() + removal.len()) as u64 + 128,
+        _ => u64::MAX,
+    }
 }
 
 impl Manifest {

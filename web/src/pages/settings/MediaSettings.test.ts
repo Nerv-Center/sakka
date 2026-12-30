@@ -640,6 +640,25 @@ describe('MediaSettings', () => {
       expect(migrateMedia).toHaveBeenCalledWith('local', 'cold', { dryRun: true })
     })
 
+    it('reports a migration and a later error without counting distinct files', async () => {
+      const archive = { ...MEDIA.backends[0]!, name: 'archive' }
+      vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [...MEDIA.backends, archive] } as never)
+      vi.mocked(migrateMedia).mockResolvedValue({
+        migrated: 1, skipped: 0, failed: [{ filename: 'a.mov', error: 'Refused', status: 500 }],
+      })
+      const w = mount(MediaSettings); await flushPromises()
+      const pickers = w.findAllComponents(FormField).filter(f => ['From', 'To'].includes(f.props('label') as string))
+      for (const [index, name] of ['archive', 'local'].entries()) {
+        pickers[index]!.findComponent(SearchSelect).vm.$emit('update:modelValue', name)
+      }
+      await flushPromises()
+      await w.findAll('button').find(b => b.text() === 'Migrate')!.trigger('click')
+      await flushPromises()
+      expect(w.findAll('p').map(p => p.text())).toContain('1 file migrated, 1 error')
+      expect(w.findAll('li').filter(li => li.text().includes('a.mov')).map(li => li.text()))
+        .toEqual(['a.mov — Refused'])
+    })
+
     it('lists the files that were not moved below the buttons', async () => {
       const archive = { ...MEDIA.backends[0]!, name: 'archive' }
       vi.mocked(getMediaConfig).mockResolvedValue({ ...MEDIA, backends: [...MEDIA.backends, archive] })
@@ -655,6 +674,7 @@ describe('MediaSettings', () => {
       await flushPromises()
       const start = w.findAll('button').find(b => b.text() === 'Migrate')!
       await start.trigger('click'); await flushPromises()
+      expect(w.findAll('p').map(p => p.text())).toContain('0 files migrated, 2 errors')
       const lines = w.findAll('li').filter(line => line.text().includes('.mov'))
       expect(lines.map(line => line.text())).toEqual([
         'a.mov — The file could not be read. The reason is in the server log.',

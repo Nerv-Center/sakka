@@ -17,6 +17,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   refresh: []
+  uploaded: [families: FontFamily[]]
+  deleted: [filename: string]
 }>()
 
 const uploading = ref(false)
@@ -37,8 +39,9 @@ async function handleFiles(files: FileList | File[]) {
   uploading.value = true
   try {
     for (const file of files) {
-      await uploadThemeFont(props.themeSlug, file)
+      const families = await uploadThemeFont(props.themeSlug, file)
       deletedFiles.value.delete(file.name)
+      emit('uploaded', families)
     }
     await triggerBuild()
     emit('refresh')
@@ -84,6 +87,7 @@ async function confirmDelete() {
   }
   // The file is gone, so a failed build is reported in the panel instead.
   deletedFiles.value.add(filename)
+  emit('deleted', filename)
   pendingDelete.value = null
   error.value = ''
   emit('refresh')

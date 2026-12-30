@@ -6,6 +6,7 @@ import * as client from '@/api/client'
 import type { FontFamily } from '@/api/types'
 import en from '@/i18n/locales/en.json'
 import FileThemeEditor, { isBgOverridden } from './FileThemeEditor.vue'
+import FontManager from '@/components/theme/FontManager.vue'
 import PublishState from '@/components/ui/PublishState.vue'
 import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePageScope'
 
@@ -282,6 +283,108 @@ describe('page background colour', () => {
     expect(wrapper.findAllComponents({ name: 'SearchSelect' }).flatMap(select => select.props('options') as unknown[]))
       .toContainEqual({ name: 'Lora', slug: '"Lora", sans-serif' })
     wrapper.unmount()
+  })
+
+  describe('uploaded font files', () => {
+    const font = (family: string): FontFamily => ({
+      family,
+      files: [{ filename: `${family}.woff2`, format: 'woff2', weight: '400', style: 'normal', size: 4096 }],
+    })
+    const list = vi.mocked(client.listThemeFonts)
+    let wrapper: Awaited<ReturnType<typeof mountPanels>>
+    const manager = () => wrapper.getComponent(FontManager)
+    const listed = () => manager().findAll('.font-mono').map(row => row.text())
+    const tab = (label: 'Select' | 'Upload') =>
+      wrapper.findAll('button').find(button => button.text().startsWith(label))!.trigger('click')
+
+    afterEach(() => {
+      wrapper?.unmount()
+      list.mockReset()
+    })
+
+    async function openUploads() {
+      wrapper = await mountPanels(false, {}, [font('a'), font('b')])
+      wrapper.getComponent(PanelStub).vm.$emit('update:activeGroup', 'typography')
+      await flushPromises()
+      await tab('Upload')
+      expect(list).toHaveBeenCalledExactlyOnceWith('my-theme')
+      expect(listed()).toEqual(['a.woff2', 'b.woff2'])
+    }
+
+    async function remove(filename: string) {
+      vi.mocked(client.deleteThemeFont).mockResolvedValueOnce({ deleted: filename })
+      await manager().get(`[aria-label="Delete ${filename}"]`).trigger('click')
+      await manager().get('[data-testid="confirm-modal-confirm"]').trigger('click')
+      await flushPromises()
+    }
+
+    function expectDeleteRefreshes(total: number) {
+      expect(list).toHaveBeenCalledTimes(total)
+      expect(list).toHaveBeenNthCalledWith(total - 1, 'my-theme')
+      expect(list).toHaveBeenNthCalledWith(total, 'my-theme')
+      const build = api.triggerBuild.mock.invocationCallOrder.at(-1)!
+      expect(list.mock.invocationCallOrder.at(-2)!).toBeLessThan(build)
+      expect(list.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(build)
+    }
+
+    async function reopenUploads() {
+      await tab('Select')
+      await tab('Upload')
+      await flushPromises()
+    }
+
+    it('keeps both files deleted when an earlier refresh arrives last', async () => {
+      await openUploads()
+      let finish!: (fonts: FontFamily[]) => void
+      const earlier = new Promise<FontFamily[]>(resolve => { finish = resolve })
+      list.mockResolvedValueOnce([font('b')]).mockReturnValueOnce(earlier)
+      await remove('a.woff2')
+      expectDeleteRefreshes(3)
+      list.mockResolvedValue([])
+      await remove('b.woff2')
+      expectDeleteRefreshes(5)
+      expect(listed()).toEqual([])
+
+      finish([font('b')])
+      await flushPromises()
+      await reopenUploads()
+      expect(listed()).toEqual([])
+    })
+
+    it('keeps a confirmed deletion after both refreshes fail and Upload reopens', async () => {
+      await openUploads()
+      list.mockRejectedValue(new Error('Font list unavailable'))
+      await remove('a.woff2')
+      expectDeleteRefreshes(3)
+      await reopenUploads()
+      expect(listed()).toEqual(['b.woff2'])
+    })
+
+    it('lists a deleted filename again after a successful upload', async () => {
+      await openUploads()
+      list.mockRejectedValue(new Error('Font list unavailable'))
+      await remove('a.woff2')
+      expectDeleteRefreshes(3)
+      expect(listed()).toEqual(['b.woff2'])
+
+      const uploaded = [font('a'), font('b')]
+      const file = new File(['x'], 'a.woff2')
+      const upload = vi.mocked(client.uploadThemeFont)
+      upload.mockResolvedValueOnce(uploaded)
+      list.mockResolvedValue(uploaded)
+      const picker = manager().get<HTMLInputElement>('input[type="file"]')
+      Object.defineProperty(picker.element, 'files', { value: [file], configurable: true })
+      await picker.trigger('change')
+      await flushPromises()
+      expect(upload).toHaveBeenCalledExactlyOnceWith('my-theme', file)
+      expect(upload.mock.calls[0]![1]).toBe(file)
+      expect(list).toHaveBeenCalledTimes(4)
+      expect(list).toHaveBeenNthCalledWith(4, 'my-theme')
+      expect(list.mock.invocationCallOrder[3]!).toBeGreaterThan(upload.mock.invocationCallOrder[0]!)
+      expect(listed()).toEqual(['a.woff2', 'b.woff2'])
+      await reopenUploads()
+      expect(listed()).toEqual(['a.woff2', 'b.woff2'])
+    })
   })
 
   it('stays in the Background panel of a theme edited as a stylesheet', async () => {

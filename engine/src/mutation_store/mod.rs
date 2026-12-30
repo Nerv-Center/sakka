@@ -16,6 +16,7 @@ pub(crate) async fn shared_lease(project: &std::path::Path) -> anyhow::Result<Re
 }
 mod journal;
 mod manifest;
+pub(crate) use manifest::{move_metadata_bound, remove_metadata_bound};
 pub(crate) mod operation;
 mod paths;
 pub(crate) mod recovery;

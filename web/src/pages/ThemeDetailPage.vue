@@ -165,6 +165,8 @@ watch(slug, () => {
   isDefault.value = false
   chromeOverrides.value = []
   switchingTheme.value = true
+  // The initial request may still be pending for the previous theme.
+  loading.value = false
   void reload()
 })
 
