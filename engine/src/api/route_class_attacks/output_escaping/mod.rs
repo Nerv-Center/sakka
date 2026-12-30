@@ -12,4 +12,5 @@ mod nav_links;
 mod post_document_covers;
 mod post_styles;
 mod support;
+mod template_scan;
 mod video_rewrite;

@@ -38,7 +38,7 @@
     </aside>
 
     <div class="wiki-content">
-        <div class="wiki-hero{% if space.cover %} wiki-hero--cover{% endif %}"{% if space.cover %} style="--cover: url('/media/{{ space.cover }}'){% if space.cover_focal %}; --cover-focal: {{ space.cover_focal }}{% endif %}"{% endif %}>
+        <div class="wiki-hero{% if space.cover %} wiki-hero--cover{% endif %}"{% if space.cover %} style="--cover: url('/media/{{ space.cover | css_url }}'){% if space.cover_focal %}; --cover-focal: {{ space.cover_focal }}{% endif %}"{% endif %}>
             <h1>{{ space.name }}</h1>
             {% if space.description %}
             <p class="wiki-hero-desc">{{ space.description }}</p>
