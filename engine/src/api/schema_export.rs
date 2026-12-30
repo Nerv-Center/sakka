@@ -406,6 +406,10 @@ mod export {
                 schema_for_root::<HoneypotListResponse>(),
             ),
             (
+                "logs_response",
+                schema_for_root::<crate::api::logs_handler::LogsResponse>(),
+            ),
+            (
                 "robots_preview_response",
                 schema_for_root::<RobotsPreviewResponse>(),
             ),

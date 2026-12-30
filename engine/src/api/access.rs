@@ -207,10 +207,7 @@ pub(crate) async fn can_view_private_media(
     row: &sakka_db::media::MediaRow,
 ) -> bool {
     let Some(space_slug) = sakka_media::scoped_prefix(filename) else {
-        return matches!(
-            (auth_user, row.uploaded_by),
-            (Some(u), Some(uid)) if u.id == uid,
-        );
+        return private_media_owned_by(auth_user, row);
     };
     if auth_user.is_none() {
         return false;
@@ -225,6 +222,13 @@ pub(crate) async fn can_view_private_media(
         passed("access::can_view_private_media", auth_user).await;
     }
     allowed
+}
+
+fn private_media_owned_by(auth_user: Option<&AuthUser>, row: &sakka_db::media::MediaRow) -> bool {
+    matches!(
+        (auth_user, row.uploaded_by),
+        (Some(user), Some(owner_id)) if user.id == owner_id
+    )
 }
 
 /// Apply the same space and private-row gates as `/media` before issuing a
@@ -260,6 +264,25 @@ pub(crate) async fn require_media_filename_read(
     #[cfg(test)]
     passed("access::require_media_filename_read", Some(auth_user)).await;
     Ok(())
+}
+
+/// Apply the media read gate using the log request's database connection.
+pub(crate) async fn media_filename_visible_in(
+    reader: &mut sakka_db::logs::LogReader,
+    auth_user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> anyhow::Result<bool> {
+    let filename = row.map_or(filename, |row| row.filename.as_str());
+    let Some(slug) = sakka_media::scoped_prefix(filename) else {
+        return Ok(
+            row.is_none_or(|row| !row.is_private || private_media_owned_by(Some(auth_user), row))
+        );
+    };
+    let (space, permission) = reader.space_access(auth_user.id, slug).await?;
+    let scope = SpaceScope::from_facts(Some(auth_user), slug, space, permission);
+    let private = row.is_some_and(|row| row.is_private);
+    Ok(scope.is_some_and(|scope| !private || scope.may_read_private_media()))
 }
 
 /// A cover must resolve to a file the writer can read, in the page's space,

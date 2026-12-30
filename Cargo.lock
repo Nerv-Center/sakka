@@ -5828,6 +5828,7 @@ dependencies = [
  "baitai-media",
  "baitai-types",
  "banpei",
+ "base64 0.22.1",
  "brotli",
  "bs58",
  "bytes",
@@ -5965,6 +5966,7 @@ version = "1.0.0-rc.29"
 dependencies = [
  "anyhow",
  "baitai-types",
+ "criterion",
  "filetime",
  "jiff",
  "mamori",

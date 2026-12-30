@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import { AUDIT_EVENT_KEYS, auditEventMessageKey, auditToLogEntries, connectionLogToLogEntries, honeypotToLogEntries, encodeToLogEntries } from './adapters'
+import { AUDIT_EVENT_KEYS, auditEventMessageKey, logRowsToLogEntries } from './adapters'
+import type { LogRow } from '@/api/logs'
 import type { LogEntry } from './logEntry'
 
 // Real EN messages: the summary/action assertions below double as a check
@@ -10,20 +11,24 @@ import type { LogEntry } from './logEntry'
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
 
-describe('auditToLogEntries', () => {
-  it('normalizes unix-seconds and marks info severity', () => {
-    const [e] = auditToLogEntries([{ id: 5, user_id: 3, action: 'role.update', resource_type: 'user', resource_id: '7', detail: 'editor', ip_addr: '1.2.3.4', created_at: 1_700_000_000 }], t) as [LogEntry]
+function auditEntries(rows: Extract<LogRow, { category: 'audit' }>['audit'][], translate: typeof t) {
+  return logRowsToLogEntries(rows.map(audit => ({ category: 'audit', severity: 'info', at: 1_700_000_000_000, audit })), translate)
+}
+
+describe('audit entries', () => {
+  it('renders an unknown action with the resource ID', () => {
+    const [e] = auditEntries([{ id: 5, user_id: 3, action: 'role.update', resource_type: 'user', resource_id: '7', detail: 'editor', ip_addr: '1.2.3.4', created_at: 1_700_000_000 }], t) as [LogEntry]
     expect(e.at).toBe(1_700_000_000_000)
     expect(e.category).toBe('audit'); expect(e.severity).toBe('info')
     expect(e.summary).toBe('role.update 7'); expect(e.id).toBe('audit:5')
     expect(e.detail).toContainEqual({ label: 'Item', value: '7' })
   })
   it('shows when no user is recorded', () => {
-    const [e] = auditToLogEntries([{ id: 1, user_id: null, action: 'x', created_at: 1 }], t) as [LogEntry]
+    const [e] = auditEntries([{ id: 1, user_id: null, action: 'x', created_at: 1 }], t) as [LogEntry]
     expect(e.actor).toBe('No user recorded')
   })
   it('marks a deleted account only on rows that recorded its username', () => {
-    const [deleted, later, anonymous, unnamed] = auditToLogEntries([
+    const [deleted, later, anonymous, unnamed] = auditEntries([
       { id: 1, user_id: null, username: 'alice', account_id: 42, action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 },
       { id: 2, user_id: null, username: 'alice', account_id: 57, action: 'post.update', ip_addr: '203.0.113.5', created_at: 1 },
       { id: 3, user_id: null, username: null, action: 'user.login_fail', ip_addr: '203.0.113.6', created_at: 1 },
@@ -45,7 +50,7 @@ describe('auditToLogEntries', () => {
       identity: { status: 'verified', provider: 'google' },
       ip: '203.0.113.9', account_id: null,
     })
-    const [entry] = auditToLogEntries([{ id: 8, action: 'crawler.observation', detail, created_at: 1_700_000_000 }], t) as [LogEntry]
+    const [entry] = auditEntries([{ id: 8, action: 'crawler.observation', detail, created_at: 1_700_000_000 }], t) as [LogEntry]
 
     expect(entry.summary).toBe('Threshold exceeded for client: 241 requests (limit 240 requests in 10 min; observation only)')
     expect(entry.actor).toBe('203.0.113.9')
@@ -64,7 +69,7 @@ describe('auditToLogEntries', () => {
       window_seconds: 600, identity: { status: 'unverified', provider: 'bing' },
       ip: '2001:db8::1', account_id: null,
     }
-    const entries = auditToLogEntries([
+    const entries = auditEntries([
       { id: 9, action: 'crawler.observation', detail: JSON.stringify({ ...base, reason: 'unverified_crawler' }), created_at: 1 },
       { id: 10, action: 'crawler.observation', detail: JSON.stringify({ ...base, reason: 'tracking_capacity' }), created_at: 2 },
     ], t)
@@ -86,7 +91,7 @@ describe('auditToLogEntries', () => {
       identity: { status: 'not_search', provider: null },
       ip: '192.0.2.9', account_id: null,
     })
-    const entries = auditToLogEntries([
+    const entries = auditEntries([
       { id: 12, action: 'crawler.observation', detail: finding('network'), created_at: 1 },
       { id: 13, action: 'crawler.observation', detail: finding('instance'), created_at: 2 },
     ], t)
@@ -97,7 +102,7 @@ describe('auditToLogEntries', () => {
 
   it('falls back to the generic audit rendering for invalid observation detail', () => {
     const raw = JSON.stringify({ reason: 'requests', legacy_count: 12 })
-    const [entry] = auditToLogEntries([{ id: 11, action: 'crawler.observation', detail: raw, created_at: 1 }], t) as [LogEntry]
+    const [entry] = auditEntries([{ id: 11, action: 'crawler.observation', detail: raw, created_at: 1 }], t) as [LogEntry]
     expect(entry.summary).toBe('Recorded a crawler observation')
     expect(entry.detail).toEqual([
       { label: 'Event', value: 'crawler.observation', mono: true },
@@ -110,7 +115,7 @@ describe('auditToLogEntries', () => {
 describe('audit sentences', () => {
   const TOKEN = '91bd6a6b16e947439f5b234e227db20557a6ca39d6d43f657d58cf9dc6ff8d9b'
   const audit = (over: Partial<import('@/api/types').AuditEntry>) =>
-    auditToLogEntries([{ id: 1, action: 'x', created_at: 1, ...over }], t)[0]!
+    auditEntries([{ id: 1, action: 'x', created_at: 1, ...over }], t)[0]!
 
   it('writes each known event as a sentence naming the last segment of its resource', () => {
     expect(audit({ action: 'media.upload', resource_type: 'media', resource_id: 'example/review-image-3.png' }).summary)
@@ -178,10 +183,6 @@ describe('audit sentences', () => {
     expect(entry.detail).toContainEqual({ label: 'Detail', value: 'moved from review-image-3.png' })
   })
 
-  it('keeps the event key searchable', () => {
-    expect(audit({ action: 'invite.redeem', resource_type: 'invitation', resource_id: TOKEN }).searchText).toContain('invite.redeem')
-  })
-
   it('has an English sentence for every known event key', () => {
     for (const key of AUDIT_EVENT_KEYS) {
       expect(i18n.global.te(auditEventMessageKey(key)), key).toBe(true)
@@ -189,82 +190,70 @@ describe('audit sentences', () => {
   })
 })
 
-describe('connectionLogToLogEntries', () => {
-  const base = { entries: [], total: 0, page: 1, limit: 50 }
-  it('parses ISO last_seen to ms and maps reason->severity', () => {
-    const res = { ...base, entries: [{ id: 9, ip: '203.0.113.5', reason: 'tor', score: 92, provider: 'sfs', country: 'DE', hits: 47, first_seen: '2026-07-19T09:12:00Z', last_seen: '2026-07-21T14:29:00Z' }] }
-    const [e] = connectionLogToLogEntries(res, t) as [LogEntry]
-    expect(e.at).toBe(Date.parse('2026-07-21T14:29:00Z'))
-    expect(e.severity).toBe('error')      // tor
-    expect(e.actor).toBe('203.0.113.5')
-    expect(e.summary).toBe('Blocked: tor, 47 hits')
-    expect(e.actions).toEqual([{ type: 'move-to-allowlist', ip: '203.0.113.5' }])
-    expect(e.detail.map(d => d.label)).toEqual(['Reason', 'Score', 'Provider', 'Country', 'Hits', 'First seen'])
-    expect(e.detail).toContainEqual({ label: 'Score', value: '92' })
-  })
-  it('maps vpn->warning and geo->notice', () => {
-    const mk = (reason: string) => connectionLogToLogEntries({ ...base, entries: [{ id: 1, ip: 'x', reason, provider: 'p', hits: 1, first_seen: '2026-01-01T00:00:00Z', last_seen: '2026-01-01T00:00:00Z' }] }, t)[0]!
-    expect(mk('vpn').severity).toBe('warning')
-    expect(mk('geo').severity).toBe('notice')
-  })
-  it('reads a timezone-less last_seen (single-hit row, sqlite datetime default) as UTC', () => {
-    // A single-hit row never takes the dedup UPDATE path that stamps an
-    // ISO-Z last_seen — it keeps the DB's naive `datetime('now')` default,
-    // e.g. "2026-07-21 14:29:00" (no Z, no offset).
-    const res = { ...base, entries: [{ id: 2, ip: '198.51.100.9', reason: 'reputation', provider: 'sfs', hits: 1, first_seen: '2026-07-21 14:29:00', last_seen: '2026-07-21 14:29:00' }] }
-    const [e] = connectionLogToLogEntries(res, t) as [LogEntry]
-    expect(e.at).toBe(Date.parse('2026-07-21T14:29:00Z'))
-  })
-})
+const tor = {
+  id: 9, ip: '203.0.113.5', reason: 'tor' as const, score: 92, provider: 'sfs',
+  country: 'DE', hits: 47, first_seen: '2026-07-19T09:12:00Z', last_seen: '2026-07-21T14:29:00Z',
+}
+const hit = { ip: '185.220.101.44', user_agent: 'curl/8', hits: 12, first_seen: 1_700_000_000, last_seen: 1_700_000_500 }
+const job = {
+  id: 4, media_filename: 'a.mp4', backend: 'b', kind: 'video', status: 'failed' as const,
+  progress: 0, attempts: 1, created_at: 1_700_000_000, completed_at: null,
+}
 
-describe('honeypotToLogEntries', () => {
-  it('is warning severity with an unblock-linked IP actor', () => {
-    const [e] = honeypotToLogEntries({ entries: [{ ip: '185.220.101.44', user_agent: 'curl/8', hits: 12, first_seen: 1_700_000_000, last_seen: 1_700_000_500 }], total: 1 }, t) as [LogEntry]
-    expect(e.category).toBe('honeypot'); expect(e.severity).toBe('warning')
-    expect(e.summary).toBe('Bot tripped honeypot, 12 hits')
-    expect(e.at).toBe(1_700_000_500_000); expect(e.actor).toBe('185.220.101.44')
-    expect(e.detail.map(d => d.label)).toEqual(['User agent', 'Hits', 'First seen', 'Last seen'])
-    // First seen renders as a readable UTC datetime (matching the firewall
-    // adapter's detail format), not the raw epoch integer.
-    expect(e.detail).toContainEqual({ label: 'First seen', value: '2023-11-14 22:13:20' })
-    expect(e.detail.some(d => d.value === '1700000000')).toBe(false)
-    expect(e.detail).toContainEqual({ label: 'Last seen', value: '2023-11-14 22:21:40' })
-    expect(e.actions).toEqual([{ type: 'unblock-honeypot', ip: '185.220.101.44' }])
+describe('logRowsToLogEntries', () => {
+  it('takes severity and time from the server row', () => {
+    const [entry] = logRowsToLogEntries([{ category: 'firewall', severity: 'notice', at: 1_700_000_000_123, firewall: tor }], t)
+    expect([entry!.severity, entry!.at]).toEqual(['notice', 1_700_000_000_123])
+    expect(entry!.actor).toBe('203.0.113.5')
+    expect(entry!.summary).toBe('Blocked: tor, 47 hits')
+    expect(entry!.actions).toEqual([{ type: 'move-to-allowlist', ip: '203.0.113.5' }])
+    expect(entry!.detail.map(d => d.label)).toEqual(['Reason', 'Score', 'Provider', 'Country', 'Hits', 'First seen'])
+    expect(entry!.detail).toContainEqual({ label: 'Score', value: '92' })
   })
-})
 
-describe('encodeToLogEntries', () => {
-  const job = (over: Partial<import('@/api/types').BaitaiJobView>): import('@/api/types').BaitaiJobView => ({ id: 1, media_filename: 'a.mp4', backend: 'b', kind: 'video', status: 'done', progress: 100, attempts: 1, created_at: 1_700_000_000, completed_at: 1_700_000_050, ...over })
-  it('includes only terminal jobs', () => {
-    const res = { encoder_online: true, jobs: [job({ id: 1, status: 'done' }), job({ id: 2, status: 'processing' }), job({ id: 3, status: 'pending' }), job({ id: 4, status: 'failed' }), job({ id: 5, status: 'canceled' })] }
-    const out = encodeToLogEntries(res, t)
-    expect(out.map(e => e.id).sort()).toEqual(['encode:1', 'encode:4', 'encode:5'])
+  it('keeps the server row order across categories', () => {
+    const entries = logRowsToLogEntries([
+      { category: 'honeypot', severity: 'warning', at: 1, honeypot: hit },
+      { category: 'encode', severity: 'error', at: 3, encode: job },
+      { category: 'audit', severity: 'info', at: 2, audit: { id: 1, action: 'user.login', created_at: 1 } },
+      { category: 'firewall', severity: 'notice', at: 4, firewall: tor },
+    ], t)
+    expect(entries.map(entry => entry.category)).toEqual(['honeypot', 'encode', 'audit', 'firewall'])
   })
-  it('maps status to severity and uses completed_at (else created_at)', () => {
-    const res = { encoder_online: true, jobs: [job({ id: 4, status: 'failed', completed_at: null })] }
-    const [e] = encodeToLogEntries(res, t) as [LogEntry]
-    expect(e.severity).toBe('error'); expect(e.at).toBe(1_700_000_000_000)  // fell back to created_at
-    expect(e.summary).toBe('Encode job #4 failed')
-    expect(e.actions).toEqual([{ type: 'link', label: 'View in encoder queue', to: '/admin/baitai' }])
-    expect(e.detail.map(d => d.label)).toEqual(['Kind', 'Status', 'Attempts'])
+
+  it('shows honeypot detail times and offers Unblock', () => {
+    const [entry] = logRowsToLogEntries([{ category: 'honeypot', severity: 'warning', at: 1, honeypot: hit }], t) as [LogEntry]
+    expect(entry.summary).toBe('Bot tripped honeypot, 12 hits')
+    expect(entry.actor).toBe('185.220.101.44')
+    expect(entry.detail.map(d => d.label)).toEqual(['User agent', 'Hits', 'First seen', 'Last seen'])
+    expect(entry.detail).toContainEqual({ label: 'First seen', value: '2023-11-14 22:13:20' })
+    expect(entry.detail).toContainEqual({ label: 'Last seen', value: '2023-11-14 22:21:40' })
+    expect(entry.actions).toEqual([{ type: 'unblock-honeypot', ip: '185.220.101.44' }])
+  })
+
+  it('links from failed encode jobs to the encoder queue', () => {
+    const [entry] = logRowsToLogEntries([{ category: 'encode', severity: 'error', at: 1, encode: job }], t) as [LogEntry]
+    expect(entry.summary).toBe('Encode job #4 failed')
+    expect(entry.actions).toEqual([{ type: 'link', label: 'View in encoder queue', to: '/admin/baitai' }])
+    expect(entry.detail.map(d => d.label)).toEqual(['Kind', 'Status', 'Attempts'])
   })
 })
 
 describe('audit user identity', () => {
   it('shows the username as the actor and in the User field', () => {
     const row = { id: 1, user_id: 3, username: 'alice', action: 'settings.update', created_at: 1 }
-    const [entry] = auditToLogEntries([row], t) as [LogEntry]
+    const [entry] = auditEntries([row], t) as [LogEntry]
     expect(entry.actor).toBe('@alice')
     expect(entry.detail).toContainEqual({ label: 'User', value: '@alice' })
   })
 
   it('labels an unresolved user ID rather than displaying a bare number', () => {
-    const [entry] = auditToLogEntries([{ id: 1, user_id: 3, action: 'settings.update', created_at: 1 }], t) as [LogEntry]
+    const [entry] = auditEntries([{ id: 1, user_id: 3, action: 'settings.update', created_at: 1 }], t) as [LogEntry]
     expect(entry.actor).toBe('User #3')
   })
 
   it('does not call an event with no recorded user a system action', () => {
-    const entries = auditToLogEntries([
+    const entries = auditEntries([
       { id: 1, user_id: null, action: 'user.login_fail', ip_addr: '203.0.113.5', created_at: 1 },
       { id: 2, user_id: null, action: 'post.update', created_at: 1 },
     ], t)
@@ -280,8 +269,8 @@ describe('audit user identity', () => {
       ip: '203.0.113.9', account_id: 3,
     })
     const row = { id: 1, user_id: 3, username: 'alice', action: 'crawler.observation', detail, created_at: 1 }
-    expect(auditToLogEntries([row], t)[0]!.actor).toBe('@alice')
-    expect(auditToLogEntries([{ ...row, user_id: 4 }], t)[0]!.actor).toBe('User #3')
+    expect(auditEntries([row], t)[0]!.actor).toBe('@alice')
+    expect(auditEntries([{ ...row, user_id: 4 }], t)[0]!.actor).toBe('User #3')
   })
 })
 

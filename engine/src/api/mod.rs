@@ -70,6 +70,7 @@ pub mod investigations;
 pub mod invitations_handler;
 pub mod layout;
 pub mod lib_handler;
+pub mod logs_handler;
 pub mod lsp;
 pub mod media;
 pub mod media_cap_handler;

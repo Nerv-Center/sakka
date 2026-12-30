@@ -91,10 +91,44 @@ async fn a_job_whose_creator_lost_its_authority_fails_at_claim() {
     .await;
 
     let (_, token) = worker(&pool, "worker", true, "baitai").await;
+    let before = sakka_content::dates::now_seconds();
     assert!(claim_next(&pool, token, 600, &[]).await.unwrap().is_none());
     assert_eq!(
         status(&pool, id).await,
         ("failed".to_string(), Some(CREATOR_REVOKED.to_string()))
+    );
+    let ended = get(&pool, id).await.unwrap().unwrap().completed_at;
+    assert!(
+        ended.is_some_and(|t| (before..=sakka_content::dates::now_seconds()).contains(&t)),
+        "a job failed at claim records its end time"
+    );
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_failure_at_claim_is_dated_after_waiting_for_the_writer() {
+    let pool = test_database().await;
+    media(&pool, "photo.png", None, false).await;
+    let id = system_job(&pool, "photo.png").await;
+    exec(&pool, "UPDATE baitai_jobs SET authority = 'unrecorded'").await;
+    let (_, token) = worker(&pool, "worker", true, "baitai").await;
+    let writer = crate::begin_write(&pool).await.unwrap();
+    let mut claim = std::pin::pin!(claim_next(&pool, token, 600, &[]));
+    // The stored timestamp is in seconds. Poll the claim before crossing
+    // that boundary, while it cannot yet update the job.
+    tokio::select! {
+        biased;
+        _ = &mut claim => panic!("a second writer finished before the first"),
+        _ = tokio::time::sleep(std::time::Duration::from_millis(1100)) => {}
+    }
+    let released = sakka_content::dates::now_seconds();
+    writer.commit().await.unwrap();
+    assert!(claim.await.unwrap().is_none());
+    let job = get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(job.status, "failed");
+    assert!(
+        job.completed_at.is_some_and(|at| at >= released),
+        "completion was dated before the write"
     );
 }
 

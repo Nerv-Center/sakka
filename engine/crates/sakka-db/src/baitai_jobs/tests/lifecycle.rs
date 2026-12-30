@@ -81,11 +81,17 @@ async fn retry_resets_failed_job_to_pending() {
 
     // Drive to terminal failed (max_attempts=1 means one strike and it's done).
     claim_next(&pool, tid, LEASE, &[]).await.unwrap();
+    let before = sakka_content::dates::now_seconds();
     mark_failed(&pool, id, "boom", 1).await.unwrap();
     let j = get(&pool, id).await.unwrap().unwrap();
     assert_eq!(
         j.status, "failed",
         "precondition: job must be terminal failed"
+    );
+    assert!(
+        j.completed_at
+            .is_some_and(|t| (before..=sakka_content::dates::now_seconds()).contains(&t)),
+        "a failed job records its end time"
     );
 
     // retry must return true and reset all fields.
@@ -98,6 +104,48 @@ async fn retry_resets_failed_job_to_pending() {
     assert_eq!(j.progress, 0);
     assert!(j.claimed_by.is_none());
     assert!(j.last_error.is_none());
+    assert_eq!(j.completed_at, None, "a retried job has not ended");
+}
+
+#[tokio::test]
+async fn retry_clears_a_stored_end_time() {
+    let pool = test_database().await;
+    let id = enqueue_one(&pool).await;
+    sqlx::query(crate::sq(
+        "UPDATE baitai_jobs SET status = 'failed', completed_at = $1 WHERE id = $2",
+    ))
+    .bind(sakka_content::dates::now_seconds())
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(retry(&pool, id).await.unwrap());
+    let j = get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(j.status, "pending");
+    assert_eq!(j.completed_at, None, "a retried job clears its end time");
+}
+
+#[tokio::test]
+async fn a_failure_with_attempts_left_records_no_end_time() {
+    let pool = test_database().await;
+    let tid = make_token(&pool, "r2").await;
+    let id = enqueue_one(&pool).await;
+    let claim = claim_next(&pool, tid, LEASE, &[]).await.unwrap().unwrap();
+    let recorded = claim
+        .fail(Failure {
+            summary: "boom",
+            stage: "encode",
+            exit_code: None,
+            log: "",
+            max_attempts: 3,
+        })
+        .await
+        .unwrap();
+    assert!(recorded);
+    let j = get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(j.status, "pending");
+    assert_eq!(j.completed_at, None);
 }
 
 #[tokio::test]
@@ -135,11 +183,34 @@ async fn retry_is_noop_on_missing_id() {
 
 // --- Cancel tests ---
 
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn cancellation_is_dated_after_waiting_for_the_writer() {
+    let pool = test_database().await;
+    let id = enqueue_one(&pool).await;
+    let writer = crate::begin_write(&pool).await.unwrap();
+    let mut cancel = std::pin::pin!(cancel(&pool, id));
+    tokio::select! {
+        biased;
+        _ = &mut cancel => panic!("a second writer finished before the first"),
+        _ = tokio::time::sleep(std::time::Duration::from_millis(1100)) => {}
+    }
+    let released = sakka_content::dates::now_seconds();
+    writer.commit().await.unwrap();
+    assert!(cancel.await.unwrap());
+    let job = get(&pool, id).await.unwrap().unwrap();
+    assert!(
+        job.completed_at.is_some_and(|at| at >= released),
+        "cancellation was dated before the write"
+    );
+}
+
 #[tokio::test]
 async fn cancel_pending_job_returns_true_and_marks_canceled() {
     let pool = test_database().await;
     let id = enqueue_one(&pool).await;
 
+    let before = sakka_content::dates::now_seconds();
     let result = cancel(&pool, id).await.unwrap();
     assert!(result, "cancel on a pending job must return true");
 
@@ -147,6 +218,11 @@ async fn cancel_pending_job_returns_true_and_marks_canceled() {
     assert_eq!(j.status, "canceled");
     assert!(j.claimed_by.is_none(), "claimed_by must be cleared");
     assert!(j.claimed_at.is_none(), "claimed_at must be cleared");
+    assert!(
+        j.completed_at
+            .is_some_and(|t| (before..=sakka_content::dates::now_seconds()).contains(&t)),
+        "a canceled job records its end time"
+    );
 }
 
 #[tokio::test]

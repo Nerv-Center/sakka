@@ -2,19 +2,35 @@
 import { computed } from 'vue'
 import { useNavigationI18n } from '@/composables/useNavigationI18n'
 
-const props = defineProps<{ page: number; total: number; pageSize: number; label?: string }>()
+const props = defineProps<{ page: number; total: number; pageSize: number; label?: string; busy?: boolean; busyLabel?: string }>()
 const emit = defineEmits<{ 'update:page': [page: number] }>()
-const { t } = useNavigationI18n()
+const { t, locale } = useNavigationI18n()
 const last = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
+const formatter = computed(() => new Intl.NumberFormat(locale.value))
+const range = computed(() => t('range', {
+  start: formatter.value.format(props.total ? (props.page - 1) * props.pageSize + 1 : 0),
+  end: formatter.value.format(Math.min(props.page * props.pageSize, props.total)),
+  total: formatter.value.format(props.total),
+}))
+const pageOf = computed(() => t('pageOf', {
+  page: formatter.value.format(props.page),
+  total: formatter.value.format(last.value),
+}))
 </script>
 
 <template>
   <div class="list-pagination">
-    <span role="status">{{ t('range', { start: total ? (page - 1) * pageSize + 1 : 0, end: Math.min(page * pageSize, total), total }) }}{{ label ? ` ${label}` : '' }}</span>
+    <span role="status">{{ range }}{{ label ? ` ${label}` : '' }}</span>
     <div class="list-pagination-controls">
-      <button type="button" class="btn-secondary" :aria-label="t('previousPage')" :disabled="page <= 1" @click="emit('update:page', page - 1)"><span class="i-carbon-chevron-left" aria-hidden="true" /></button>
-      <span>{{ t('pageOf', { page, total: last }) }}</span>
-      <button type="button" class="btn-secondary" :aria-label="t('nextPage')" :disabled="page >= last" @click="emit('update:page', page + 1)"><span class="i-carbon-chevron-right" aria-hidden="true" /></button>
+      <button type="button" class="btn-secondary" :aria-label="t('previousPage')" :disabled="busy || page <= 1" @click="emit('update:page', page - 1)"><span class="i-carbon-chevron-left" aria-hidden="true" /></button>
+      <span :role="busy || busyLabel ? 'status' : undefined" class="inline-flex items-center gap-1.5">
+        <template v-if="busy">
+          <span class="i-carbon-renew animate-spin" aria-hidden="true" />
+          {{ busyLabel }}
+        </template>
+        <template v-else>{{ pageOf }}</template>
+      </span>
+      <button type="button" class="btn-secondary" :aria-label="t('nextPage')" :disabled="busy || page >= last" @click="emit('update:page', page + 1)"><span class="i-carbon-chevron-right" aria-hidden="true" /></button>
     </div>
   </div>
 </template>

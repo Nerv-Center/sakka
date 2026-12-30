@@ -12,7 +12,7 @@ import { useTabs } from 'mood-web/vue'
  * A tab with `to` is a router link: a click or Enter follows the link itself (and so does a middle click), and
  * `update:modelValue` is emitted only for a choice made with the arrow keys, Home or End.
  */
-export interface TabBarTab { id: string; label: string; count?: number; domId?: string; testId?: string; controls?: string; to?: RouteLocationRaw }
+export interface TabBarTab { id: string; label: string; count?: number | string; domId?: string; testId?: string; controls?: string; to?: RouteLocationRaw }
 
 const props = defineProps<{ modelValue: string; tabs: TabBarTab[]; label: string; size?: 'sm' }>()
 const emit = defineEmits<{ 'update:modelValue': [id: string] }>()

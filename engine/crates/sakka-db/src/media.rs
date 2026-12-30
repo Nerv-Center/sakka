@@ -77,10 +77,18 @@ pub async fn find<'e>(
 /// Replaces an N-query loop (`find` per filename) with one query per chunk —
 /// used by the bulk media operations (delete / download-zip / move / migrate).
 pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<String, MediaRow>> {
-    let mut out: HashMap<String, MediaRow> = HashMap::new();
     if filenames.is_empty() {
-        return Ok(out);
+        return Ok(HashMap::new());
     }
+    let mut connection = pool.acquire().await?;
+    find_many_in(&mut connection, filenames).await
+}
+
+pub(crate) async fn find_many_in(
+    connection: &mut <crate::Db as sqlx::Database>::Connection,
+    filenames: &[String],
+) -> Result<HashMap<String, MediaRow>> {
+    let mut out = HashMap::new();
     // `filename` is the primary key — one bind per name.  Chunk well under
     // SQLite's default 999-variable statement ceiling.
     for chunk in filenames.chunks(500) {
@@ -94,7 +102,7 @@ pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<Stri
         for name in chunk {
             query = query.bind(name);
         }
-        for row in query.fetch_all(pool).await? {
+        for row in query.fetch_all(&mut *connection).await? {
             out.insert(row.filename.clone(), row);
         }
     }

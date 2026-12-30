@@ -49,6 +49,9 @@ fixtures! {
     audit: "/admin/audit" => |_| vec![
         Case::shows("/admin/audit", Actor::Owner, item(Kind::Published, Space::Private)),
     ];
+    logs: "/admin/logs" => |_| vec![
+        Case::shows("/admin/logs?category=audit&days=90", Actor::Owner, item(Kind::Published, Space::Private)),
+    ];
     audit_user: "/admin/audit/user/{id}" => |world| vec![
         Case::shows(format!("/admin/audit/user/{}", world.id(Actor::Owner)), Actor::Owner, item(Kind::Published, Space::Private)),
     ];

@@ -10,8 +10,7 @@
 //               call it, so this reuses the one endpoint already proven to
 //               log an entry (space_invite_policy_handler::set_invite_policy,
 //               action SPACE_CEILING_UPDATE) instead.
-//   - encode:   seedBaitaiJobs (existing precedent) with a terminal status —
-//               logs/adapters.ts only surfaces done/failed/canceled jobs.
+//   - encode:   seedBaitaiJobs with a terminal status.
 //   - firewall: seedConnectionLog (new helper in _helpers.ts) — a raw INSERT
 //               into the separate firewall.sqlite, columns verified against
 //               firewall-migrations-sqlite/0002_connection_log.sql.
@@ -41,8 +40,7 @@ test.describe('Unified Logs page', () => {
     // destabilize a sibling spec file sharing this worker's server.
     await raiseRoleCeiling('example', 'space-admin')
 
-    // Encode: only terminal-status jobs surface in the encode log category
-    // (see logs/adapters.ts's ENCODE_TERMINAL_STATUSES).
+    // Encode: only terminal-status jobs surface in the encode log category.
     seedBaitaiJobs([{
       media_filename: ENCODE_FILE,
       space: 'example',
@@ -60,8 +58,8 @@ test.describe('Unified Logs page', () => {
       completed_at: Math.floor(Date.now() / 1000) - 60,
     }])
 
-    // Firewall: reason 'reputation' maps to severity 'error' (logs/adapters.ts
-    // firewallSeverity) and carries the move-to-allowlist action.
+    // Firewall: reason 'reputation' maps to 'error' and carries the move-to-allowlist action.
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
     seedConnectionLog([{
       ip: FIREWALL_IP,
       reason: 'reputation',
@@ -69,6 +67,8 @@ test.describe('Unified Logs page', () => {
       provider: 'e2e-test-provider',
       country: 'DE',
       hits: 3,
+      first_seen: nowIso,
+      last_seen: nowIso,
     }])
 
     // Honeypot: rounds out all four categories and provides an unblock action.
@@ -254,5 +254,74 @@ test.describe('Unified Logs page', () => {
     expect(allowRes.ok()).toBe(true)
     const allowed = await allowRes.json() as { entries: Array<{ ip: string }> }
     expect(allowed.entries.some(e => e.ip === FIREWALL_IP)).toBe(true)
+  })
+})
+
+test.describe('Logs pages', () => {
+  test.describe.configure({ mode: 'serial' })
+
+  const PAGED_LOGS = LOGS + '?category=honeypot&search=e2e-paging'
+  const AGENT = 'e2e-paging/1.0'
+  const ROWS = '[data-row-key]'
+  const NEWEST = '198.51.100.159'
+  const OLDEST = '198.51.100.100'
+  const AFTER_OPEN = '198.51.100.160'
+
+  test.beforeAll(() => {
+    const start = Math.floor(Date.now() / 1000) - 600
+    seedHoneypotHits(Array.from({ length: 60 }, (_, index) => ({
+      ip: '198.51.100.' + (100 + index), user_agent: AGENT,
+      first_seen: start + index, last_seen: start + index,
+    })))
+  })
+
+  test('page 2 shows older entries than page 1', async ({ page }) => {
+    await page.goto(PAGED_LOGS)
+    const rows = page.locator(ROWS)
+    await expect(rows).toHaveCount(50)
+    await expect(rows.first()).toContainText(NEWEST)
+    await expect(page.getByText('1–50 of 60 log entries')).toBeVisible()
+    const firstKeys = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-row-key')))
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(rows).toHaveCount(10)
+    await expect(rows.last()).toContainText(OLDEST)
+    const secondKeys = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-row-key')))
+    expect(secondKeys.filter(key => firstKeys.includes(key))).toEqual([])
+  })
+
+  test('changing the severity goes back to page 1', async ({ page }) => {
+    await page.goto(PAGED_LOGS)
+    const rows = page.locator(ROWS)
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(rows).toHaveCount(10)
+    await page.locator('.select-trigger').first().click()
+    await page.getByTestId('ms-option').filter({ hasText: 'Warning' }).click()
+    await expect(page.getByText('Page 1 of 2')).toBeVisible()
+    await expect(rows.first()).toContainText(NEWEST)
+  })
+
+  test('an entry added after opening an oldest-first list appears only in a fresh list', async ({ page }) => {
+    await page.goto(PAGED_LOGS)
+    const rows = page.locator(ROWS)
+    await expect(rows).toHaveCount(50)
+    await page.getByRole('button', { name: 'Time', exact: true }).click()
+    await expect(rows.first()).toContainText(OLDEST)
+    const firstKeys = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-row-key')))
+    // The test runner and worker server share a clock. Wait for a later whole
+    // second than the opened list, as the database stores honeypot times in seconds.
+    const openedAtSecond = Math.floor(Date.now() / 1000)
+    await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(openedAtSecond)
+    const timestamp = Math.floor(Date.now() / 1000)
+    seedHoneypotHits([{ ip: AFTER_OPEN, user_agent: AGENT, first_seen: timestamp, last_seen: timestamp }])
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(rows).toHaveCount(10)
+    await expect(rows.last()).toContainText(NEWEST)
+    const secondKeys = await rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-row-key')))
+    expect(secondKeys.filter(key => firstKeys.includes(key))).toEqual([])
+    expect(secondKeys).not.toContain('honeypot:' + AFTER_OPEN)
+
+    await page.reload()
+    await expect(page.getByText('1–50 of 61 log entries')).toBeVisible()
+    await expect(rows.first()).toContainText(AFTER_OPEN)
   })
 })
