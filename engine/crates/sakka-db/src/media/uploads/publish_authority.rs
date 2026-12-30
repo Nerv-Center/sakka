@@ -6,10 +6,7 @@
 //! sign-out, a revoked token, a disabled account or a lost space role to
 //! finish before the file is published, so publishing checks the same again.
 
-use super::{
-    Claim, ClaimAdmission, UploadActor, current_uploader, lock_publication_accounts,
-    write_publication,
-};
+use super::{Claim, ClaimAdmission, UploadActor, accounts, current_uploader, write_publication};
 use crate::media::MediaRow;
 use anyhow::Result;
 
@@ -52,13 +49,7 @@ pub async fn publish_authorized(
         UploadActor::Personal { user_id, .. } => Some(user_id),
     };
     let mut tx = crate::begin_write(&claim.pool).await?;
-    // The check below locks the account for writing. Taken after the weaker
-    // lock of `lock_publication_accounts`, that lock would deadlock with a
-    // deletion of the account.
-    if let Some(user_id) = requester {
-        crate::grant_authority::lock_user(&mut tx, user_id).await?;
-    }
-    let requester = lock_publication_accounts(&mut tx, &claim, row, requester).await?;
+    let requester = accounts::lock(&mut tx, &claim.token, requester).await?;
     let refusal = match current_uploader(&mut tx, actor, &row.filename).await? {
         Ok(current) if current.scoped_private && !row.is_private && !private_allowed => {
             UploadRefusal::SpaceBecamePrivate

@@ -3,6 +3,7 @@
 use super::*;
 use crate::media::upload_limits::UploadLimits;
 
+mod account_delete;
 mod publish_authority;
 
 async fn owner(pool: &Pool, name: &str) -> i64 {
@@ -842,13 +843,12 @@ async fn claim_transaction_names_no_account_once_its_account_is_deleted() {
     );
 }
 
-/// Publishing an upload locks its owner's and its requester's account rows;
-/// the expired-session sweep locks every account it sweeps in id order. With
-/// the requester's id below the owner's and both swept, the two must not
-/// deadlock, in either start order.
+/// Publishing an upload locks the account rows of its requester and its owner;
+/// the expired-session sweep locks the accounts it sweeps and leaves out those
+/// in use. With both swept, the two must not deadlock, in either start order.
 #[cfg(feature = "postgres")]
 #[tokio::test]
-async fn upload_publication_and_the_session_sweep_lock_accounts_in_one_order() {
+async fn upload_publication_and_the_session_sweep_do_not_deadlock() {
     use std::sync::Arc;
     const ROUNDS: usize = 200;
     let pool = crate::test_support::pool().await;

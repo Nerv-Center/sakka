@@ -1115,11 +1115,10 @@ async fn migrate_owned(
         )
         .await;
 
-        // Update DB to point to new backend, after rechecking the caller where
-        // the migration commits. The claim stays held until the source copy
-        // is gone, so it is released after the commit, not in it.
+        // Record the new storage, after rechecking the caller. The claim stays
+        // held until the source copy is gone: it is released after the commit.
         let metadata_result: anyhow::Result<Result<sakka_db::WriteTransaction, ApiError>> = async {
-            let mut tx = claim.transaction().await?;
+            let (mut tx, _) = claim.begin_naming(auth_user.account_id()).await?;
             let authority = sakka_db::media::uploads::authorize_mutation(
                 &mut tx,
                 actor,
@@ -1130,6 +1129,7 @@ async fn migrate_owned(
             if let Some(error) = super::operations::refusal(authority) {
                 return Ok(Err(error));
             }
+            claim.verify(&mut tx).await?;
             sakka_db::media::upsert(
                 &mut **tx,
                 &sakka_db::media::MediaRow {

@@ -441,7 +441,7 @@ async fn set_media_tags_owned(
     )
     .await?;
     claim.storage_confirmed();
-    let mut tx = sakka_db::begin_write(&state.pool).await?;
+    let (mut tx, _) = claim.begin_naming(Some(auth_user.id)).await?;
     let rejection = super::operations::refusal(
         sakka_db::media::uploads::authorize_mutation(
             &mut tx,

@@ -238,6 +238,29 @@ async fn own_media_delete_races_user_delete() {
     .await;
 }
 
+/// The last steps of an upload do not hold the project's lock, which keeps the
+/// other changes to a file and the deletion apart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "slow account-delete race; run with --include-ignored"]
+async fn own_upload_races_user_delete() {
+    run(
+        "media upload",
+        async |_: &Race, round: usize, order: &str, _: i64, session: &str| {
+            let body = format!(
+                "--part\r\nContent-Disposition: form-data; name=\"file\"; \
+                 filename=\"lock-{order}-{round}.pdf\"\r\nContent-Type: application/pdf\r\n\r\n\
+                 %PDF-1.4 {order} {round}\r\n--part--\r\n"
+            );
+            Request::post("/media")
+                .header("cookie", format!("sakka_session={session}"))
+                .header("content-type", "multipart/form-data; boundary=part")
+                .body(Body::from(body))
+                .unwrap()
+        },
+    )
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "slow account-delete race; run with --include-ignored"]
 async fn category_create_races_user_delete() {

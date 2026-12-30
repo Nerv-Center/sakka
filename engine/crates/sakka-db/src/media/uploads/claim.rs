@@ -2,6 +2,7 @@
 //! ends. A claim dropped before it ended records its outcome as unknown unless
 //! the operation confirmed that no storage request is open.
 
+use super::accounts;
 use crate::{Db, Pool, WriteTransaction};
 use anyhow::{Context, Result, ensure};
 use sqlx::Transaction;
@@ -83,29 +84,41 @@ impl Claim {
     /// Lock and verify every claim before changing application metadata.
     /// Waits in the write queue with other claim operations; see `begin_write`.
     pub async fn transaction(&self) -> Result<WriteTransaction> {
-        let mut tx = crate::begin_write(&self.pool).await?;
-        self.verify(&mut tx).await?;
-        Ok(tx)
+        Ok(self.transaction_naming(None).await?.0)
     }
 
-    /// Like [`Self::transaction`], to record a move.
+    /// Like [`Self::transaction`], to record a move. It holds the publication
+    /// queue, which the deletion of an account takes first, so it needs no
+    /// [`accounts::lock`].
     pub async fn move_transaction(&self) -> Result<crate::media::rename::Recording> {
         let mut tx = crate::media::rename::begin(&self.pool).await?;
         self.verify(&mut tx).await?;
         Ok(tx)
     }
 
-    /// Like [`Self::transaction`], for metadata changes that write an audit
-    /// row naming `actor`. Returns the id the row names, `None` when that
-    /// account was deleted after the claim was taken: the claim still
-    /// finishes the work it authorized. See [`crate::audit::lock_actor`].
+    /// Like [`Self::transaction`], for metadata changes that name `actor`.
+    /// Returns the id to name, `None` when that account was deleted after the
+    /// claim was taken: the claim still finishes the work it authorized. See
+    /// [`accounts::lock`].
     pub async fn transaction_naming(
         &self,
         actor: Option<i64>,
     ) -> Result<(WriteTransaction, Option<i64>)> {
-        let mut tx = crate::begin_write(&self.pool).await?;
-        let actor = crate::audit::lock_actor(&mut tx, actor).await?;
+        let (mut tx, actor) = self.begin_naming(actor).await?;
         self.verify(&mut tx).await?;
+        Ok((tx, actor))
+    }
+
+    /// Like [`Self::transaction_naming`], for a caller that checks the rights
+    /// of `actor` again and calls [`Self::verify`] after that. The check locks
+    /// the space of the file, and taking a claim locks the space before the
+    /// claim's row as well.
+    pub async fn begin_naming(
+        &self,
+        actor: Option<i64>,
+    ) -> Result<(WriteTransaction, Option<i64>)> {
+        let mut tx = crate::begin_write(&self.pool).await?;
+        let actor = accounts::lock(&mut tx, &self.token, actor).await?;
         Ok((tx, actor))
     }
 
@@ -296,6 +309,7 @@ async fn put_back(
     left: Option<Left>,
 ) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
+    accounts::lock(&mut tx, token, None).await?;
     for name in open_before {
         sqlx::query(crate::sq(
             "UPDATE media_uploads SET verified = TRUE, backend = NULL
@@ -329,6 +343,7 @@ async fn put_back(
 /// is unknown, over the names it has not released.
 async fn mark_uncertain(pool: &Pool, token: &str) -> Result<()> {
     let mut tx = crate::begin_write(pool).await?;
+    accounts::lock(&mut tx, token, None).await?;
     sqlx::query(crate::sq(
         "UPDATE media_uploads SET pending = FALSE, verified = FALSE,
          retain_authority = TRUE, own_versions_only = FALSE

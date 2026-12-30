@@ -854,7 +854,7 @@ async fn set_visibility_owned(
         .await;
     // The public flag is the final security boundary, so recheck the
     // credential under its row lock before verifying and releasing the claim.
-    let mut tx = sakka_db::begin_write(&state.pool).await?;
+    let (mut tx, _) = claim.begin_naming(Some(auth_user.id)).await?;
     let rejection = operations::refusal(
         sakka_db::media::uploads::authorize_visibility(
             &mut tx,
