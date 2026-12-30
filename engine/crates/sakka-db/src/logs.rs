@@ -241,24 +241,6 @@ impl LogReader {
         Ok(())
     }
 
-    /// Capture the last audit ID to bound pages for the current list.
-    pub async fn audit_max_id(&mut self) -> anyhow::Result<i64> {
-        let query = sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM audit_log");
-
-        #[cfg(feature = "sqlite")]
-        {
-            Ok(query.fetch_one(&self.pool).await?)
-        }
-
-        #[cfg(feature = "postgres")]
-        {
-            let mut savepoint = crate::savepoint(&mut self.tx).await?;
-            let id = query.fetch_one(&mut *savepoint).await?;
-            savepoint.commit().await?;
-            Ok(id)
-        }
-    }
-
     #[cfg(all(test, feature = "postgres"))]
     pub(crate) fn connection(&mut self) -> &mut sqlx::PgConnection {
         &mut self.tx

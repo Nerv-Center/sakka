@@ -285,7 +285,7 @@ fn log_pages(criterion: &mut Criterion) {
         let actor = seed_content(&main, until).await;
         seed_firewall(&firewall_pool, until).await;
         let mut reader = LogReader::begin(&main).await.unwrap();
-        let max_id = reader.audit_max_id().await.unwrap();
+        let max_id = reader.audit_max_id(actor).await.unwrap();
         reader.finish().await.unwrap();
         (main, firewall_pool, actor, max_id)
     });

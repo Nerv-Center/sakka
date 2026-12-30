@@ -43,6 +43,24 @@ fn push_filter(
 }
 
 impl LogReader {
+    /// The newest audit ID the actor may see, or 0, to bound the pages of the
+    /// current list. The newest ID of all would tell how many events are hidden.
+    pub async fn audit_max_id(&mut self, actor: i64) -> anyhow::Result<i64> {
+        let mut query = visible_select("a.id", actor);
+        query.push(" ORDER BY a.id DESC LIMIT 1");
+        let query = query.build_query_scalar::<i64>();
+        #[cfg(feature = "sqlite")]
+        let id = query.fetch_optional(&self.pool).await?;
+        #[cfg(feature = "postgres")]
+        let id = {
+            let mut savepoint = crate::savepoint(&mut self.tx).await?;
+            let id = query.fetch_optional(&mut *savepoint).await?;
+            savepoint.commit().await?;
+            id
+        };
+        Ok(id.unwrap_or(0))
+    }
+
     pub async fn audit_page(
         &mut self,
         actor: i64,

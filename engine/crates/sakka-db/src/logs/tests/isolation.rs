@@ -79,7 +79,7 @@ async fn an_encoding_access_error_does_not_poison_other_log_reads() {
         .unwrap();
     let mut reader = LogReader::begin(&pool).await.unwrap();
     assert!(reader.media(&["blog/missing.png".into()]).await.is_err());
-    reader.audit_max_id().await.unwrap();
+    reader.audit_max_id(7).await.unwrap();
     reader.finish().await.unwrap();
     crate::test_support::cleanup(pool).await;
 }

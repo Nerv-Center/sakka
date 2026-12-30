@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use super::{get, setup, visible_encode_job};
-use crate::api::logs_handler::token::{ListToken, encode_cursor, encode_list, params_hash};
+use crate::api::logs_handler::token::{
+    ListToken, decode_list, encode_cursor, encode_list, params_hash,
+};
 use crate::api::rbac_http_test::{create_test_user, get_request, seed_post_with_file, seed_space};
 
 fn files(body: &Value) -> Vec<&str> {
@@ -197,4 +199,34 @@ async fn a_forged_list_and_cursor_show_no_private_rows() {
     let entries = body["entries"].to_string();
     assert!(entries.contains("blog/general/open"), "{body}");
     assert!(!entries.contains("vault"), "{body}");
+}
+
+#[tokio::test]
+async fn the_list_does_not_tell_of_events_the_actor_cannot_see() {
+    let f = setup().await;
+    let now = sakka_content::dates::now_seconds();
+    seed_space(&f.state.pool, f.tmp.path(), "vault", "private").await;
+    let bound = async || {
+        let body = f.ok("category=audit").await;
+        let now = sakka_content::dates::now().as_millisecond();
+        decode_list(body["list"].as_str().unwrap(), now)
+            .unwrap()
+            .audit_max_id
+    };
+    let visible = f.audit(now - 10).await;
+    assert_eq!(bound().await, visible);
+    sakka_db::audit::log(
+        &f.state.pool,
+        None,
+        "post.update",
+        Some("post"),
+        Some("vault/general/secret"),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(bound().await, visible, "the list tells of a hidden event");
+    let newer = f.audit(now - 5).await;
+    assert_eq!(bound().await, newer);
 }

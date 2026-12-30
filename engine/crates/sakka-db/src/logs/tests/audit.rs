@@ -270,7 +270,7 @@ async fn audit_count_adds_instance_rows_to_checked_rows() {
     }
     let mut reader = LogReader::begin(&pool).await.unwrap();
     let r = &mut reader;
-    let f = filter(r.audit_max_id().await.unwrap());
+    let f = filter(r.audit_max_id(7).await.unwrap());
     for (actor, expected) in [(7, 4), (8, 3)] {
         assert_eq!(r.audit_count(actor, &f).await.unwrap(), expected);
         assert_eq!(
@@ -292,5 +292,21 @@ async fn audit_reads_nothing_for_a_severity_it_cannot_have() {
     let r = &mut reader;
     assert!(page(r, 7, f, LogOrder::Asc, None, 1).await.is_empty());
     assert_eq!(r.audit_count(7, &f).await.unwrap(), 0);
+    reader.finish().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_audit_bound_is_the_newest_event_the_actor_may_see() {
+    let pool = crate::test_support::pool().await;
+    let mut reader = LogReader::begin(&pool).await.unwrap();
+    assert_eq!(reader.audit_max_id(7).await.unwrap(), 0);
+    reader.finish().await.unwrap();
+
+    let shared = insert(&pool, T, "").await;
+    let own = insert(&pool, T - 5, "user:7").await;
+    insert(&pool, T, "*").await;
+    let mut reader = LogReader::begin(&pool).await.unwrap();
+    assert_eq!(reader.audit_max_id(7).await.unwrap(), own);
+    assert_eq!(reader.audit_max_id(8).await.unwrap(), shared);
     reader.finish().await.unwrap();
 }

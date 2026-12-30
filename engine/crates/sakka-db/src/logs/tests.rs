@@ -149,33 +149,6 @@ fn a_severity_filter_skips_sources_it_cannot_match() {
     assert_eq!(encode_statuses(&[]), ["done", "canceled", "failed"]);
 }
 
-#[tokio::test]
-async fn the_reader_reads_the_newest_audit_id() {
-    let pool = crate::test_support::pool().await;
-    use crate::test_support::logs::{AuditSeed, audit_row};
-    audit_row(
-        &pool,
-        AuditSeed {
-            action: "a",
-            created_at: 1,
-            ..Default::default()
-        },
-    )
-    .await;
-    let second = audit_row(
-        &pool,
-        AuditSeed {
-            action: "b",
-            created_at: 2,
-            ..Default::default()
-        },
-    )
-    .await;
-    let mut reader = LogReader::begin(&pool).await.unwrap();
-    assert_eq!(reader.audit_max_id().await.unwrap(), second);
-    reader.finish().await.unwrap();
-}
-
 #[cfg(feature = "postgres")]
 #[tokio::test]
 async fn the_reader_runs_read_only_without_jit() {

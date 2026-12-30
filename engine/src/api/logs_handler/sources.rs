@@ -207,11 +207,13 @@ pub(super) async fn read(
         LogCategory::Encode => hub.is_none(),
         _ => true,
     };
-    if active.iter().any(needs_reader) {
+    // Later requests of this list may ask for audit events, so it needs their
+    // bound whatever this one asks for. Without the bound it leaves them out.
+    if opening || active.iter().any(needs_reader) {
         match LogReader::begin(&state.pool).await {
             Ok(mut reader) => {
-                if opening && active.contains(&LogCategory::Audit) {
-                    match reader.audit_max_id().await {
+                if opening {
+                    match reader.audit_max_id(actor.id).await {
                         Ok(id) => list.audit_max_id = id,
                         Err(error) => results.fail(LogCategory::Audit, &error),
                     }
@@ -219,8 +221,11 @@ pub(super) async fn read(
                 sources.reader = Some(reader);
             }
             Err(error) => {
-                for &category in active.iter().filter(|c| needs_reader(c)) {
-                    results.fail(category, &error);
+                for category in LogCategory::ALL {
+                    let read = active.contains(&category) && needs_reader(&category);
+                    if read || (opening && category == LogCategory::Audit) {
+                        results.fail(category, &error);
+                    }
                 }
             }
         }

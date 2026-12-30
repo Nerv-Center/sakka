@@ -109,3 +109,22 @@ async fn only_requested_sources_are_read_and_all_failing_returns_500() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(!error.to_string().contains("connection_log"));
 }
+
+#[tokio::test]
+async fn a_list_that_opens_without_its_audit_bound_leaves_audit_out() {
+    let f = setup().await;
+    f.all_sources(now_seconds() - 10).await;
+    sqlx::query("ALTER TABLE audit_log RENAME TO audit_log_away")
+        .execute(&f.state.pool)
+        .await
+        .unwrap();
+    let body = f.ok("q=mk-77&category=firewall").await;
+    assert_eq!(
+        categories(body["entries"].as_array().unwrap()),
+        ["firewall"]
+    );
+    assert_eq!(body["failed"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body["failed"][0]["category"], "audit");
+    let list = token::decode_list(body["list"].as_str().unwrap(), now().as_millisecond()).unwrap();
+    assert_eq!(list.skip, [LogCategory::Audit]);
+}

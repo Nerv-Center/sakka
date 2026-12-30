@@ -179,3 +179,22 @@ async fn invalid_filters_and_mismatched_cursors_are_bad_requests() {
         assert!(body["error"].is_string(), "{body}");
     }
 }
+
+#[tokio::test]
+async fn a_list_opened_for_one_category_reads_the_others() {
+    let f = setup().await;
+    f.all_sources(now_seconds() - 10).await;
+    let first = f.ok("category=firewall&q=mk-77").await;
+    assert_eq!(
+        categories(first["entries"].as_array().unwrap()),
+        ["firewall"]
+    );
+    let list = first["list"].as_str().unwrap();
+    for category in ["audit", "honeypot", "encode"] {
+        let body = f
+            .ok(&format!("category={category}&q=mk-77&list={list}"))
+            .await;
+        assert_eq!(categories(body["entries"].as_array().unwrap()), [category]);
+        assert_eq!(body["total"], 1);
+    }
+}
