@@ -112,6 +112,7 @@ function isCountMissing() {
   return LOG_CATEGORIES.some(({ key }) => storedCount(key) == null)
 }
 
+const hasFailedSource = computed(() => Object.keys(failedSources.value).length > 0)
 const storedTotal = computed(() => {
   const counts = LOG_CATEGORIES.map(({ key }) => storedCount(key)).filter((count): count is number => count != null)
   return counts.length ? counts.reduce((sum, count) => sum + count, 0) : undefined
@@ -330,7 +331,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
         @action="onAction"
         @update:order="order = $event"
       >
-        <template v-if="!shown" #empty>
+        <template v-if="!shown || (!storedTotal && hasFailedSource)" #empty>
           <LoadingPlaceholder v-if="pending" role="status" :text="t('pages.logsPage.loading')" />
         </template>
         <template #toolbar>
