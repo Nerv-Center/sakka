@@ -161,16 +161,38 @@ pub fn find(scope: SettingScope, key: &str) -> Option<&'static SettingDef> {
     MANIFEST.iter().find(|d| d.scope == scope && d.key == key)
 }
 
-/// Validates `site.custom_snippets` / `site.nav_links`: the stored string
-/// must itself be a JSON-encoded array — matches the current
-/// `update_settings` handling, which `serde_json::from_str`s the payload
-/// into a `Vec<serde_json::Value>` before persisting it.
+/// Validates `site.custom_snippets`: the stored string must itself be a
+/// JSON-encoded array — matches the current `update_settings` handling, which
+/// `serde_json::from_str`s the payload into a `Vec<serde_json::Value>` before
+/// persisting it.
 fn json_array(v: &serde_json::Value) -> Result<(), String> {
+    parse_json_array(v).map(|_| ())
+}
+
+fn parse_json_array(v: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
     let s = v.as_str().ok_or("expected a JSON-encoded string")?;
-    let parsed: serde_json::Value =
-        serde_json::from_str(s).map_err(|e| format!("invalid JSON: {e}"))?;
-    if !parsed.is_array() {
-        return Err("expected a JSON array".into());
+    match serde_json::from_str(s).map_err(|e| format!("invalid JSON: {e}"))? {
+        serde_json::Value::Array(items) => Ok(items),
+        _ => Err("expected a JSON array".into()),
+    }
+}
+
+/// Validates `site.nav_links`: a JSON-encoded array like [`json_array`], where
+/// each link leads to a path of this site or has a scheme that opens a page, a
+/// mail or a call. Every page writes the address into `href`, where another
+/// scheme can run script.
+fn nav_links(v: &serde_json::Value) -> Result<(), String> {
+    for (index, link) in parse_json_array(v)?.iter().enumerate() {
+        let Some(url) = link.get("url").and_then(|url| url.as_str()) else {
+            continue;
+        };
+        if sakka_content::page_document::validate_url(url, false).is_err() {
+            return Err(format!(
+                "link {} must be a path on this site or start with https://, http://, \
+                 mailto: or tel:",
+                index + 1
+            ));
+        }
     }
     Ok(())
 }
