@@ -33,11 +33,6 @@ interface PageRequest {
   mode: 'open' | 'filter' | 'next' | 'refresh'
 }
 
-interface PageRead {
-  controller: AbortController
-  removedHoneypotEntries: Set<string>
-}
-
 const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -147,11 +142,11 @@ function selectCategory(id: string) {
 const pending = shallowRef<PageRequest>()
 const busy = ref(false)
 const pageError = shallowRef<{ operation: PageRequest; detail: string }>()
-let currentRead: PageRead | undefined
+let currentRead: AbortController | undefined
 
 onBeforeUnmount(() => {
   clearTimeout(searchTimer)
-  currentRead?.controller.abort()
+  currentRead?.abort()
   pages.value = []
 })
 
@@ -161,8 +156,8 @@ function showPage(index: number) {
 }
 
 async function loadPage(operation: PageRequest) {
-  currentRead?.controller.abort()
-  const read: PageRead = { controller: new AbortController(), removedHoneypotEntries: new Set() }
+  currentRead?.abort()
+  const read = new AbortController()
   currentRead = read
   pending.value = operation
   pageError.value = undefined
@@ -173,7 +168,7 @@ async function loadPage(operation: PageRequest) {
 
   const { index, params, mode } = operation
   try {
-    const { signal } = read.controller
+    const { signal } = read
     // The server counts only when a request has no cursor.
     const counted = params.totals && params.cursor
       ? await listLogs({ ...params, cursor: undefined }, signal)
@@ -187,7 +182,7 @@ async function loadPage(operation: PageRequest) {
     for (const answer of counted ? [counted, response] : [response]) {
       if (answer.totals != null) {
         totals.value = answer.totals
-        if (!read.removedHoneypotEntries.size) areCountsOutdated = false
+        areCountsOutdated = false
       }
       if (answer.total != null) matchedTotal.value = answer.total
       for (const { category, error } of answer.failed) failedSources.value[category] = error
@@ -205,7 +200,7 @@ async function loadPage(operation: PageRequest) {
     delete pageParams.totals
     const page = {
       request: mode === 'refresh' ? pages.value[index]?.request ?? pageParams : pageParams,
-      entries: logRowsToLogEntries(response.entries, tr).filter(entry => !read.removedHoneypotEntries.has(entry.id)),
+      entries: logRowsToLogEntries(response.entries, tr),
       nextCursor: response.next_cursor ?? null,
     }
     pages.value = [...pages.value.slice(0, index), page]
@@ -214,7 +209,7 @@ async function loadPage(operation: PageRequest) {
       : index * PAGE_SIZE + response.entries.length
     if (index !== pageIndex.value) showPage(index)
   } catch (error: unknown) {
-    if (!read.controller.signal.aborted) pageError.value = { operation, detail: toErrorMessage(error, '') }
+    if (!read.signal.aborted) pageError.value = { operation, detail: toErrorMessage(error, '') }
   } finally {
     clearTimeout(timer)
     if (currentRead === read) {
@@ -267,6 +262,11 @@ function removeCachedEntry(id: string) {
     : page)
 }
 
+function refreshWithCounts(index: number) {
+  const params = { ...pages.value[index]!.request, list: latestList, totals: true }
+  return loadPage({ index, params, mode: 'refresh' })
+}
+
 async function onAction({ action, entry }: { action: LogAction; entry: LogEntry }) {
   if (action.type === 'unblock-honeypot' && pendingHoneypotIps.value.has(action.ip)) return
   actionError.value = ''
@@ -284,14 +284,12 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
     try {
       await unblockHoneypot(action.ip)
       areCountsOutdated = true
-      // A filter request already in flight may have read the hit before deletion.
-      currentRead?.removedHoneypotEntries.add(entry.id)
       removeCachedEntry(entry.id)
       const index = pages.value.findIndex(cached => cached.request === page.request)
-      if (index >= 0 && latestList) {
-        const params = { ...page.request, list: latestList, totals: true }
-        await loadPage({ index, params, mode: 'refresh' })
-      }
+      if (index >= 0) await refreshWithCounts(index)
+      // A request already in flight may have read the hit before deletion.
+      else if (pending.value) await loadPage({ ...pending.value, params: { ...pending.value.params, totals: true } })
+      else if (shown.value) await refreshWithCounts(pageIndex.value)
     } catch (error: unknown) {
       actionError.value = toErrorMessage(error, 'Could not unblock honeypot IP. Try again.')
     } finally {

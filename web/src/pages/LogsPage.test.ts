@@ -370,9 +370,9 @@ describe('Logs server pages', () => {
     expect(wrapper.find('[data-row-key="honeypot:' + ip + '"]').exists()).toBe(false)
   })
 
-  it.each(['while the address is unblocked', 'while the page reloads'])(
-    'asks for counts again after unblocking when the filters change %s',
-    async moment => {
+  it.each(['has loaded', 'is still loading'])(
+    'asks for counts once the address is unblocked when the list of another tab %s',
+    async list => {
       const ip = '198.51.100.4'
       const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
       let finishUnblock!: (result: { removed: boolean }) => void
@@ -383,26 +383,65 @@ describe('Logs server pages', () => {
       await flushPromises()
       await wrapper.get('[data-row-key="honeypot:' + ip + '"]').trigger('click')
       await wrapper.get('[data-testid="log-action"]').trigger('click')
-      if (moment === 'while the address is unblocked') {
-        await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
-        await flushPromises()
-        finishUnblock({ removed: true })
-        await flushPromises()
-      } else {
-        request.mockReturnValueOnce(pendingResponse().promise)
-        finishUnblock({ removed: true })
-        await flushPromises()
-      }
-      request.mockResolvedValue(response({ totals: { audit: 2914, firewall: 0, honeypot: 117, encode: 19 } }))
-      await wrapper.get('[data-testid="logs-tab-encode"]').trigger('click')
-      await flushPromises()
-      expect(request).toHaveBeenLastCalledWith({ ...first, category: 'encode', totals: true }, expect.any(AbortSignal))
-      expect(wrapper.get('[data-testid="logs-tab-honeypot"]').text()).toBe('Honeypot 117')
+      request.mockResolvedValue(response({ totals: null }))
+      if (list === 'is still loading') request.mockReturnValueOnce(pendingResponse().promise)
       await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
       await flushPromises()
-      expect(request).toHaveBeenLastCalledWith({ ...first, category: 'audit' }, expect.any(AbortSignal))
+      request.mockResolvedValue(response({ totals: { audit: 2914, firewall: 0, honeypot: 117, encode: 19 } }))
+      finishUnblock({ removed: true })
+      await flushPromises()
+      expect(request).toHaveBeenLastCalledWith(
+        { ...first, category: 'audit', totals: true, ...(list === 'has loaded' ? { list: 'L1' } : {}) },
+        expect.any(AbortSignal),
+      )
+      expect(wrapper.get('[data-testid="logs-tab-honeypot"]').text()).toBe('Honeypot 117')
+      expect(wrapper.text()).toContain('Page 1 of')
+      expect(wrapper.find('[data-row-key="honeypot:' + ip + '"]').exists()).toBe(false)
     },
   )
+
+  it('stays on the page being opened in another list when an address is unblocked', async () => {
+    const ip = '198.51.100.4'
+    const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
+    let finishUnblock!: (result: { removed: boolean }) => void
+    vi.mocked(unblockHoneypot).mockReturnValueOnce(new Promise(resolve => { finishUnblock = resolve }))
+    request.mockResolvedValueOnce(response({ entries: [honeypot] }))
+    const { wrapper } = await render()
+    await wrapper.get('[data-row-key="honeypot:' + ip + '"]').trigger('click')
+    await wrapper.get('[data-testid="log-action"]').trigger('click')
+    request.mockResolvedValueOnce(response({ totals: null })).mockReturnValueOnce(pendingResponse().promise)
+    await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
+    await flushPromises()
+    await wrapper.get(NEXT).trigger('click')
+    request.mockResolvedValueOnce(response()).mockResolvedValueOnce(pageTwo())
+    finishUnblock({ removed: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Page 2 of 3')
+    expect(request.mock.calls.slice(-2).map(([params]) => [params.category, params.totals, params.cursor]))
+      .toEqual([['audit', true, undefined], ['audit', undefined, 'C1']])
+  })
+
+  it('asks for counts again when the filters change while the page reloads after unblocking', async () => {
+    const ip = '198.51.100.4'
+    const honeypot: LogRow = { category: 'honeypot', severity: 'warning', at: 1, honeypot: { ip, user_agent: 'test', hits: 1, first_seen: 1, last_seen: 1 } }
+    vi.mocked(unblockHoneypot).mockResolvedValueOnce({ removed: true })
+    const { wrapper } = await render()
+    request.mockResolvedValue(response({ entries: [honeypot], totals: null }))
+    await wrapper.get('[data-testid="logs-tab-honeypot"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-row-key="honeypot:' + ip + '"]').trigger('click')
+    request.mockReturnValueOnce(pendingResponse().promise)
+    await wrapper.get('[data-testid="log-action"]').trigger('click')
+    await flushPromises()
+    request.mockResolvedValue(response({ totals: { audit: 2914, firewall: 0, honeypot: 117, encode: 19 } }))
+    await wrapper.get('[data-testid="logs-tab-encode"]').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith({ ...first, category: 'encode', totals: true }, expect.any(AbortSignal))
+    expect(wrapper.get('[data-testid="logs-tab-honeypot"]').text()).toBe('Honeypot 117')
+    await wrapper.get('[data-testid="logs-tab-audit"]').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith({ ...first, category: 'audit' }, expect.any(AbortSignal))
+  })
 
   it('omits a source from stored counts when it first fails on a later page', async () => {
     const totals = { audit: 105, firewall: 25 }
@@ -495,9 +534,11 @@ describe('Logs server pages', () => {
       const firstPage = response({ entries: [honeypot, other], total: 2, next_cursor: null })
       const secondPage = response({ ...firstPage, list: 'L2', totals: null })
       const overlappingRequest = pendingResponse()
+      const afterUnblock = response({ ...firstPage, list: 'L2', entries: [other], total: 1 })
       let finishUnblock!: (result: { removed: boolean }) => void
       vi.mocked(unblockHoneypot).mockReturnValueOnce(new Promise(resolve => { finishUnblock = resolve }))
       request.mockResolvedValueOnce(firstPage).mockReturnValueOnce(overlappingRequest.promise)
+        .mockResolvedValueOnce(afterUnblock)
         .mockResolvedValueOnce(response({ ...secondPage, list: 'L3', entries: [{ ...honeypot, at: 2 }, other] }))
 
       const { wrapper } = await render()
@@ -520,7 +561,7 @@ describe('Logs server pages', () => {
       }
       expect(wrapper.find(row).exists()).toBe(false)
       expect(wrapper.get('[data-row-key]').text()).toContain('198.51.100.5')
-      expect(request).toHaveBeenCalledTimes(2)
+      expect(request).toHaveBeenCalledTimes(3)
 
       wrapper.getComponent(OptionSelect).vm.$emit('update:modelValue', '90')
       await flushPromises()
