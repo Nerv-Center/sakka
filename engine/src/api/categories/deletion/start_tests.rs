@@ -306,8 +306,15 @@ async fn posts_do_not_move_into_a_stored_category_with_a_reserved_name() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["error"], "This name is reserved");
 
+    // No post goes there. Windows opens a device under that name, so a server
+    // there refuses every request that names it.
+    let expected = if cfg!(windows) {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::OK
+    };
     let (status, body) = delete(&state, &token, json!({"target_category": "con"})).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, expected, "{body}");
 }
 
 #[tokio::test]
