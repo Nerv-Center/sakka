@@ -117,21 +117,26 @@ pub async fn delete_for_user(pool: &Pool, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Remove the sessions that have expired. No lookup accepts them before that
+/// either.
+///
+/// PostgreSQL leaves out the accounts that another transaction holds, until the
+/// next run: it may rely on such a session, and waiting for one account while
+/// holding others deadlocks with a transaction that needs two of them.
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
-    let now = sakka_content::dates::now_seconds();
-    let mut tx = crate::begin_write(pool).await?;
-    // SQLite already owns the database writer. PostgreSQL must also wait for
-    // admitted authority holders, in the same user-id order as other grants.
     #[cfg(feature = "postgres")]
-    sqlx::query(
-        "SELECT id FROM users WHERE id IN
-        (SELECT user_id FROM sessions WHERE expires_at <= $1) ORDER BY id FOR UPDATE",
-    )
-    .bind(now)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(crate::sq("DELETE FROM sessions WHERE expires_at <= $1"))
-        .bind(now)
+    let sql = "WITH free AS (
+           SELECT id FROM users
+            WHERE id IN (SELECT user_id FROM sessions WHERE expires_at <= $1)
+              FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM sessions WHERE expires_at <= $1
+           AND (user_id IS NULL OR user_id IN (SELECT id FROM free))";
+    #[cfg(feature = "sqlite")]
+    let sql = "DELETE FROM sessions WHERE expires_at <= $1";
+    let mut tx = crate::begin_write(pool).await?;
+    sqlx::query(crate::sq(sql))
+        .bind(sakka_content::dates::now_seconds())
         .execute(&mut **tx)
         .await?;
     tx.commit().await?;
