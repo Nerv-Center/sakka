@@ -228,6 +228,14 @@ async fn only_the_missing_source_of_a_rename_is_a_missing_file() {
         let error = backend.rename(name, "new.png").await.unwrap_err();
         assert!(crate::is_missing(&error), "{name}: {error:#}");
     }
+    #[cfg(unix)]
+    {
+        let outside = tmp.path().join("outside.png");
+        std::fs::write(&outside, b"outside").unwrap();
+        std::os::unix::fs::symlink(&outside, tmp.path().join("media/link.png")).unwrap();
+        let error = backend.rename("link.png", "new.png").await.unwrap_err();
+        assert!(!crate::is_missing(&error), "{error:#}");
+    }
     let gone = std::io::Error::from_raw_os_error(2);
     assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
     let gone = UploadNewError::with_text(UploadNewError::Rejected, gone.into());

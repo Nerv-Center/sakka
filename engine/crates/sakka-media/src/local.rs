@@ -291,7 +291,8 @@ impl LocalBackend {
 
     /// The paths of a rename whose names are valid and whose source exists.
     fn rename_paths(&self, from: &str, to: &str) -> Result<(PathBuf, PathBuf)> {
-        // No file is stored under a name that is too long or invalid.
+        // The server stores no file under a name that is too long or invalid,
+        // and does not look for one that was put there another way.
         let absent = || crate::missing(format!("Source file not found: {from}"));
         match crate::local_identity::validate_blocking(&self.media_dir, from) {
             Err(error) if crate::local_identity::is_unstorable(&error) => return Err(absent()),
