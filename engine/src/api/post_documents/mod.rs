@@ -79,6 +79,7 @@ pub(crate) async fn create(
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
     let credential = writer(&state, &user, &headers)?;
+    require_new_cover(&state, &user, &space, None, &body.document).await?;
     // The save and its contributor row run in a task the request does not
     // own, so a dropped request cannot leave the editor out of the post's
     // contributors.
@@ -113,6 +114,28 @@ pub(crate) async fn create(
     })
     .await
 }
+/// Refuse a cover the post does not carry yet, unless it names a media file the
+/// writer may use there. The site writes the name into `src` and into a CSS
+/// `url()`. The cover the post already carries passes, so the post can still be
+/// saved after its file is gone.
+async fn require_new_cover(
+    state: &Arc<AppState>,
+    user: &AuthUser,
+    space: &str,
+    current: Option<&str>,
+    document: &sakka_content::content::source_envelope::DocumentDraft,
+) -> Result<(), AuthoringError> {
+    let cover = document.metadata.cover.as_deref();
+    crate::api::access::require_cover_allowed(
+        state,
+        user,
+        space,
+        None,
+        cover.filter(|cover| Some(*cover) != current),
+    )
+    .await?;
+    Ok(())
+}
 /// Record `user` as a contributor of the post an explicit save wrote.
 async fn record_saved_contributor(state: &AppState, user: &AuthUser, document: &PostDocumentState) {
     let location = &document.location;
@@ -127,7 +150,8 @@ async fn record_saved_contributor(state: &AppState, user: &AuthUser, document: &
 }
 /// The slug a first save without one gets, transliterated and cut the same
 /// way as the legacy create path so titles in any script and of any length
-/// produce an address.
+/// produce an address. A slug that is the name of a device is not free, so the
+/// save adds a number to it as it does to one another post holds.
 fn title_slug(title: &str) -> Result<String, AuthoringError> {
     let slug = sakka_content::identifier::slug_from_name(title);
     if slug.is_empty() {
@@ -135,7 +159,6 @@ fn title_slug(title: &str) -> Result<String, AuthoringError> {
             "This title cannot be used as an address. Enter a slug in Settings.",
         ));
     }
-    crate::api::validate_slug(&slug).map_err(|_| AuthoringError::invalid("Invalid slug"))?;
     Ok(slug)
 }
 pub(crate) async fn get(
@@ -157,6 +180,17 @@ pub(crate) async fn save(
     let title_slug = title_slug(&body.document.metadata.title).ok();
     let explicit = matches!(body.kind, SaveKindJson::Explicit);
     let credential = writer(&state, &user, &headers)?;
+    if body.document.metadata.cover.is_some() {
+        let stored = store::get_document(&state.pool, &reader(&user), &post).await?;
+        require_new_cover(
+            &state,
+            &user,
+            &stored.location.space,
+            stored.document.metadata.cover.as_deref(),
+            &body.document,
+        )
+        .await?;
+    }
     // Owned for the same reason as `create`.
     crate::api::mutation::run_owned(async move {
         let document = store::save_document_once_audited(

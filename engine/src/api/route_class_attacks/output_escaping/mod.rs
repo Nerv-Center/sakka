@@ -9,6 +9,7 @@
 //! test marks a value that changes the structure of another reader's page.
 
 mod nav_links;
+mod post_document_covers;
 mod post_styles;
 mod support;
 mod video_rewrite;
