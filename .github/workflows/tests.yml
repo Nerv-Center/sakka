@@ -1,16 +1,15 @@
-# sakka's Linux tests, for every branch pushed to Codeberg except main.
+# sakka's Linux tests, for every branch pushed to Codeberg.
 #
 # Codeberg pushes a copy of this repository to GitHub, whose runners are free
-# for public repositories. The checks of .woodpecker/ run here through
-# scripts/_ci_step.py, which reads a step's commands and environment from those
-# files. The unit tests of the binaries, which Codeberg leaves out because they
-# took it past its 60-minute limit, run here on SQLite and on PostgreSQL.
-# `just check release` runs all of them locally, with the browser tests and the
-# builds that no job here covers.
+# for public repositories. The steps of `just check release` run here through
+# scripts/_ci_step.py, which reads a step's commands and environment from
+# .woodpecker/ and ci/release-check.yml. Left out are the browser tests
+# (test-editor-browser, test-browser), the builds of what a release ships and
+# the assembly of its image.
 #
-# A push of main starts no run here, and that is intended: a change is tested
-# on its branch before it is merged, and scripts/_pre_push.py lets main be
-# pushed only after `just check release` passed for its exact tree.
+# main runs everything. Only the hook of `just install hooks` keeps an unchecked
+# main from being pushed, and a clone without it or a merge on Codeberg's web
+# page runs no hook.
 #
 # These jobs only test: they need no secret, and nothing is released or
 # published from here.
@@ -18,7 +17,7 @@ name: tests
 
 on:
   push:
-    branches-ignore: [main]
+    branches: ['**']
 
 permissions:
   contents: read
@@ -30,8 +29,9 @@ concurrency:
 
 jobs:
   # Says what the branch changes: `rust` for anything the Rust checks read,
-  # `code` for anything but documentation. A checkout that has no merge base
-  # with main runs everything.
+  # `code` for anything but documentation. Without a difference to compare,
+  # everything runs: for main, for a branch at one of main's commits, and for
+  # a branch that has no merge base with main.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -43,18 +43,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # web/e2e/data/css-standard.json is the only file under web/ that the Rust
-      # checks read: a sakka-css test compares it with the generated standard.
-      # The web checks read engine/schema, engine/scaffold and
+      # The step test-engine also runs the tests of scripts/, which read
+      # .githooks, just/secret.py, minisign.pub, the browser specs and the web
+      # package's manifest and lockfile. A sakka-css test compares
+      # web/e2e/data/css-standard.json with the generated standard. The web
+      # checks read engine/schema, engine/scaffold and
       # engine/src/api/components.rs, so they run for a Rust change as well.
       - id: compare
         run: |
           rust=true
           code=true
           base="$(git merge-base origin/main HEAD || true)"
-          if [ -n "$base" ]; then
+          if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
             if git diff --quiet "$base" HEAD -- engine Cargo.toml Cargo.lock rust-toolchain.toml .cargo clippy.toml \
-                deny.toml supply-chain scripts web/e2e/data/css-standard.json .woodpecker .github ci; then
+                deny.toml supply-chain scripts '.woodpecker*' .github ci .githooks just minisign.pub \
+                web/e2e web/package.json web/pnpm-lock.yaml; then
               rust=false
             fi
             if [ "$rust" = false ] && git diff --quiet "$base" HEAD -- . ':(exclude,glob)*.md' ':(exclude)docs'; then
@@ -65,8 +68,9 @@ jobs:
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
-  # Downloads the dependencies once for all other jobs. The cache keeps them for
-  # the branch's later pushes until Cargo.lock changes.
+  # Downloads the dependencies once for all other jobs. The cache keeps them
+  # until Cargo.lock changes: those of main for every branch, those of a branch
+  # for its own later pushes.
   fetch-cargo:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -161,13 +165,26 @@ jobs:
       - run: python3 scripts/_ci_step.py test-web
       - run: python3 scripts/_ci_step.py build-web
 
+  # The steps test-engine-bins, test-engine-no-features and those named after a
+  # group of the binaries' unit tests build on test-engine in the local check.
+  # Here each step has a machine of its own, which compiles sakka first.
   check-rust:
     needs: [changes, fetch-cargo]
     if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
-        step: [check-format, check-clippy, audit-deps, test-engine]
+        step:
+          - check-format
+          - check-clippy
+          - check-clippy-local
+          - audit-deps
+          - test-engine
+          - test-engine-no-features
+          - test-engine-bins
+          - test-engine-read-access-walk
+          - test-engine-write-after-revocation
+          - test-engine-write-after-cancellation
     runs-on: ubuntu-24.04
     container:
       image: rust:1.100.0-bookworm
@@ -188,14 +205,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        step: [test-engine-postgres, test-database-postgres]
+        step:
+          - test-engine-postgres
+          - test-database-postgres
+          - test-engine-postgres-bins
+          - test-engine-postgres-read-access-walk
+          - test-engine-postgres-write-after-revocation
+          - test-engine-postgres-write-after-cancellation
     runs-on: ubuntu-24.04
     container:
       image: rust:1.100.0-bookworm
       options: --init
     # The settings of the postgres service in .woodpecker/postgres.yml, which
     # says why each is there.
-    services: &postgres_server
+    services:
       postgres:
         image: postgres:16
         env:
@@ -205,55 +228,14 @@ jobs:
         command: >-
           postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           -c dynamic_shared_memory_type=mmap -c max_connections=360
-    timeout-minutes: 120
+        # The job's steps start when this passes.
+        options: >-
+          --health-cmd "pg_isready -U sakka -d sakka_test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    timeout-minutes: 180
     steps:
       - *checkout
       - *step_runner
       - *trust_checkout
       - *download_sources
       - run: python3 scripts/_ci_step.py ${{ matrix.step }}
-
-  # The unit tests of sakka's binaries, one machine per group of
-  # BIN_TEST_GROUPS in scripts/_tests.py. Each machine compiles sakka first.
-  test-engine-bins:
-    needs: [changes, fetch-cargo]
-    if: needs.changes.outputs.rust == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
-    runs-on: ubuntu-24.04
-    container:
-      image: rust:1.100.0-bookworm
-      options: --init
-    timeout-minutes: 90
-    steps:
-      - *checkout
-      - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
-      - *download_sources
-      - run: python3 scripts/_cargo_snapshot.py restore
-      - run: python3 scripts/_tests.py engine --bin-tests ${{ matrix.group }}
-
-  # The same groups on PostgreSQL, where they take several times as long.
-  test-engine-postgres-bins:
-    needs: [changes, fetch-cargo]
-    if: needs.changes.outputs.rust == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
-    runs-on: ubuntu-24.04
-    container:
-      image: rust:1.100.0-bookworm
-      options: --init
-    services: *postgres_server
-    timeout-minutes: 180
-    env:
-      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
-    steps:
-      - *checkout
-      - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
-      - run: timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
-      - *download_sources
-      - run: python3 scripts/_cargo_snapshot.py restore
-      - run: python3 scripts/_tests.py postgres --bin-tests ${{ matrix.group }}

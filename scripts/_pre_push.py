@@ -4,8 +4,7 @@ Git runs this through .githooks/pre-push (`just install hooks`).
 For the Codeberg sakka remote it allows:
 
 - an update of main only when `just check release` passed for the exact
-  tree pushed, and Woodpecker holds every secret the push pipeline of its
-  workflows uses, each allowed for push events and for its step's image;
+  tree pushed;
 - a release tag (a name starting with a digit) only when
   `just check release` passed for the tagged tree, and Woodpecker holds
   every secret the tag pipeline of the tagged commit's workflows uses, each
@@ -17,11 +16,12 @@ pipeline's secrets before it starts any step: one missing secret stops the
 whole pipeline at setup. The secret check reads Woodpecker's secret list
 (names, events and image filters; the API sends no values) with the
 WOODPECKER_TOKEN from the monodev secret store, in a child process started
-through `just/secret.py run`. Without the token, the network or PyYAML, an
-update of main or a release tag push is refused with the reason. The check reads the workflow files
-Woodpecker reads when the repository's config path setting is empty, as it
-is for sakka: every .yml and .yaml file directly in .woodpecker/, or when
-there is none, .woodpecker.yaml or else .woodpecker.yml.
+through `just/secret.py run`. Without the token, the network or PyYAML, a
+release tag push is refused with the reason. The check reads the workflow
+files Woodpecker reads when the repository's config path setting is empty,
+as it is for sakka: every .yml and .yaml file directly in .woodpecker/, or
+when there is none, .woodpecker.yaml or else .woodpecker.yml. A push of main
+needs no secret: it starts no pipeline.
 
 Deleting main is refused. Other remotes and other branches are not
 checked.
@@ -97,11 +97,11 @@ def is_release_tag(ref: str) -> bool:
 
 
 def check(updates: Iterable[Update], *, tree_of: Callable[[str], str | None],
-          verified_trees: set[str], pipeline_secrets: Callable[[str, str], list[str]]) -> list[str]:
+          verified_trees: set[str], tag_secrets: Callable[[str], list[str]]) -> list[str]:
     """One refusal message per update that may not be pushed.
 
-    `pipeline_secrets(commit, event)` gives the secret problems of the
-    pipeline that `event` starts for `commit`.
+    `tag_secrets(commit)` gives the secret problems of the pipeline that a
+    release tag starts for `commit`.
     """
     refusals = []
     for update in updates:
@@ -115,19 +115,17 @@ def check(updates: Iterable[Update], *, tree_of: Callable[[str], str | None],
                     f'main at {short(update.local_oid)} (tree {short(tree) if tree else "unknown"}): '
                     f'no `just check release` passed for this tree. Run it on {short(update.local_oid)}, '
                     f'then push again.')
-            refusals += [f'main: {problem}' for problem in pipeline_secrets(update.local_oid, 'push')]
         elif is_release_tag(update.remote_ref) and not is_zero(update.local_oid):
             tag = update.remote_ref.removeprefix('refs/tags/')
             if tree_of(update.local_oid) not in verified_trees:
                 refusals.append(f'tag {tag} points at {short(update.local_oid)}, and no `just check release` '
                                 f'passed for its tree.')
-            refusals += [f'tag {tag}: {problem}' for problem in pipeline_secrets(update.local_oid, 'tag')]
+            refusals += [f'tag {tag}: {problem}' for problem in tag_secrets(update.local_oid)]
     return refusals
 
 
-def workflow_secret_problems(files: dict[str, str], list_secrets: Callable[[], list[dict[str, Any]]],
-                             event: str = 'tag') -> list[str]:
-    """Problems with the Woodpecker secrets an `event` pipeline of these workflows uses.
+def workflow_secret_problems(files: dict[str, str], list_secrets: Callable[[], list[dict[str, Any]]]) -> list[str]:
+    """Problems with the Woodpecker secrets a tag's pipeline of these workflows uses.
 
     `files` maps each workflow file of the pushed commit to its text.
     Whatever stops the check is reported as a problem, so the push fails
@@ -146,14 +144,14 @@ def workflow_secret_problems(files: dict[str, str], list_secrets: Callable[[], l
             workflow = yaml.safe_load(text)
         except yaml.YAMLError as error:
             return [f'{path} is not valid YAML, so the Woodpecker secrets could not be checked: {error}']
-        uses += secret_uses(workflow, event)
+        uses += secret_uses(workflow, 'tag')
     if not uses:
         return []
     try:
         secrets = list_secrets()
     except SecretsUnreadable as error:
         return ['the Woodpecker secrets could not be read:\n  ' + str(error).replace('\n', '\n  ')]
-    return problems(uses, secrets, event, SETTINGS_URL)
+    return problems(uses, secrets, 'tag', SETTINGS_URL)
 
 
 def verified_trees(roots: Iterable[Path]) -> set[str]:
@@ -235,7 +233,7 @@ def read_woodpecker_secrets() -> list[dict[str, Any]] | SecretsUnreadable:
     return secrets
 
 
-def pipeline_secret_problems(commit: str, event: str) -> list[str]:
+def tag_secret_problems(commit: str) -> list[str]:
     """workflow_secret_problems for the workflow files of a pushed commit."""
     unreadable = [f'the workflow files of {short(commit)} could not be read, so the Woodpecker secrets '
                   f'could not be checked.']
@@ -249,7 +247,7 @@ def pipeline_secret_problems(commit: str, event: str) -> list[str]:
         if text is None:
             return unreadable
         files[path] = text
-    return workflow_secret_problems(files, woodpecker_secrets, event)
+    return workflow_secret_problems(files, woodpecker_secrets)
 
 
 def main(argv: list[str], stdin_text: str) -> int:
@@ -257,7 +255,7 @@ def main(argv: list[str], stdin_text: str) -> int:
         return 0
     refusals = check(parse_updates(stdin_text), tree_of=tree_of,
                      verified_trees=verified_trees(evidence_roots()),
-                     pipeline_secrets=pipeline_secret_problems)
+                     tag_secrets=tag_secret_problems)
     for refusal in refusals:
         print(f'pre-push: {refusal}', file=sys.stderr)
     return 1 if refusals else 0

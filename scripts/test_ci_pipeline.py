@@ -138,7 +138,7 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual([RELEASE_TAG, CACHE_RUNS], self.postgres['when'])
         for name, step in self.all_steps.items():
             with self.subTest(step=name):
-                self.assertLessEqual({event for rule in step.get('when', []) for event in [rule['event']]}, {'tag', 'manual'})
+                self.assertLessEqual({rule['event'] for rule in step.get('when', [])}, {'tag', 'manual'})
                 self.assertFalse([dep for dep, optional in dependencies(step) if optional])
 
     def test_sign_cannot_run_without_every_check(self):

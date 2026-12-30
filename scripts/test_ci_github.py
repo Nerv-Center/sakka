@@ -6,23 +6,23 @@ import unittest
 
 import yaml
 
+import _ci_step
 from _cargo_snapshot import ARCHIVE
-from _ci_pipeline import CHECKS
+from _ci_pipeline import CHECKS, RELEASE_CHECK_PATH
 from _editor_syntax import PARSER, POST_FILE
-from _tests import BIN_TEST_GROUPS, OTHER_BIN_TESTS
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ".github/workflows/tests.yml"
-# The jobs that run the binaries' unit tests, with their scope in scripts/_tests.py.
-BIN_JOBS = {"test-engine-bins": "engine", "test-engine-postgres-bins": "postgres"}
-# The jobs that run a step of .woodpecker/ per machine, with the workflow it is in.
-STEP_JOBS = {"build-editor": "main", "check-rust": "main", "check-postgres": "postgres"}
 # The jobs that run only for a change to something the Rust checks read.
-RUST_JOBS = ("check-rust", "check-postgres", *BIN_JOBS)
+RUST_JOBS = ("check-rust", "check-postgres")
 CARGO_JOBS = ("build-editor", *RUST_JOBS)
-# The release checks of .woodpecker/ that no job runs: fetch-cargo is a job of
-# its own here, and the others build what a release ships.
-NOT_HERE = {"fetch-cargo", "build-amd64", "build-arm64", "build-sbom", "build-tinymist", "assemble-image"}
+# The jobs that run steps of the release check.
+STEP_JOBS = (*CARGO_JOBS, "test-web")
+# The release checks that no job runs: fetch-cargo is a job of its own here,
+# the build steps and assemble-image make what a release ships, and the browser
+# tests need those builds or a browser.
+NOT_HERE = {"fetch-cargo", "build-amd64", "build-arm64", "build-sbom", "build-tinymist", "assemble-image",
+            "test-editor-browser", "test-browser"}
 
 
 def load(path: str):
@@ -35,20 +35,13 @@ class GitHubActionsTests(unittest.TestCase):
         self.workflow = load(WORKFLOW)
         self.jobs = self.workflow["jobs"]
 
-    def test_every_pushed_branch_but_main_runs(self):
-        self.assertEqual({"push": {"branches-ignore": ["main"]}}, self.workflow["on"])
-
-    def test_every_group_runs_on_both_backends_and_a_failure_does_not_stop_the_others(self):
-        for name, scope in BIN_JOBS.items():
-            with self.subTest(job=name):
-                strategy = self.jobs[name]["strategy"]
-                self.assertEqual(sorted([*BIN_TEST_GROUPS, OTHER_BIN_TESTS]), sorted(strategy["matrix"]["group"]))
-                self.assertEqual("false", strategy["fail-fast"])
-                self.assertEqual(f"python3 scripts/_tests.py {scope} --bin-tests ${{{{ matrix.group }}}}",
-                                 self.jobs[name]["steps"][-1]["run"])
+    def test_every_pushed_branch_runs_and_no_tag(self):
+        # A branch can use the caches of main but not those of another branch,
+        # so the run of main also fetches the dependencies for new branches.
+        self.assertEqual({"push": {"branches": ["**"]}}, self.workflow["on"])
 
     def steps_run(self, name: str) -> list[str]:
-        """The steps of .woodpecker/ that a job runs: one per machine if it has a matrix."""
+        """The release check's steps that a job runs: one per machine if it has a matrix."""
         job = self.jobs[name]
         matrix = job.get("strategy", {}).get("matrix", {})
         commands = [step["run"] for step in job["steps"] if "_ci_step.py" in step.get("run", "")]
@@ -58,32 +51,39 @@ class GitHubActionsTests(unittest.TestCase):
         self.assertEqual("false", job["strategy"]["fail-fast"])
         return matrix.get("step") or [entry["step"] for entry in matrix["include"]]
 
-    def test_every_check_of_a_release_that_ships_nothing_runs_in_the_steps_own_image(self):
-        workflows = {name: load(f".woodpecker/{name}.yml")["steps"] for name in ("main", "postgres")}
+    def release_steps(self) -> dict[str, dict]:
+        # BaseLoader would leave the steps' `<<` merges unresolved.
+        return {name: step for path in (".woodpecker/main.yml", ".woodpecker/postgres.yml", RELEASE_CHECK_PATH)
+                for name, step in yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))["steps"].items()}
+
+    def test_every_release_check_runs_in_its_own_image_unless_it_is_named_as_missing(self):
+        steps = self.release_steps()
         ran = []
-        for job, workflow in {**STEP_JOBS, "test-web": "main"}.items():
+        for job in STEP_JOBS:
             for step in self.steps_run(job):
                 with self.subTest(job=job, step=step):
-                    self.assertEqual(workflows[workflow][step]["image"], self.jobs[job]["container"]["image"])
+                    self.assertEqual(steps[step]["image"], self.jobs[job]["container"]["image"])
+                    # The step runner refuses a step that needs Woodpecker.
+                    _ci_step.prepare(ROOT, step)
                 ran.append(step)
-        self.assertCountEqual([name for name in CHECKS if name not in NOT_HERE
-                               and any(name in steps for steps in workflows.values())], ran)
-        self.assertEqual({"changes", "fetch-cargo", "test-web", *STEP_JOBS, *BIN_JOBS}, set(self.jobs))
+        self.assertCountEqual([name for name in CHECKS if name not in NOT_HERE], ran)
+        self.assertEqual({"changes", "fetch-cargo", *STEP_JOBS}, set(self.jobs))
 
-    def test_the_images_and_the_server_settings_are_the_ones_codeberg_uses(self):
+    def test_the_steps_that_name_a_database_run_beside_the_server_codeberg_uses(self):
         woodpecker = load(".woodpecker/postgres.yml")
-        rust = woodpecker["steps"]["test-engine-postgres"]
-        for name in ("fetch-cargo", *BIN_JOBS):
-            self.assertEqual(rust["image"], self.jobs[name]["container"]["image"])
-        self.assertEqual(rust["environment"]["SAKKA_TEST_DATABASE_URL"],
-                         self.jobs["test-engine-postgres-bins"]["env"]["SAKKA_TEST_DATABASE_URL"])
-        server = woodpecker["services"]["postgres"]
-        for name in ("check-postgres", "test-engine-postgres-bins"):
-            service = self.jobs[name]["services"]["postgres"]
-            self.assertEqual(server["image"], service["image"])
-            # The image's own entrypoint is docker-entrypoint.sh.
-            self.assertEqual(server["entrypoint"], ["docker-entrypoint.sh", *service["command"].split()])
-            self.assertEqual(server["environment"], service["env"])
+        self.assertEqual(woodpecker["steps"]["test-engine-postgres"]["image"],
+                         self.jobs["fetch-cargo"]["container"]["image"])
+        need = {name for name, step in self.release_steps().items()
+                if name in CHECKS and "SAKKA_TEST_DATABASE_URL" in step.get("environment", {})}
+        self.assertEqual(need, set(self.steps_run("check-postgres")))
+        server, service = woodpecker["services"]["postgres"], self.jobs["check-postgres"]["services"]["postgres"]
+        self.assertEqual(server["image"], service["image"])
+        # The image's own entrypoint is docker-entrypoint.sh.
+        self.assertEqual(server["entrypoint"], ["docker-entrypoint.sh", *service["command"].split()])
+        self.assertEqual(server["environment"], service["env"])
+        # The steps of ci/release-check.yml start after the server is in use, so
+        # they do not wait for it. GitHub waits for a service with a health check.
+        self.assertIn("--health-cmd", service["options"])
 
     def test_the_web_tests_get_both_editor_modules_where_the_build_wrote_them(self):
         built = {entry["step"]: entry["output"] for entry in self.jobs["build-editor"]["strategy"]["matrix"]["include"]}
@@ -126,9 +126,6 @@ class GitHubActionsTests(unittest.TestCase):
                 self.assertEqual(["changes", "fetch-cargo"], self.jobs[name]["needs"])
                 download = next(step for step in steps if step.get("uses", "").startswith("actions/cache/restore@"))
                 self.assertEqual({**cache["with"], "fail-on-cache-miss": "true"}, download["with"])
-                if name in BIN_JOBS:
-                    self.assertEqual("python3 scripts/_cargo_snapshot.py restore",
-                                     steps[steps.index(download) + 1]["run"])
 
     def test_a_failed_fetch_is_tried_again(self):
         command = self.jobs["fetch-cargo"]["steps"][-1]["run"]
@@ -152,9 +149,16 @@ class GitHubActionsTests(unittest.TestCase):
         for changed, base, rust, code in (("engine/a.rs", True, "true", "true"), ("engine/README.md", True, "true", "true"),
                                           ("deny.toml", True, "true", "true"), ("ci/release-check.yml", True, "true", "true"),
                                           (".woodpecker/main.yml", True, "true", "true"), (WORKFLOW, True, "true", "true"),
+                                          # The script tests of the step test-engine read these.
+                                          (".githooks/pre-push", True, "true", "true"), ("just/secret.py", True, "true", "true"),
+                                          ("minisign.pub", True, "true", "true"), ("web/package.json", True, "true", "true"),
+                                          ("web/pnpm-lock.yaml", True, "true", "true"), (".woodpecker.yml", True, "true", "true"),
+                                          ("web/e2e/a.spec.ts", True, "true", "true"),
                                           ("web/a.ts", True, "false", "true"), ("web/a.md", True, "false", "true"),
                                           ("cards/a.ts", True, "false", "true"), ("README.md", True, "false", "false"),
-                                          ("docs/a.txt", True, "false", "false"), ("README.md", False, "true", "true")):
+                                          ("docs/a.txt", True, "false", "false"), ("README.md", False, "true", "true"),
+                                          # main itself, or a branch at one of its commits.
+                                          (None, True, "true", "true")):
             with self.subTest(changed=changed, base=base), tempfile.TemporaryDirectory() as folder:
                 repo = Path(folder)
 
@@ -166,10 +170,11 @@ class GitHubActionsTests(unittest.TestCase):
                 git("commit", "-q", "--allow-empty", "--no-verify", "-m", "base")
                 if base:
                     git("update-ref", "refs/remotes/origin/main", "HEAD")
-                (repo / changed).parent.mkdir(parents=True, exist_ok=True)
-                (repo / changed).write_text("x", encoding="utf-8")
-                git("add", ".")
-                git("commit", "-q", "--no-verify", "-m", "change")
+                if changed:
+                    (repo / changed).parent.mkdir(parents=True, exist_ok=True)
+                    (repo / changed).write_text("x", encoding="utf-8")
+                    git("add", ".")
+                    git("commit", "-q", "--no-verify", "-m", "change")
                 script = "GITHUB_OUTPUT=output\n" + command
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=repo, check=True, capture_output=True)
                 self.assertEqual(f"rust={rust}\ncode={code}\n", (repo / "output").read_text(encoding="utf-8"))

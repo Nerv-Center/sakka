@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from _pre_push import (LISTING_TIMEOUT, SecretsUnreadable, Update, check, main, parse_updates,
-                       pipeline_secret_problems, read_woodpecker_secrets, verified_trees, woodpecker_secrets,
+                       read_woodpecker_secrets, tag_secret_problems, verified_trees, woodpecker_secrets,
                        workflow_secret_problems)
 from _woodpecker_secrets import TOTAL_TIMEOUT
 
@@ -33,13 +33,13 @@ def tag_update(name='1.0.0-rc.27', local=LOCAL):
 
 
 def run_check(updates, trees=frozenset(), secrets=(), secrets_asked=None) -> list[str]:
-    def pipeline_secrets(commit, event):
+    def tag_secrets(commit):
         if secrets_asked is not None:
-            secrets_asked.append((commit, event))
+            secrets_asked.append(commit)
         return list(secrets)
 
     return check(updates, tree_of=lambda oid: TREE if oid == LOCAL else None,
-                 verified_trees=set(trees), pipeline_secrets=pipeline_secrets)
+                 verified_trees=set(trees), tag_secrets=tag_secrets)
 
 
 class CheckTests(unittest.TestCase):
@@ -93,7 +93,7 @@ class CheckTests(unittest.TestCase):
         refusals = run_check([tag_update()], trees={TREE}, secrets=['Woodpecker has no secret x.'],
                              secrets_asked=asked)
         self.assertEqual(['tag 1.0.0-rc.27: Woodpecker has no secret x.'], refusals)
-        self.assertEqual([(LOCAL, 'tag')], asked)
+        self.assertEqual([LOCAL], asked)
 
     def test_a_tag_without_a_release_check_also_reports_its_secret_problems(self):
         refusals = run_check([tag_update()], secrets=['Woodpecker has no secret x.'])
@@ -101,17 +101,10 @@ class CheckTests(unittest.TestCase):
         self.assertIn('no `just check release` passed', refusals[0])
         self.assertEqual('tag 1.0.0-rc.27: Woodpecker has no secret x.', refusals[1])
 
-    def test_main_is_refused_while_woodpecker_lacks_a_secret_its_push_pipeline_uses(self):
+    def test_only_release_tags_ask_for_woodpecker_secrets(self):
+        # A push of main starts no pipeline on Codeberg.
         asked = []
-        refusals = run_check([main_update()], trees={TREE}, secrets=['Woodpecker has no secret x.'],
-                             secrets_asked=asked)
-        self.assertEqual(['main: Woodpecker has no secret x.'], refusals)
-        self.assertEqual([(LOCAL, 'push')], asked)
-        self.assertEqual(2, len(run_check([main_update()], secrets=['Woodpecker has no secret x.'])))
-
-    def test_only_main_and_release_tags_ask_for_woodpecker_secrets(self):
-        asked = []
-        updates = [main_update(local=ZERO), Update('refs/heads/work', LOCAL, 'refs/heads/work', REMOTE),
+        updates = [main_update(), main_update(local=ZERO), Update('refs/heads/work', LOCAL, 'refs/heads/work', REMOTE),
                    tag_update(name='backup-before-merge'), tag_update(local=ZERO)]
         refusals = run_check(updates, trees={TREE}, secrets=['problem'], secrets_asked=asked)
         self.assertEqual(['main cannot be deleted on Codeberg.'], refusals)
@@ -197,22 +190,6 @@ class WorkflowSecretTests(unittest.TestCase):
         self.assertIn('PyYAML is not installed', problems[0])
         self.assertIn('-m pip install pyyaml', problems[0])
         self.assertEqual([], calls)
-
-    def test_a_push_pipeline_needs_its_secrets_allowed_for_push_events(self):
-        workflow = (
-            'when:\n  - event: [push, tag]\nsteps:\n'
-            '  restore:\n    image: alpine\n    environment:\n      KEY:\n        from_secret: cache_read\n'
-            '    commands:\n      - true\n'
-            '  publish:\n    image: alpine\n    when:\n      - event: tag\n    environment:\n'
-            '      TOKEN:\n        from_secret: package_token\n    commands:\n      - true\n')
-        list_secrets, _ = self.listing([{'name': 'cache_read', 'events': ['tag'], 'images': []},
-                                        {'name': 'package_token', 'events': ['tag'], 'images': []}])
-        self.assertEqual([], workflow_secret_problems(in_file(workflow), list_secrets, 'tag'))
-        problems = workflow_secret_problems(in_file(workflow), list_secrets, 'push')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn('cache_read', problems[0])
-        self.assertIn('push', problems[0])
-        self.assertNotIn('package_token', problems[0])
 
     def test_a_problem_with_an_organization_secret_names_its_level(self):
         list_secrets, _ = self.listing([{'name': 'codeberg_package_token', 'events': ['push'], 'images': [],
@@ -315,7 +292,7 @@ class TaggedWorkflowTests(unittest.TestCase):
             os.chdir(work)
             try:
                 with mock.patch('_pre_push.woodpecker_secrets', return_value=[]) as listing:
-                    return pipeline_secret_problems(commit, 'tag'), listing.call_count
+                    return tag_secret_problems(commit), listing.call_count
             finally:
                 os.chdir(cwd)
 
@@ -537,7 +514,7 @@ class HookTests(unittest.TestCase):
             os.chdir(work / 'sub')
             try:
                 with mock.patch('_pre_push.woodpecker_secrets', return_value=[]):
-                    problems = pipeline_secret_problems('HEAD', 'tag')
+                    problems = tag_secret_problems('HEAD')
             finally:
                 os.chdir(cwd)
         self.assertEqual(1, len(problems))
