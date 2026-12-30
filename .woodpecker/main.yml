@@ -1,8 +1,9 @@
 # Sakka CI — check, build, sign and release a version tag.
 #
 # A push starts nothing here. GitHub tests every branch pushed to Codeberg
-# (.github/workflows/tests.yml) and reads the checks' commands from this file
-# and .woodpecker/postgres.yml, so a change to a step changes both.
+# (.github/workflows/tests.yml) and reads the checks' commands from this file,
+# .woodpecker/postgres.yml and ci/release-check.yml, so a change to a step
+# changes both.
 #
 # Each pipeline runs two workflows side by side: this one, and
 # .woodpecker/postgres.yml with the PostgreSQL tests. Each workflow has its own
@@ -19,8 +20,8 @@
 #                       tests run in `just check release` from ci/release-check.yml,
 #                       which Woodpecker never reads. A clone with the hook of
 #                       `just install hooks` pushes main only after a passed
-#                       local check of its tree. GitHub runs the binaries' unit
-#                       tests too, with sakka-media's s3 tests.
+#                       local check of its tree. GitHub runs all of these but
+#                       the browser tests.
 #   Manual, RELEASE_TAG: complete an existing version's image.
 #   Manual, COMPILE_CACHE=refresh or check: every tag step that neither signs
 #                       nor publishes, to fill the compile cache or to check

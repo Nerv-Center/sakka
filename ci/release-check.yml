@@ -4,8 +4,8 @@
 # these steps: the binaries' unit tests on both database backends and the
 # browser tests took the pipeline past Codeberg's 60-minute limit (pipeline
 # 229), and sakka-media's s3 clippy run and the tests of sakka without its
-# default features each need a build of their own. The binaries' unit tests also
-# run on GitHub, on both backends (.github/workflows/tests.yml).
+# default features each need a build of their own. GitHub runs all of
+# them but the browser tests (.github/workflows/tests.yml).
 # scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
 # .woodpecker/postgres.yml and runs every step of the three one after another,
 # so a step here may depend on a step there and use the PostgreSQL service of

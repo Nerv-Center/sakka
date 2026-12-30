@@ -1,12 +1,11 @@
 # sakka's Linux tests, for every branch pushed to Codeberg.
 #
 # Codeberg pushes a copy of this repository to GitHub, whose runners are free
-# for public repositories. The checks of .woodpecker/ run here through
-# scripts/_ci_step.py, which reads a step's commands and environment from those
-# files. The unit tests of the binaries, which Codeberg leaves out because they
-# took it past its 60-minute limit, run here on SQLite and on PostgreSQL.
-# `just check release` runs all of them locally, with the browser tests and the
-# builds that no job here covers.
+# for public repositories. The steps of `just check release` run here through
+# scripts/_ci_step.py, which reads a step's commands and environment from
+# .woodpecker/ and ci/release-check.yml. Left out are the browser tests
+# (test-editor-browser, test-browser), the builds of what a release ships and
+# the assembly of its image.
 #
 # main runs everything. Only the hook of `just install hooks` keeps an unchecked
 # main from being pushed, and a clone without it or a merge on Codeberg's web
@@ -166,13 +165,26 @@ jobs:
       - run: python3 scripts/_ci_step.py test-web
       - run: python3 scripts/_ci_step.py build-web
 
+  # The steps test-engine-bins, test-engine-no-features and those named after a
+  # group of the binaries' unit tests build on test-engine in the local check.
+  # Here each step has a machine of its own, which compiles sakka first.
   check-rust:
     needs: [changes, fetch-cargo]
     if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
-        step: [check-format, check-clippy, audit-deps, test-engine]
+        step:
+          - check-format
+          - check-clippy
+          - check-clippy-local
+          - audit-deps
+          - test-engine
+          - test-engine-no-features
+          - test-engine-bins
+          - test-engine-read-access-walk
+          - test-engine-write-after-revocation
+          - test-engine-write-after-cancellation
     runs-on: ubuntu-24.04
     container:
       image: rust:1.100.0-bookworm
@@ -193,14 +205,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        step: [test-engine-postgres, test-database-postgres]
+        step:
+          - test-engine-postgres
+          - test-database-postgres
+          - test-engine-postgres-bins
+          - test-engine-postgres-read-access-walk
+          - test-engine-postgres-write-after-revocation
+          - test-engine-postgres-write-after-cancellation
     runs-on: ubuntu-24.04
     container:
       image: rust:1.100.0-bookworm
       options: --init
     # The settings of the postgres service in .woodpecker/postgres.yml, which
     # says why each is there.
-    services: &postgres_server
+    services:
       postgres:
         image: postgres:16
         env:
@@ -210,55 +228,14 @@ jobs:
         command: >-
           postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           -c dynamic_shared_memory_type=mmap -c max_connections=360
-    timeout-minutes: 120
+        # The job's steps start when this passes.
+        options: >-
+          --health-cmd "pg_isready -U sakka -d sakka_test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    timeout-minutes: 180
     steps:
       - *checkout
       - *step_runner
       - *trust_checkout
       - *download_sources
       - run: python3 scripts/_ci_step.py ${{ matrix.step }}
-
-  # The unit tests of sakka's binaries, one machine per group of
-  # BIN_TEST_GROUPS in scripts/_tests.py. Each machine compiles sakka first.
-  test-engine-bins:
-    needs: [changes, fetch-cargo]
-    if: needs.changes.outputs.rust == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
-    runs-on: ubuntu-24.04
-    container:
-      image: rust:1.100.0-bookworm
-      options: --init
-    timeout-minutes: 90
-    steps:
-      - *checkout
-      - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 nasm
-      - *download_sources
-      - run: python3 scripts/_cargo_snapshot.py restore
-      - run: python3 scripts/_tests.py engine --bin-tests ${{ matrix.group }}
-
-  # The same groups on PostgreSQL, where they take several times as long.
-  test-engine-postgres-bins:
-    needs: [changes, fetch-cargo]
-    if: needs.changes.outputs.rust == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [read-access-walk, write-after-revocation, write-after-cancellation, other]
-    runs-on: ubuntu-24.04
-    container:
-      image: rust:1.100.0-bookworm
-      options: --init
-    services: *postgres_server
-    timeout-minutes: 180
-    env:
-      SAKKA_TEST_DATABASE_URL: postgres://sakka:sakka@postgres:5432/sakka_test
-    steps:
-      - *checkout
-      - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 postgresql-client nasm
-      - run: timeout 60 sh -c 'until pg_isready -q -h postgres -U sakka -d sakka_test; do sleep 1; done'
-      - *download_sources
-      - run: python3 scripts/_cargo_snapshot.py restore
-      - run: python3 scripts/_tests.py postgres --bin-tests ${{ matrix.group }}

@@ -15,9 +15,9 @@ class StepTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
 
-    def workflow(self, name: str, text: str) -> None:
-        (self.root / ".woodpecker").mkdir(exist_ok=True)
-        (self.root / ".woodpecker" / name).write_text(text, encoding="utf-8")
+    def workflow(self, name: str, text: str, folder: str = ".woodpecker") -> None:
+        (self.root / folder).mkdir(exist_ok=True)
+        (self.root / folder / name).write_text(text, encoding="utf-8")
 
     def run_step(self, name: str) -> int:
         with redirect_stdout(io.StringIO()):
@@ -29,14 +29,16 @@ steps:
   check:
     environment:
       COLOR: blue
+      JOBS: 4
+      FAST: true
     commands:
       - mkdir sub
       - cd sub
       - export SHAPE="it's round"
-      - printf '%s %s %s' "$COLOR" "$SHAPE" "$CI_PIPELINE_EVENT" > out
+      - printf '%s %s %s %s %s' "$COLOR" "$JOBS" "$FAST" "$SHAPE" "$CI_PIPELINE_EVENT" > out
 """)
         self.assertEqual(0, self.run_step("check"))
-        self.assertEqual("blue it's round tag", (self.root / "sub/out").read_text(encoding="utf-8"))
+        self.assertEqual("blue 4 true it's round tag", (self.root / "sub/out").read_text(encoding="utf-8"))
 
     def test_the_first_failing_command_ends_the_step_with_its_exit_code(self):
         self.workflow("main.yml", """
@@ -51,9 +53,11 @@ steps:
 
     def test_a_step_is_found_in_any_workflow(self):
         self.workflow("main.yml", "steps: {a: {commands: ['true']}}")
-        self.workflow("postgres.yml", "steps: {b: {commands: [touch ran]}}")
-        self.assertEqual(0, self.run_step("b"))
-        self.assertTrue((self.root / "ran").exists())
+        self.workflow("postgres.yml", "steps: {b: {commands: [touch b]}}")
+        self.workflow("release-check.yml", "steps: {c: {commands: [touch c]}}", folder="ci")
+        for name in ("b", "c"):
+            self.assertEqual(0, self.run_step(name))
+            self.assertTrue((self.root / name).exists())
 
     def test_a_step_that_cannot_run_elsewhere_is_refused(self):
         self.workflow("main.yml", """
@@ -61,11 +65,18 @@ steps:
   secret: {environment: {KEY: {from_secret: key}}, commands: [touch ran]}
   plugin: {settings: {repo: x}}
   substituted: {commands: ['touch ran ${CI_COMMIT_TAG}']}
+  substituted-value: {environment: {VERSION: '${CI_COMMIT_TAG}'}, commands: [touch ran]}
+  escaped-value: {environment: {PRICE: '$$5'}, commands: [touch ran]}
+  unset-variable: {commands: ['touch ran "$CI_COMMIT_TAG"']}
+  list-value: {environment: {NAMES: [a, b]}, commands: [touch ran]}
   twice: {commands: [touch ran]}
 """)
         self.workflow("postgres.yml", "steps: {twice: {commands: [touch ran]}}")
-        for name in ("secret", "plugin", "substituted", "twice", "missing"):
-            with self.subTest(step=name), self.assertRaises(ValueError):
+        for name, reason in (("secret", "secret"), ("plugin", "plugin"), ("substituted", "substitution"),
+                             ("substituted-value", "substitution"), ("escaped-value", "substitution"),
+                             ("unset-variable", "CI_COMMIT_TAG"), ("list-value", "NAMES"),
+                             ("twice", "2 steps"), ("missing", "0 steps")):
+            with self.subTest(step=name), self.assertRaisesRegex(ValueError, reason):
                 self.run_step(name)
         self.assertFalse((self.root / "ran").exists())
 
