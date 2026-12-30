@@ -531,6 +531,33 @@ describe('space editor category delete', () => {
       expect(alerts(wrapper)).toHaveLength(1)
     })
 
+    it.each(['icon', 'colour'])('takes back a refused %s', async (action) => {
+      vi.mocked(listCategories).mockResolvedValue([general, { ...travel, icon: 'old.png', color: '#00ff00' }, reviews] as never)
+      vi.mocked(updateCategory).mockRejectedValue(new Error('refused'))
+      const wrapper = await render()
+      const look = () => row(wrapper, 'travel').get('.cat-color-swatch').attributes('style') + row(wrapper, 'travel').get('.cat-icon-btn').html()
+      const before = look()
+      await actions[action]!(wrapper)
+      expect(look()).not.toBe(before)
+      await flushPromises()
+      expect(look()).toBe(before)
+    })
+
+    it('shows a failed list after a finished delete in the card', async () => {
+      vi.useFakeTimers()
+      try {
+        vi.mocked(listCategoryDeletions).mockResolvedValueOnce([deletion('running')]).mockResolvedValue([deletion('finished')])
+        const wrapper = await render()
+        vi.mocked(listCategories).mockRejectedValue(new Error('offline'))
+        await vi.advanceTimersByTimeAsync(2000)
+        await flushPromises()
+        expect(pageErrors(wrapper)).toEqual(['offline'])
+        expect(alerts(wrapper)).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it.each(['the request', 'the new list'])('shows a failed Keep category in the card: %s', async (failed) => {
       vi.mocked(listCategoryDeletions).mockResolvedValue([deletion('stopped', { stop_reason: 'stopped_by', stop_detail: 'Mira' })])
       vi.mocked(keepCategory).mockResolvedValue(deletion('kept'))
@@ -542,6 +569,43 @@ describe('space editor category delete', () => {
       expect(pageErrors(wrapper)).toEqual(['refused'])
       expect(alerts(wrapper)).toHaveLength(1)
     })
+  })
+
+  // Dragging in the color picker changes the color many times a second.
+  it('saves one color at a time and the newest one last', async () => {
+    const saves: ReturnType<typeof deferred<unknown>>[] = []
+    vi.mocked(updateCategory).mockImplementation((() => {
+      saves.push(deferred())
+      return saves.at(-1)!.promise
+    }) as never)
+    const wrapper = await render()
+    await row(wrapper, 'travel').get('.cat-color-swatch').trigger('click')
+    const pick = (hex: string) => wrapper.getComponent(ChromePicker).vm.$emit('update:modelValue', hex)
+    pick('#110000')
+    pick('#220000')
+    pick('#330000')
+    expect(vi.mocked(updateCategory).mock.calls).toEqual([['notes', 'travel', { color: '#110000' }]])
+    saves[0]!.resolve({ ...travel, color: '#110000' })
+    await flushPromises()
+    expect(row(wrapper, 'travel').get<HTMLElement>('.cat-color-swatch').element.style.background).toBe('#330000')
+    expect(vi.mocked(updateCategory).mock.calls.slice(1)).toEqual([['notes', 'travel', { color: '#330000' }]])
+    saves[1]!.resolve({ ...travel, color: '#330000' })
+    await flushPromises()
+    expect(updateCategory).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the delete dialog only for the category pressed last', async () => {
+    const counts = { travel: deferred<{ posts: number, drafts: number }>(), general: null, reviews: deferred<{ posts: number, drafts: number }>() }
+    vi.mocked(countCategoryDeletion).mockImplementation((_space, category) => counts[category as 'travel']!.promise)
+    const wrapper = await render()
+    await deleteButton(wrapper, 'travel').trigger('click')
+    await deleteButton(wrapper, 'reviews').trigger('click')
+    counts.travel.resolve({ posts: 3, drafts: 0 })
+    await flushPromises()
+    expect(wrapper.findComponent(DeleteCategoryModal).exists()).toBe(false)
+    counts.reviews.resolve({ posts: 1, drafts: 0 })
+    await flushPromises()
+    expect(wrapper.getComponent(DeleteCategoryModal).props('category')).toMatchObject({ slug: 'reviews' })
   })
 
   it('a failed save shows its error at the top of the page and not next to the categories', async () => {

@@ -1,4 +1,4 @@
-import { ref, watch, type Ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { listCategories } from '@/api/client'
 import type { CategoryDeletion } from '@/api/generated'
@@ -11,12 +11,13 @@ export type SpaceCategories = ReturnType<typeof useSpaceCategories>
 /**
  * The categories of one space and their deletes. The page loads them together
  * with its other data, before SpaceCategoriesSection is shown, and a delete can
- * already finish then. `error` gets the failure to list the categories again
- * after a finished delete.
+ * already finish then.
  */
-export function useSpaceCategories(slug: string, error: Ref<string>) {
+export function useSpaceCategories(slug: string) {
   const { t, locale } = useI18n()
   const categories = ref<CategoryInfo[]>([])
+  /** The last failure to show next to the categories, except one of the page's first load. */
+  const error = ref('')
   const deletions = useCategoryDeletions(slug, handleDeleteFinished)
   const notices = ref<{ id: number, text: string }[]>([])
   /** Names by slug: a category can leave the list before its delete is seen to have finished. */
@@ -61,5 +62,5 @@ export function useSpaceCategories(slug: string, error: Ref<string>) {
     void reloadCategories()
   }
 
-  return { categories, deletions, notices, formatCount, loadCategories }
+  return { categories, error, deletions, notices, formatCount, loadCategories }
 }

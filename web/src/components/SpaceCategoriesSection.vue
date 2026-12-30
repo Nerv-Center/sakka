@@ -28,10 +28,9 @@ const { slug, spaces, list } = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { categories, deletions, notices, formatCount, loadCategories } = list
+// Its `error` is not the one of a delete whose dialog is open.
+const { categories, error, deletions, notices, formatCount, loadCategories } = list
 
-/** The error of the last category action, except the one shown in an open delete dialog. */
-const error = ref('')
 const errorBanner = ref<InstanceType<typeof ErrorBanner> | null>(null)
 watch(error, (message) => {
   if (message) errorBanner.value?.$el.scrollIntoView?.({ block: 'nearest' })
@@ -86,17 +85,7 @@ function handleIconSelect(url: string) {
   const filename = url.replace(/^\/media\//, '')
   const catSlug = iconPickerCatSlug.value
   iconPickerCatSlug.value = null
-  if (!catSlug) return
-  const cat = categories.value.find(c => c.slug === catSlug)
-  if (cat) {
-    cat.icon = filename
-    updateCatField(cat, 'icon', filename)
-  }
-}
-
-function clearIcon(cat: CategoryInfo) {
-  cat.icon = null
-  updateCatField(cat, 'icon', '')
+  if (catSlug) void updateCatField(catSlug, 'icon', filename)
 }
 
 // --- Category color picker ---
@@ -151,23 +140,53 @@ async function finishRename(cat: CategoryInfo) {
   }
 }
 
-async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value: string) {
-  error.value = ''
+/** The newest value of every icon and color that is being saved, by category and field. */
+const unsavedValues = new Map<string, string>()
+
+/**
+ * Shows a new icon or color at once and saves it; an empty text removes it.
+ * Dragging in the color picker changes the value many times a second, so one
+ * save per field runs at a time and the next one sends the newest value. A
+ * refused value is taken back.
+ */
+async function updateCatField(category: string, field: 'icon' | 'color', value: string) {
+  const show = (shown: string | null | undefined) => {
+    const cat = categories.value.find(c => c.slug === category)
+    if (cat) cat[field] = shown || null
+  }
+  const key = `${category} ${field}`
+  const isSaving = unsavedValues.has(key)
+  let saved = categories.value.find(c => c.slug === category)?.[field]
+  unsavedValues.set(key, value)
+  show(value)
+  if (isSaving) return
+
   try {
-    const updated = await updateCategory(slug, cat.slug, { [field]: value })
-    const idx = categories.value.findIndex(c => c.slug === cat.slug)
-    if (idx !== -1) categories.value[idx] = updated
+    let sent: string
+    do {
+      sent = unsavedValues.get(key)!
+      saved = (await updateCategory(slug, category, { [field]: sent }))[field]
+    } while (unsavedValues.get(key) !== sent)
+    show(saved)
+    error.value = ''
   } catch (e: unknown) {
+    show(saved)
     error.value = toErrorMessage(e, `Could not update category ${field}. Try again.`)
+  } finally {
+    unsavedValues.delete(key)
   }
 }
 
+let lastDeleteRequest = 0
 async function startDelete(cat: CategoryInfo) {
+  const request = ++lastDeleteRequest
   deleteError.value = ''
   error.value = ''
   try {
     // The category's post count leaves out drafts, so it cannot tell an empty category.
     const [count, posts] = await Promise.all([countCategoryDeletion(slug, cat.slug), listPosts(slug, cat.slug)])
+    // Another category's delete button was pressed in the meantime.
+    if (request !== lastDeleteRequest) return
     if (count.posts + count.drafts === 0) {
       confirmDeleteEmpty.value = cat
       return
@@ -176,6 +195,7 @@ async function startDelete(cat: CategoryInfo) {
     deletingPosts.value = posts
     deletingCategory.value = cat
   } catch (e: unknown) {
+    if (request !== lastDeleteRequest) return
     error.value = toErrorMessage(e, 'Could not load posts. Reload the page to try again.')
   }
 }
@@ -359,7 +379,7 @@ async function handleDeleteCategory(
             v-if="cat.icon && !deletions.forCategory(cat.slug)"
             class="cat-icon-remove"
             :title="t('pages.spaceEditorPage.titleRemoveIcon')"
-            @click="clearIcon(cat)"
+            @click="updateCatField(cat.slug, 'icon', '')"
           >&times;</button>
         </div>
 
@@ -433,13 +453,7 @@ async function handleDeleteCategory(
       <ChromePicker
         v-if="openPicker && pickerCat"
         :model-value="colorToHex(pickerCat.color || '#6366f1')"
-        @update:model-value="handlePickerChange(pickerCat!.slug, $event, (slug, hex) => {
-          const cat = categories.find(c => c.slug === slug)
-          if (cat) {
-            cat.color = hex
-            updateCatField(cat, 'color', hex)
-          }
-        })"
+        @update:model-value="handlePickerChange(pickerCat!.slug, $event, (category, hex) => updateCatField(category, 'color', hex))"
       />
     </div>
 

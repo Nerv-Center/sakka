@@ -117,7 +117,7 @@ const { isDirty, takeSnapshot, editSnapshot } = useFormSnapshot(() => Object.val
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])
-const spaceCategories = useSpaceCategories(slug, error)
+const spaceCategories = useSpaceCategories(slug)
 
 // --- Permissions ---
 const permissions = ref<PermissionEntry[]>([])
