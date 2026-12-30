@@ -47,6 +47,7 @@ pub(super) async fn publish_due(
 
 struct Scan {
     project: PathBuf,
+    content: PathBuf,
     writes: Vec<Candidate>,
     posts: FilePosts,
 }
@@ -67,9 +68,9 @@ async fn scan_due(
 ) -> Result<Scan, ApiError> {
     let gate = crate::mutation_store::recovery::read(project, pool).await?;
     let locations = managed_locations(pool).await?;
-    let (gate, candidates) = tokio::task::spawn_blocking(move || {
+    let (gate, content, candidates) = tokio::task::spawn_blocking(move || {
         let project = gate.project();
-        let content = project.join("content");
+        let content = content_folder(project);
         let managed = super::ManagedPostPaths::new(project, &locations);
         let candidates: Vec<_> = walkdir::WalkDir::new(&content)
             .follow_links(false)
@@ -92,11 +93,12 @@ async fn scan_due(
                 })
             })
             .collect();
-        (gate, candidates)
+        (gate, content, candidates)
     })
     .await?;
     let mut scan = Scan {
         project: gate.project().to_owned(),
+        content,
         writes: Vec::new(),
         posts: FilePosts::default(),
     };
@@ -135,6 +137,7 @@ async fn apply_due(
 ) -> Result<FilePosts, ApiError> {
     let Scan {
         project,
+        content,
         writes,
         mut posts,
     } = scan;
@@ -150,7 +153,6 @@ async fn apply_due(
             let mut tx = sakka_db::content_references::begin_write(&pool).await?;
             let locations = managed_locations(&mut *tx).await?;
             let refused = refused_schedules(&mut *tx).await?;
-            let content = project.join("content");
             let managed = Arc::new(
                 tokio::task::spawn_blocking(move || super::ManagedPostPaths::new(&project, &locations))
                     .await?,
@@ -277,6 +279,16 @@ fn post_location(content: &Path, path: &Path) -> Option<PostLocation> {
         category: category.to_owned(),
         slug: relative.file_stem()?.to_str()?.to_owned(),
     })
+}
+
+/// The folder that holds the posts. A build reads a linked `content` folder,
+/// so follow that one link here. A folder that cannot be resolved has no posts.
+fn content_folder(project: &Path) -> PathBuf {
+    let content = project.join("content");
+    if ordinary_directory(&content) {
+        return content;
+    }
+    content.canonicalize().unwrap_or(content)
 }
 
 fn ordinary_directory(path: &Path) -> bool {
@@ -524,6 +536,65 @@ mod tests {
         }
         sakka_db::test_support::cleanup(pool).await;
     }
+
+    /// The due posts of a project whose `content` folder is a link to `target`.
+    #[cfg(unix)]
+    async fn scan_linked_content(
+        project: &std::path::Path,
+        target: &std::path::Path,
+        pool: &sakka_db::Pool,
+    ) -> super::Scan {
+        const DUE: &str = "---\ntitle='Scheduled'\ndate='2020-01-01'\npublish_at='2020-01-01T00:00:00Z'\n---\nBody";
+        let general = target.join("news/general");
+        std::fs::create_dir_all(&general).unwrap();
+        std::fs::write(general.join("scheduled.typ"), DUE).unwrap();
+        std::os::unix::fs::symlink(target, project.join("content")).unwrap();
+        // A link inside the folder leads to a post that is not the project's.
+        let elsewhere = project.join("elsewhere/general");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("other.typ"), DUE).unwrap();
+        std::os::unix::fs::symlink(project.join("elsewhere"), target.join("linked")).unwrap();
+        let now = "2026-01-01T00:00:00Z".parse().unwrap();
+        tokio::time::timeout(HANG_LIMIT, super::scan_due(project, pool, now, None))
+            .await
+            .expect("the scheduler did not finish its scan")
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn legacy_schedule_scans_a_linked_content_folder() {
+        let project = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let scan = scan_linked_content(project.path(), target.path(), &pool).await;
+        let found: Vec<_> = scan
+            .writes
+            .iter()
+            .map(|post| post.location.as_ref().unwrap().slug.as_str())
+            .collect();
+        assert_eq!(found, ["scheduled"]);
+        sakka_db::test_support::cleanup(pool).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn legacy_schedule_publishes_through_a_link_inside_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let target = project.path().join("sources");
+        let pool = sakka_db::test_support::pool().await;
+        let scan = scan_linked_content(project.path(), &target, &pool).await;
+        let now = "2026-01-01T00:00:00Z".parse().unwrap();
+        let posts = tokio::time::timeout(HANG_LIMIT, super::apply_due(scan, &pool, now, None))
+            .await
+            .expect("the scheduler did not finish applying its scan")
+            .unwrap();
+        assert_eq!(posts.published, 1);
+        let written = std::fs::read_to_string(target.join("news/general/scheduled.typ")).unwrap();
+        assert!(!written.contains("publish_at"), "{written}");
+        sakka_db::test_support::cleanup(pool).await;
+    }
+
     #[tokio::test]
     async fn legacy_schedule_commit_failure_restores_its_source() {
         let project = tempfile::tempdir().unwrap();
