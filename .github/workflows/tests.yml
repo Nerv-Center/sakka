@@ -30,8 +30,8 @@ concurrency:
 jobs:
   # Says what the branch changes: `rust` for anything the Rust checks read,
   # `code` for anything but documentation. Without a difference to compare,
-  # everything runs: for main, for a branch at one of main's commits, and for
-  # a branch that has no merge base with main.
+  # everything runs: for main, for a branch with the files of its merge base,
+  # and for a branch that has no merge base with main.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -54,7 +54,7 @@ jobs:
           rust=true
           code=true
           base="$(git merge-base origin/main HEAD || true)"
-          if [ -n "$base" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
+          if [ -n "$base" ] && ! git diff --quiet "$base" HEAD; then
             if git diff --quiet "$base" HEAD -- engine Cargo.toml Cargo.lock rust-toolchain.toml .cargo clippy.toml \
                 deny.toml supply-chain scripts '.woodpecker*' .github ci .githooks just minisign.pub \
                 web/e2e web/package.json web/pnpm-lock.yaml; then

@@ -157,8 +157,8 @@ class GitHubActionsTests(unittest.TestCase):
                                           ("web/a.ts", True, "false", "true"), ("web/a.md", True, "false", "true"),
                                           ("cards/a.ts", True, "false", "true"), ("README.md", True, "false", "false"),
                                           ("docs/a.txt", True, "false", "false"), ("README.md", False, "true", "true"),
-                                          # main itself, or a branch at one of its commits.
-                                          (None, True, "true", "true")):
+                                          # main itself or a branch at one of its commits, then an empty commit.
+                                          (None, True, "true", "true"), ("", True, "true", "true")):
             with self.subTest(changed=changed, base=base), tempfile.TemporaryDirectory() as folder:
                 repo = Path(folder)
 
@@ -174,7 +174,8 @@ class GitHubActionsTests(unittest.TestCase):
                     (repo / changed).parent.mkdir(parents=True, exist_ok=True)
                     (repo / changed).write_text("x", encoding="utf-8")
                     git("add", ".")
-                    git("commit", "-q", "--no-verify", "-m", "change")
+                if changed is not None:
+                    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "change")
                 script = "GITHUB_OUTPUT=output\n" + command
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=repo, check=True, capture_output=True)
                 self.assertEqual(f"rust={rust}\ncode={code}\n", (repo / "output").read_text(encoding="utf-8"))
