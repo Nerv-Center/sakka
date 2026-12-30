@@ -6,7 +6,7 @@
 # 229), and sakka-media's s3 clippy run and the tests of sakka without its
 # default features each need a build of their own. The binaries' unit tests also
 # run on GitHub, on both backends, for branches other than main
-# (.github/workflows/binary-tests.yml).
+# (.github/workflows/tests.yml).
 # scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
 # .woodpecker/postgres.yml and runs every step of the three one after another,
 # so a step here may depend on a step there and use the PostgreSQL service of

@@ -19,10 +19,10 @@
 #                       tests and clippy run with its s3 feature, and the browser
 #                       tests run in `just check release` from ci/release-check.yml,
 #                       which Woodpecker never reads. Every push of main needs a
-#                       passed local check of its tree. GitHub runs the
-#                       binaries' unit tests on both backends, with
-#                       sakka-media's s3 tests, for other branches
-#                       (.github/workflows/binary-tests.yml).
+#                       passed local check of its tree. For other branches,
+#                       GitHub runs the binaries' unit tests on both backends,
+#                       with sakka-media's s3 tests, and the checks of this
+#                       pipeline (.github/workflows/tests.yml).
 #   Manual, COMPILE_CACHE=refresh or check: every tag step that neither signs
 #                       nor publishes, to fill the compile cache or to check
 #                       its hits (scripts/_compile_cache.py).
