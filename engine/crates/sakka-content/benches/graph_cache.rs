@@ -1,6 +1,7 @@
 //! Benchmark the home-preview graph load: rebuilding the whole `ContentGraph`
 //! from disk every call (the pre-cache behaviour, on every debounced editor
 //! keystroke) vs. a warm `load_cached` hit (signature check + `Arc::clone`).
+//! Measure article rendering separately with a full pass over one space.
 //!
 //! Run: `cargo bench -p sakka-content --bench graph_cache`
 //! (add `-- --quick` on a tight RAM disk to shrink sample time).
@@ -12,9 +13,10 @@
 
 use std::{hint::black_box, path::Path};
 
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{Criterion, SamplingMode, criterion_group, criterion_main};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
+use sakka_content::render::{pages, templates::TemplateEngine};
 
 /// Build a synthetic site of `spaces × cats_per_space × posts_per_cat` posts so
 /// the cold-load path does a realistic amount of directory walking, file
@@ -80,5 +82,52 @@ fn bench_graph_load(c: &mut Criterion) {
     std::fs::remove_dir_all(&tmp).ok();
 }
 
-criterion_group!(benches, bench_graph_load);
+fn bench_article_navigation(c: &mut Criterion) {
+    let themes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+    let templates = TemplateEngine::load(&themes, &["vanilla-base"]).unwrap();
+    let mut group = c.benchmark_group("article_navigation");
+    group.sampling_mode(SamplingMode::Flat).sample_size(10);
+
+    for (case, categories, posts_per_category) in [("1x1140", 1, 1_140), ("12x95", 12, 95)] {
+        let tmp = tempfile::tempdir().unwrap();
+        build_synthetic_site(tmp.path(), 1, categories, posts_per_category);
+        let config = SiteConfig::load(tmp.path()).unwrap();
+        let graph = ContentGraph::load(&tmp.path().join("content"), config, false, None).unwrap();
+        let spaces = graph.spaces();
+        assert_eq!(spaces.len(), 1);
+        let space_id = spaces[0].0;
+        let space_categories = graph.categories_of(space_id);
+        assert_eq!(space_categories.len(), categories);
+        let ids: Vec<_> = space_categories
+            .into_iter()
+            .flat_map(|(category_id, _)| graph.contents_of(category_id))
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids.len(), 1_140);
+        assert_eq!(
+            ids.iter()
+                .copied()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            1_140
+        );
+        assert!(
+            !pages::render_post_page(&templates, &graph, ids[0])
+                .unwrap()
+                .is_empty()
+        );
+
+        group.bench_function(case, |b| {
+            b.iter(|| {
+                for &id in &ids {
+                    black_box(pages::render_post_page(&templates, &graph, id).unwrap());
+                }
+            });
+        });
+    }
+
+    group.finish();
+}
+
+criterion_group!(benches, bench_graph_load, bench_article_navigation);
 criterion_main!(benches);
