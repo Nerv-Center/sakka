@@ -109,7 +109,7 @@ impl Author {
     /// the build checks: such content would be left out of the site.
     async fn load_site(&self) -> anyhow::Result<()> {
         let references = sakka_db::space_exports::references(&self.state.pool).await?;
-        if let Some(stored) = references.iter().find(|r| !r.names_are_identifiers()) {
+        if let Some(stored) = references.iter().find(|r| !r.names_are_valid()) {
             anyhow::bail!("Invalid reference slug: {}", stored.slug);
         }
         self.load_graph().await.map(drop)

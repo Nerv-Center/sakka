@@ -7,4 +7,5 @@
 //! it, and the site still builds. A marker file that must not be read is
 //! placed in a folder beside the project, never inside it.
 
+mod addresses;
 mod support;

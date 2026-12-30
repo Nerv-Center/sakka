@@ -85,7 +85,7 @@ fn prepare(project: &Path, snapshots: &OwnedSnapshots) -> Result<Prepared> {
     let owners: HashMap<_, _> = snapshots
         .references
         .iter()
-        .filter(|r| r.kind == ContentKind::Space && r.names_are_identifiers())
+        .filter(|r| r.kind == ContentKind::Space && r.names_are_valid())
         .map(|r| (r.slug.as_str(), &r.key))
         .collect();
     let mut prepared = Prepared {

@@ -245,9 +245,10 @@ pub(crate) fn validate_new_slug(s: &str) -> Result<(), ApiError> {
 /// [`validate_new_slug`] for any part of a new address, named in the error:
 /// "Category must be at most 96 characters".
 pub(crate) fn validate_new_address_part(part: &'static str, s: &str) -> Result<(), ApiError> {
+    use sakka_content::identifier::{AddressError, check_address_part};
     validate_slug(s)?;
-    sakka_content::identifier::check_identifier(s)
-        .map_err(|error| ApiError::bad_request(format!("{part} {error}")))
+    check_address_part(s)
+        .map_err(|error| ApiError::bad_request(AddressError { part, error }.to_string()))
 }
 
 #[cfg(test)]

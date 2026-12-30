@@ -11,7 +11,7 @@ use crate::api::post_documents::errors::request_awaited_build;
 use crate::api::write_authority::WriteAuthority;
 use crate::serve::AppState;
 use sakka_content::content::frontmatter::parse_frontmatter;
-use sakka_content::identifier::{repaired_slug, valid_identifier};
+use sakka_content::identifier::{repaired_slug, valid_address_part};
 
 use super::post_documents::PrivateJson;
 use super::responses::DeletedName;
@@ -211,10 +211,10 @@ pub async fn restore(
             )));
         }
 
-        // A slug that alone breaks the identifier rule is repaired, so the
+        // A slug that alone keeps the post out of the build is repaired, so the
         // post comes back with a page.
-        let restored_slug = if valid_identifier(&space) && valid_identifier(&category) {
-            repaired_slug(&slug).filter(|_| !valid_identifier(&slug))
+        let restored_slug = if valid_address_part(&space) && valid_address_part(&category) {
+            repaired_slug(&slug).filter(|_| !valid_address_part(&slug))
         } else {
             None
         }

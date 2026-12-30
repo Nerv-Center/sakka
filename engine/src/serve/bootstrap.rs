@@ -73,7 +73,7 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
         .await?
         .into_iter()
         .map(|s| s.slug)
-        .partition(|slug| sakka_content::identifier::valid_identifier(slug));
+        .partition(|slug| sakka_content::identifier::valid_address_part(slug));
     if !skipped.is_empty() {
         tracing::warn!(
             "Published pages, navigation and Portals not restored for {} space(s) whose slug breaks the identifier rule: {}",

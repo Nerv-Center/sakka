@@ -1,5 +1,6 @@
 //! Portable reference metadata for database-free builds; never an access grant.
 use crate::{
+    identifier::valid_address_part,
     navigation::{ContentKey, Destination, NavigationSnapshot, SpaceSelector},
     page_document::valid_identifier,
     space_page::SpacePageSnapshot,
@@ -27,10 +28,11 @@ pub struct ReferenceAddress {
     pub slug: String,
 }
 impl ReferenceAddress {
-    /// Whether the slug, and a post's category, pass the identifier rule.
-    pub fn names_are_identifiers(&self) -> bool {
-        valid_identifier(&self.slug)
-            && (self.kind != ContentKind::Post || valid_identifier(&self.category))
+    /// Whether the slug, and a post's category, are names the site build
+    /// loads.
+    pub fn names_are_valid(&self) -> bool {
+        valid_address_part(&self.slug)
+            && (self.kind != ContentKind::Post || valid_address_part(&self.category))
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -56,7 +58,7 @@ impl ReferenceAddress {
     /// are checked for shape only: a non-empty slug, an owner exactly when
     /// the kind needs one, and a category on a post and on nothing else.
     pub fn validate_exported(&self) -> Result<()> {
-        if self.names_are_identifiers() {
+        if self.names_are_valid() {
             return self.validate();
         }
         ensure!(!self.slug.is_empty(), "Invalid reference slug");
@@ -140,7 +142,7 @@ pub struct OwnedSnapshots {
 pub fn left_out(references: &[ReferenceAddress]) -> HashMap<ContentKey, String> {
     let dropped: HashSet<&ContentKey> = references
         .iter()
-        .filter(|r| !r.names_are_identifiers())
+        .filter(|r| !r.names_are_valid())
         .map(|r| &r.key)
         .collect();
     let space_slugs: HashMap<&ContentKey, &str> = references

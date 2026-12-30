@@ -429,7 +429,15 @@ pub(crate) async fn read_public_source(
                 .join(format!("{slug}.typ"));
             match tokio::fs::read_to_string(&path).await {
                 Ok(raw) => Ok(Some((raw, PostSource::File(path)))),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                // A name the file system cannot hold has no file.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidFilename
+                    ) =>
+                {
+                    Ok(None)
+                }
                 Err(error) => Err(error.into()),
             }
         }

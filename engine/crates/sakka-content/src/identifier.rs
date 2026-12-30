@@ -1,23 +1,31 @@
 //! The identifier rule: a name safe as an unescaped CSS ID selector and as a
 //! single path segment. Section IDs, style keys and content addresses all use
-//! it. The site build checks every space, category, post and page address
-//! against it when it loads, so every write that sets or changes an address
-//! checks it first. Callers get the reason a value fails, to name it in errors.
-//! Slugs made from titles and names are cut to fit with [`cut_slug`]. Content
-//! stored before these checks that still breaks the rule is left out of the
-//! build and reported as an [`InvalidAddress`].
+//! it. A content address must also not be a name Windows gives to a device: a
+//! Windows host cannot hold a folder under it. The site build checks every
+//! space, category, post and page address against both when it loads, so every
+//! write that sets or changes an address checks them first. Callers get the
+//! reason a value fails, to name it in errors. Slugs made from titles and names
+//! are cut to fit with [`cut_slug`]. Content stored before these checks that
+//! still breaks a rule is left out of the build and reported as an
+//! [`InvalidAddress`].
 
 /// The longest identifier, in bytes. Identifiers are ASCII, so this is also
 /// the longest in characters.
 pub const MAX_IDENTIFIER_LEN: usize = 96;
 
-/// Why a value is not an identifier. `Display` gives the rule it broke, worded
-/// to follow a field name: "Slug must be at most 96 characters".
+/// What a write answers for a name [`is_device_name`] refuses.
+pub const RESERVED_NAME: &str = "This name is reserved";
+
+/// Why a value is not an identifier, or not one an address may use. `Display`
+/// gives the rule it broke, worded to follow a field name: "Slug must be at
+/// most 96 characters".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdentifierError {
     Empty,
     InvalidCharacter,
     TooLong,
+    /// Only [`check_address_part`] reports this.
+    Reserved,
 }
 
 impl std::fmt::Display for IdentifierError {
@@ -28,6 +36,7 @@ impl std::fmt::Display for IdentifierError {
                 f.write_str("may contain only letters A-Z and a-z, digits, hyphens and underscores")
             }
             Self::TooLong => write!(f, "must be at most {MAX_IDENTIFIER_LEN} characters"),
+            Self::Reserved => f.write_str("is a reserved name"),
         }
     }
 }
@@ -53,8 +62,35 @@ pub fn check_identifier(value: &str) -> Result<(), IdentifierError> {
     Ok(())
 }
 
-/// The part of a post address that breaks the identifier rule. `Display`
-/// names the part and the rule: "Category must be at most 96 characters".
+/// Whether Windows opens a device under `name`, whatever folder it is in: the
+/// name of a device in any case, alone or before a dot.
+pub fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+}
+
+/// Check a space, category, post or page name: [`check_identifier`], and not a
+/// device name. Section IDs and style keys are never folders, so they keep
+/// [`check_identifier`].
+pub fn check_address_part(value: &str) -> Result<(), IdentifierError> {
+    check_identifier(value)?;
+    if is_device_name(value) {
+        return Err(IdentifierError::Reserved);
+    }
+    Ok(())
+}
+
+/// Whether `value` passes [`check_address_part`].
+pub fn valid_address_part(value: &str) -> bool {
+    check_address_part(value).is_ok()
+}
+
+/// The part of a post address that breaks a rule. `Display` names the part and
+/// the rule, "Category must be at most 96 characters", or is
+/// [`RESERVED_NAME`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddressError {
     pub part: &'static str,
@@ -63,18 +99,21 @@ pub struct AddressError {
 
 impl std::fmt::Display for AddressError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}", self.part, self.error)
+        match self.error {
+            IdentifierError::Reserved => f.write_str(RESERVED_NAME),
+            error => write!(f, "{} {error}", self.part),
+        }
     }
 }
 
 impl std::error::Error for AddressError {}
 
 /// Check a post address the way the site build does: space, category and
-/// slug must each pass [`check_identifier`]. The first part that fails is
+/// slug must each pass [`check_address_part`]. The first part that fails is
 /// reported.
 pub fn check_address(space: &str, category: &str, slug: &str) -> Result<(), AddressError> {
     for (part, value) in [("Space", space), ("Category", category), ("Slug", slug)] {
-        check_identifier(value).map_err(|error| AddressError { part, error })?;
+        check_address_part(value).map_err(|error| AddressError { part, error })?;
     }
     Ok(())
 }
@@ -99,7 +138,8 @@ pub fn slug_from_name(name: &str) -> String {
 
 /// The slug that replaces a stored `slug` breaking the rule: cut with
 /// [`cut_slug`] when every character is allowed, so its case is kept, and
-/// made with [`slug_from_name`] otherwise. `None` when nothing is left.
+/// made with [`slug_from_name`] otherwise. A device name gets a number, as an
+/// address another post holds does. `None` when nothing is left.
 pub fn repaired_slug(slug: &str) -> Option<String> {
     let repaired = if slug
         .bytes()
@@ -109,6 +149,9 @@ pub fn repaired_slug(slug: &str) -> Option<String> {
     } else {
         slug_from_name(slug)
     };
+    if is_device_name(&repaired) {
+        return Some(format!("{repaired}-2"));
+    }
     (!repaired.is_empty()).then_some(repaired)
 }
 
@@ -142,7 +185,7 @@ pub fn cut_slug_to(slug: &str, limit: usize) -> &str {
 }
 
 /// A stored space, category or post the site build left out because its slug
-/// breaks the identifier rule.
+/// fails [`check_address_part`].
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct InvalidAddress {
     /// The address as stored: `space`, `space/category` or
@@ -285,6 +328,38 @@ mod tests {
                 .to_string(),
             "Slug may contain only letters A-Z and a-z, digits, hyphens and underscores"
         );
+    }
+
+    #[test]
+    fn a_device_name_is_an_identifier_but_not_an_address() {
+        for name in ["con", "Prn", "AUX", "nul", "com1", "LPT9"] {
+            assert_eq!(check_identifier(name), Ok(()), "{name}");
+            assert_eq!(
+                check_address_part(name),
+                Err(IdentifierError::Reserved),
+                "{name}"
+            );
+            assert_eq!(
+                check_address("news", name, "entry")
+                    .unwrap_err()
+                    .to_string(),
+                "This name is reserved",
+                "{name}"
+            );
+        }
+        for name in ["console", "com", "com0", "com10", "con-2", "auxiliary"] {
+            assert_eq!(check_address_part(name), Ok(()), "{name}");
+        }
+        assert_eq!(
+            InvalidAddress::new("news/con".to_owned(), IdentifierError::Reserved).reason,
+            "slug is a reserved name"
+        );
+    }
+
+    #[test]
+    fn a_device_name_is_repaired_with_a_number() {
+        assert_eq!(repaired_slug("con").as_deref(), Some("con-2"));
+        assert_eq!(repaired_slug("Aux!").as_deref(), Some("aux-2"));
     }
 
     #[test]

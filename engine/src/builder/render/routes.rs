@@ -9,16 +9,7 @@ pub(super) fn check(
     standalone: &[PageData],
     snippets: &[ManagedSnippet],
 ) -> Result<()> {
-    let mut routes = PublicRouteRegistry::default();
-    for path in [
-        "/",
-        "/404.html",
-        "/feed.xml",
-        "/sitemap.xml",
-        "/search-index.json",
-    ] {
-        routes.insert(path, "site output")?;
-    }
+    let mut routes = PublicRouteRegistry::with_site_files()?;
     for page in standalone {
         let path = format!("/{}/", page.slug.trim_matches('/'));
         let count = if page.mode == "sections" {
