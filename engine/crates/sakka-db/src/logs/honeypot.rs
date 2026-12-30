@@ -26,6 +26,15 @@ const COLUMN: Column<'static> = Column {
 
 const SEARCH_COLUMNS: [&str; 2] = ["ip", "user_agent"];
 
+/// Append the page's SELECT, so that a test can explain the same query.
+pub(super) fn push_page(query: &mut QueryBuilder<Db>, page: &LogPage<'_>) -> Result<()> {
+    query.push("SELECT ip, user_agent, hits, first_seen, last_seen FROM honeypot_hits WHERE 1 = 1");
+    push_window(query, &COLUMN, &page.filter, page.cursor())?;
+    push_search(query, &SEARCH_COLUMNS, page.filter.search);
+    push_order(query, &COLUMN, page.order, page.limit);
+    Ok(())
+}
+
 impl LogReader {
     pub async fn honeypot_page(
         &mut self,
@@ -34,12 +43,8 @@ impl LogReader {
         if !may_match(LogCategory::Honeypot, page.filter.severities) {
             return Ok(Vec::new());
         }
-        let mut query = QueryBuilder::<Db>::new(
-            "SELECT ip, user_agent, hits, first_seen, last_seen FROM honeypot_hits WHERE 1 = 1",
-        );
-        push_window(&mut query, &COLUMN, &page.filter, page.cursor())?;
-        push_search(&mut query, &SEARCH_COLUMNS, page.filter.search);
-        push_order(&mut query, &COLUMN, page.order, page.limit);
+        let mut query = QueryBuilder::<Db>::new("");
+        push_page(&mut query, page)?;
         let query = query.build_query_as::<HoneypotEntry>();
 
         #[cfg(feature = "sqlite")]

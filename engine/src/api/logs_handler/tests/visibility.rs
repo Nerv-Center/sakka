@@ -180,25 +180,31 @@ async fn a_forged_list_and_cursor_show_no_private_rows() {
         None,
         LogOrder::Desc,
     );
-    let cursor = encode_cursor(
-        &LogKey {
-            at: i64::MAX / AT_PER_SECOND * AT_PER_SECOND,
-            category: LogCategory::Audit,
-            row: RowKey::Id(i64::MAX),
-        },
-        &hash,
-        &[],
-    );
-    let (status, body) = get(
-        &f.app,
-        &f.admin.1,
-        &format!("category=audit&days=1&list={list}&cursor={cursor}"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let entries = body["entries"].to_string();
-    assert!(entries.contains("blog/general/open"), "{body}");
-    assert!(!entries.contains("vault"), "{body}");
+    // The first cursor lies past the list's newest time and the second inside it.
+    for second in [
+        i64::MAX / AT_PER_SECOND,
+        sakka_content::dates::now_seconds() + 30,
+    ] {
+        let cursor = encode_cursor(
+            &LogKey {
+                at: second * AT_PER_SECOND,
+                category: LogCategory::Audit,
+                row: RowKey::Id(i64::MAX),
+            },
+            &hash,
+            &[],
+        );
+        let (status, body) = get(
+            &f.app,
+            &f.admin.1,
+            &format!("category=audit&days=1&list={list}&cursor={cursor}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let entries = body["entries"].to_string();
+        assert!(entries.contains("blog/general/open"), "{body}");
+        assert!(!entries.contains("vault"), "{body}");
+    }
 }
 
 #[tokio::test]
