@@ -598,10 +598,10 @@ impl<'a> Walk<'a> {
         }
         // Whether the site builds with the harmless name. A place where the
         // name goes nowhere is built only once a hostile name broke the build.
-        let mut plain_builds = match &plain.build {
-            Some(build) => Some(self.builds(&slot.label, build)),
-            None => None,
-        };
+        let mut plain_builds = plain
+            .build
+            .as_ref()
+            .map(|build| self.builds(&slot.label, build));
         let mut folders = Folders::default();
         folders.add(&control.changes, self.token);
         folders.add_given(&control.changes, &slot.original);

@@ -130,7 +130,7 @@ pub async fn preview(
                     let page = pages
                         .iter()
                         .find(|p| p.slug == slug && p.mode == "sections")
-                        .ok_or_else(|| RouteRefused("Public page not found"))?;
+                        .ok_or(RouteRefused("Public page not found"))?;
                     let document: PageDocument = serde_json::from_str(&page.body)?;
                     let theme = document
                         .theme
@@ -170,7 +170,7 @@ pub async fn preview(
                         .public_spaces()
                         .into_iter()
                         .find(|(_, s)| s.slug == slug)
-                        .ok_or_else(|| RouteRefused("Public space not found"))?;
+                        .ok_or(RouteRefused("Public space not found"))?;
                     let theme = space
                         .config
                         .theme
@@ -197,7 +197,7 @@ pub async fn preview(
                                     == path)
                                 .then_some(id)
                         })
-                        .ok_or_else(|| RouteRefused("Public article not found"))?;
+                        .ok_or(RouteRefused("Public article not found"))?;
                     let (_, space) = graph.parent_space_of_content(id);
                     anyhow::ensure!(
                         targets.contains(&SidebarTarget::Space {
