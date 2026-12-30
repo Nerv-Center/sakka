@@ -2,6 +2,7 @@
 //! Worker keys and signed media capabilities retain their own handler proofs.
 use crate::api::{
     ApiState, auth,
+    auth_quota::AttemptBudget,
     policy::{self, AuthLevel},
     web_host::SakkaWebHost,
 };
@@ -116,6 +117,7 @@ pub(super) fn route_specs() -> Vec<RouteSpec> {
 pub(super) fn protect_api(
     routes: Router,
     state: ApiState,
+    attempts: AttemptBudget,
     maintenance: Vec<Maintenance>,
     write_limit: Option<RateLimit>,
 ) -> ProtectedApp {
@@ -124,7 +126,7 @@ pub(super) fn protect_api(
         state.clone(),
         crate::api::rest_of_body::read_on_signed_in,
     ));
-    let mut services = services(state);
+    let mut services = services(state, attempts);
     services.maintenance = maintenance;
     if let Some(limit) = write_limit {
         let routes = specs
@@ -137,7 +139,7 @@ pub(super) fn protect_api(
     protect(routes, &specs, services).expect("static Sakka route policy and limits")
 }
 
-pub(super) fn services(state: ApiState) -> WebServices<SakkaWebHost> {
+pub(super) fn services(state: ApiState, attempts: AttemptBudget) -> WebServices<SakkaWebHost> {
     let config = WebConfig {
         cookie_name: Some(auth::session_cookie_name(state.is_https).into()),
         route_prefix: "/api".into(),
@@ -146,7 +148,10 @@ pub(super) fn services(state: ApiState) -> WebServices<SakkaWebHost> {
         request_timeout: REQUEST_TIMEOUT,
         ..WebConfig::default()
     };
-    WebServices::new(Arc::new(SakkaWebHost::new(state)), config)
+    WebServices::new(
+        Arc::new(SakkaWebHost::with_attempts(state, attempts)),
+        config,
+    )
 }
 
 pub(crate) fn general_limit(state: &ApiState) -> RateLimit {

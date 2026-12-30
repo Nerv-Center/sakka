@@ -581,7 +581,7 @@ pub fn run(
             baitai_submit_key: std::env::var("BAITAI_SUBMIT_KEY").ok().filter(|s| !s.is_empty()),
             baitai_admin_key: std::env::var("BAITAI_ADMIN_KEY").ok().filter(|s| !s.is_empty()),
             public_base_url: config.base_url.clone(),
-            auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
+            instance_token_digest: std::sync::OnceLock::new(),
             login_backoff: Arc::new(LoginBackoff::new(
                 std::time::Duration::from_secs(BACKOFF_MAX_DELAY_SECS),
                 std::time::Duration::from_secs(BACKOFF_EXPIRY_SECS),

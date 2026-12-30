@@ -66,6 +66,7 @@ pub mod home_portal;
 pub mod honeypot_handler;
 #[cfg(feature = "serve")]
 pub(crate) mod hub_jobs;
+mod instance_token;
 pub mod investigations;
 pub mod invitations_handler;
 pub mod layout;

@@ -30,11 +30,6 @@ use sakka_db::users::Role;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-/// The change every request to an anonymous sign-in route makes before its
-/// handler reads the body: the client address spends a slot of its sign-in
-/// rate limit (`api::auth_quota`). Not counted as a change.
-const QUOTA_SPENT: &str = "main.auth_quota: ";
-
 /// The boundary of the multipart bodies.
 const BOUNDARY: &str = "origin-check-boundary";
 const MULTIPART: &str = "multipart/form-data; boundary=origin-check-boundary";
@@ -421,15 +416,11 @@ async fn public_run(route: Public, encoding: Encoding) -> Line {
     let before = Snapshot::of_state(&prepared.h.state).await;
     let reply = prepared.h.send(request).await;
     let diff = before.diff(&Snapshot::of_state(&prepared.h.state).await);
-    let changes: Vec<&str> = diff
-        .lines()
-        .filter(|line| !line.starts_with(QUOTA_SPENT))
-        .collect();
     let created = admitted(&prepared.h).await != counted || reply.session_cookie.is_some();
     if let Some(provider) = prepared.provider {
         provider.abort();
     }
-    let verdict = public_verdict(route, encoding, reply.status, created, !changes.is_empty());
+    let verdict = public_verdict(route, encoding, reply.status, created, !diff.is_empty());
     let effect = format!("created: {created}, changed: {diff}");
     line(route.path(), encoding.name(), verdict, &reply, &effect)
 }

@@ -7,4 +7,7 @@
 //! or overwritten by a later save. The two-router setup in `quota_pair` is
 //! shared with the sign-in protocol tests.
 
+mod global_token;
+pub(super) mod quota_pair;
+mod secret_inventory;
 mod secrets_file;

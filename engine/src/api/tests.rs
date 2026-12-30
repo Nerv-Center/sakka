@@ -485,9 +485,14 @@ mod global_token_ua {
             body_limit: 128,
             timeout: std::time::Duration::from_secs(30),
         };
-        protect(route, &[spec], crate::api::web_config::services(state))
-            .unwrap()
-            .into_router()
+        let attempts = crate::api::auth_quota::AttemptBudget::of(&state);
+        protect(
+            route,
+            &[spec],
+            crate::api::web_config::services(state, attempts),
+        )
+        .unwrap()
+        .into_router()
     }
 
     /// Regression: global API token must be rejected when User-Agent is a browser.

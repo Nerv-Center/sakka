@@ -23,8 +23,11 @@ use tokio::sync::OnceCell;
 ///   request it admits, before the handler runs.
 const IGNORED_COLUMNS: &[(&str, &str)] = &[("api_tokens", "last_used_at")];
 
-/// Tables left out of every dump, on the same rule. None so far.
-const IGNORED_TABLES: &[&str] = &[];
+/// Tables left out of every dump, on the same rule.
+///
+/// - `auth_quota`: a request that checks a password counts as a sign-in
+///   attempt before its handler runs.
+const IGNORED_TABLES: &[&str] = &["auth_quota"];
 
 /// Tables whose removed rows are not a change, on the same rule. Rows added
 /// to them still count.
@@ -58,8 +61,8 @@ enum Scope {
     /// may change. A diff of two such dumps also skips the removed rows of
     /// `RELEASED_ON_REFUSAL`.
     Compared,
-    /// Only `IGNORED_COLUMNS`, which token authentication sets on every
-    /// request it admits, for requests that should change nothing at all.
+    /// Only `IGNORED_COLUMNS` and `IGNORED_TABLES`, which change before the
+    /// handler runs, for requests that should change nothing at all.
     Admitted,
     /// Nothing: every row, sequence position and file.
     Everything,
@@ -179,15 +182,14 @@ impl Snapshot {
         Self::dump(&world.state, world.snapshot_source(), Scope::Compared).await
     }
 
-    /// Dump every table and file but the columns token authentication sets,
-    /// for requests that should change nothing at all.
+    /// Dump every table and file but the columns and tables that change before
+    /// a handler runs, for requests that should change nothing at all.
     pub(super) async fn admitted(world: &World) -> Self {
         Self::dump(&world.state, world.snapshot_source(), Scope::Admitted).await
     }
 
-    /// Dump every table and file of `state` but the columns token
-    /// authentication sets, listing the tables there are, for a world this
-    /// harness did not build and requests that should change nothing.
+    /// [`Self::admitted`] for a world this harness did not build, listing the
+    /// tables there are.
     pub(in crate::api) async fn of_state(state: &crate::serve::AppState) -> Self {
         let source = Source::listing_each_time(Pools::of(state));
         Self::dump(state, &source, Scope::Admitted).await
@@ -342,7 +344,7 @@ pub(in crate::api) async fn every_row(pool: &sakka_db::Pool) -> Vec<String> {
 
 /// Whether a dump in `scope` reads `table`.
 fn dumped(table: &str, scope: Scope) -> bool {
-    scope != Scope::Compared || !IGNORED_TABLES.contains(&table)
+    scope == Scope::Everything || !IGNORED_TABLES.contains(&table)
 }
 
 /// On SQLite only [`TableLists::changed`] calls this, and SQLite fixtures

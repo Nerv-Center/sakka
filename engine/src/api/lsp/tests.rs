@@ -135,12 +135,73 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
             credential_hash: crate::api::auth::sha256_hex(session),
         },
     );
-    match authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, raw).await {
+    match authenticate_lsp_token(
+        &state,
+        crate::api::origin_from("127.0.0.1").0,
+        crate::api::auth_quota::AttemptBudget(10),
+        raw,
+    )
+    .await
+    .unwrap()
+    {
         Some(LspAuth::Space { slug: s, .. }) => assert_eq!(s, "alpha"),
         other => panic!("expected Space(alpha), got {:?}", other.map(|_| ())),
     }
     // single-use: gone after redemption
     assert!(state.lsp_tickets.lock().await.is_empty());
+}
+
+/// People who edit from one address behind a router share its attempts. Wrong
+/// tokens from there must not keep out an editor with a ticket.
+#[tokio::test]
+async fn a_ticket_is_accepted_after_wrong_tokens_spent_the_attempts() {
+    let tmp = TempDir::new().unwrap();
+    let mut state = make_state(tmp.path()).await;
+    Arc::get_mut(&mut state).unwrap().api_token_hash =
+        Some(crate::api::auth::hash_password("instance-token").unwrap());
+    crate::api::rbac_http_test::seed_space(&state.pool, tmp.path(), "alpha", "private").await;
+    let user_id = sakka_db::users::create(
+        &state.pool,
+        "ticket-admin",
+        "$argon2id$dummy_hash",
+        sakka_db::users::Role::Admin,
+    )
+    .await
+    .unwrap();
+    sakka_db::permissions::set(&state.pool, user_id, "alpha", "author")
+        .await
+        .unwrap();
+    let session = "spent-attempts-session";
+    sakka_db::sessions::create(&state.pool, session, user_id, 3600)
+        .await
+        .unwrap();
+    let ticket = "ticket-after-wrong-tokens";
+    state.lsp_tickets.lock().await.insert(
+        crate::api::auth::sha256_hex(ticket),
+        LspTicket {
+            expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            user_id,
+            space: "alpha".into(),
+            credential_hash: crate::api::auth::sha256_hex(session),
+        },
+    );
+    let present = |token: &'static str| {
+        authenticate_lsp_token(
+            &state,
+            crate::api::origin_from("127.0.0.1").0,
+            crate::api::auth_quota::AttemptBudget(1),
+            token,
+        )
+    };
+    assert!(present("wrong-token").await.unwrap().is_none());
+    assert!(matches!(
+        present("another-wrong-token").await,
+        Err(crate::api::auth_quota::Refusal::Limited { .. })
+    ));
+    assert!(matches!(
+        present(ticket).await,
+        Ok(Some(LspAuth::Space { slug, .. })) if slug == "alpha"
+    ));
 }
 
 #[tokio::test]
@@ -194,9 +255,15 @@ async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
         .await
         .unwrap();
     assert!(
-        authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, &ticket)
-            .await
-            .is_none(),
+        authenticate_lsp_token(
+            &state,
+            crate::api::origin_from("127.0.0.1").0,
+            crate::api::auth_quota::AttemptBudget(10),
+            &ticket
+        )
+        .await
+        .unwrap()
+        .is_none(),
         "revoked writer's unexpired ticket must not authorize an LSP session"
     );
     assert!(state.lsp_tickets.lock().await.is_empty());
@@ -215,7 +282,14 @@ async fn revoked_space_writer_cannot_redeem_an_issued_ticket() {
         },
     );
     assert!(matches!(
-        authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, fresh).await,
+        authenticate_lsp_token(
+            &state,
+            crate::api::origin_from("127.0.0.1").0,
+            crate::api::auth_quota::AttemptBudget(10),
+            fresh,
+        )
+        .await
+        .unwrap(),
         Some(LspAuth::Space { slug: space, .. }) if space == "alpha"
     ));
 }
@@ -255,9 +329,15 @@ async fn logged_out_session_cannot_redeem_its_lsp_ticket() {
         .unwrap();
 
     assert!(
-        authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, ticket)
-            .await
-            .is_none(),
+        authenticate_lsp_token(
+            &state,
+            crate::api::origin_from("127.0.0.1").0,
+            crate::api::auth_quota::AttemptBudget(10),
+            ticket
+        )
+        .await
+        .unwrap()
+        .is_none(),
         "a ticket must not outlive the session that issued it",
     );
 }

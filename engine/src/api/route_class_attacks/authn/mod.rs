@@ -11,6 +11,7 @@ mod invitation_binding;
 mod lifetimes;
 mod oidc_claims;
 mod oidc_provider;
+mod password_rechecks;
 mod share_link;
 mod share_link_maker;
 
