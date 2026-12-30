@@ -24,7 +24,7 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::api::themes::SavedCountScope;
+use crate::api::themes::{SavedCountScope, files::require_installed};
 use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 use sakka_content::render::{manifest, tokens as token_emit};
@@ -142,10 +142,8 @@ pub async fn get_manifest(
     AxumPath(name): AxumPath<String>,
 ) -> Result<Json<manifest::ThemeManifest>, ApiError> {
     validate_slug(&name)?;
+    require_installed(&state, &name).await?;
     let theme_dir = state.project_dir.join("themes").join(&name);
-    if !theme_dir.exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
     let manifest = crate::blocking::run(move || manifest::ThemeManifest::load(&theme_dir))
         .await
         .map_err(|e| {
@@ -167,10 +165,8 @@ pub async fn get_tokens(
 ) -> Result<Json<ThemeTokens>, ApiError> {
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
+    require_installed(&state, &name).await?;
     let themes_dir = state.project_dir.join("themes");
-    if !themes_dir.join(&name).exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
 
     let (base, delta) = token_layers(&themes_dir, &name).await?;
     let mut values = token_emit::token_values(&base, delta.as_deref())?;
@@ -233,10 +229,8 @@ pub async fn put_tokens(
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 
+    require_installed(&state, &name).await?;
     let themes_dir = state.project_dir.join("themes");
-    if !themes_dir.join(&name).exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
     let (base, delta) = token_layers(&themes_dir, &name).await?;
 
     validate_overrides(&base, delta.as_deref(), &body.light).map_err(ApiError::bad_request)?;
@@ -306,10 +300,8 @@ pub async fn get_overrides(
     AxumPath(name): AxumPath<String>,
 ) -> Result<Json<ThemeOverrides>, ApiError> {
     validate_slug(&name)?;
+    require_installed(&state, &name).await?;
     let themes_dir = state.project_dir.join("themes");
-    if !themes_dir.join(&name).exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
     let site = crate::site_themes::resolve(&state.pool, &state.project_dir)
         .await
         .map_err(|e| ApiError::internal(format!("failed to resolve the site themes: {e:#}")))?;

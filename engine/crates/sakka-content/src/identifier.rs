@@ -63,13 +63,42 @@ pub fn check_identifier(value: &str) -> Result<(), IdentifierError> {
 }
 
 /// Whether Windows opens a device under `name`, whatever folder it is in: the
-/// name of a device in any case, alone or before a dot.
+/// name of a device in any case, alone or before a dot, also with spaces after
+/// it. A port may have its number in superscript.
 pub fn is_device_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+    let stem = name.split('.').next().unwrap_or("");
+    let stem = stem.trim_end_matches(' ').to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || port.is_some_and(|number| {
+        let mut digits = number.chars();
+        matches!(
+            digits.next(),
+            Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')
+        ) && digits.next().is_none()
+    })
+}
+
+/// Whether Windows opens something else than a file or folder called `name`: a
+/// device, or the entry without the dots and spaces at the end of the name.
+pub fn is_windows_alias(name: &str) -> bool {
+    is_device_name(name) || name.ends_with(['.', ' '])
+}
+
+/// Whether `name` is the name of one file or folder on this host, so joining it
+/// to a folder stays directly inside that folder: no separator, no `.` or `..`,
+/// and no colon, which Windows reads as a drive or a stream. On Windows it is
+/// also not an alias ([`is_windows_alias`]).
+pub fn is_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', ':', '\0'])
+        && !(cfg!(windows) && is_windows_alias(name))
 }
 
 /// Check a space, category, post or page name: [`check_identifier`], and not a
@@ -302,6 +331,50 @@ mod tests {
         // slugify gives "a-" and then "phaasaaaithy" thirty times.
         let expected = format!("a-{}", "phaasaaaithy".repeat(30));
         assert_eq!(slug, expected[..MAX_IDENTIFIER_LEN]);
+    }
+
+    #[test]
+    fn a_file_name_stays_inside_its_folder() {
+        for name in [
+            "theme.toml",
+            "a b",
+            "caf\u{e9}",
+            ".hidden",
+            "v1..2",
+            "con-2",
+        ] {
+            assert!(is_file_name(name), "{name:?}");
+        }
+        for name in ["", ".", "..", "a/b", "/a", "a\\b", "C:a", "a:b", "a\0b"] {
+            assert!(!is_file_name(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_windows_opens_as_something_else_is_a_file_name_only_elsewhere() {
+        for name in [
+            "CON",
+            "nul.css",
+            "nul .css",
+            "CONIN$",
+            "conout$",
+            "com\u{b9}.css",
+            "LPT\u{b2}",
+            "style.css.",
+            "style.css ",
+        ] {
+            assert!(is_windows_alias(name), "{name:?}");
+            assert_eq!(is_file_name(name), !cfg!(windows), "{name:?}");
+        }
+        for name in [
+            "console.css",
+            "conin",
+            "com\u{b9}0",
+            "com\u{bc}",
+            "comb.css",
+        ] {
+            assert!(!is_windows_alias(name), "{name:?}");
+        }
     }
 
     #[test]

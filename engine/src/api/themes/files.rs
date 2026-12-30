@@ -1,11 +1,25 @@
-//! Confine theme file paths and enumerate theme directories.
-//! These helpers perform synchronous filesystem work; callers choose its runtime.
+//! Find installed themes, confine theme file paths and enumerate theme
+//! directories. All but [`require_installed`] perform synchronous filesystem
+//! work; callers choose its runtime.
 
 use crate::api::{
     ApiError,
     themes::{ThemeFile, ThemeFileKind},
 };
+use crate::serve::AppState;
+use sakka_content::identifier::is_file_name;
 use std::path::PathBuf;
+
+/// Refuse a theme that has no folder spelled exactly `name`. A filesystem that
+/// ignores letter case opens another theme's folder under such a name, and the
+/// checks for the built-in theme and for themes in use compare the spelling.
+pub(super) async fn require_installed(state: &AppState, name: &str) -> Result<(), ApiError> {
+    if crate::site_themes::theme_exists(&state.project_dir.join("themes"), name).await {
+        Ok(())
+    } else {
+        Err(ApiError::not_found(format!("Theme '{name}' not found")))
+    }
+}
 
 /// Resolve a theme file path safely, preventing directory traversal.
 pub(super) fn resolve_theme_file(
@@ -13,11 +27,7 @@ pub(super) fn resolve_theme_file(
     theme: &str,
     file_path: &str,
 ) -> Result<PathBuf, ApiError> {
-    if file_path.contains("..")
-        || file_path.contains('\0')
-        || file_path.starts_with('/')
-        || file_path.starts_with('\\')
-    {
+    if file_path.contains("..") || file_path.split(['/', '\\']).any(|part| !is_file_name(part)) {
         return Err(ApiError::bad_request(format!(
             "Invalid file path: '{}'",
             file_path

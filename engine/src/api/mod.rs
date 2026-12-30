@@ -217,18 +217,32 @@ pub(crate) fn validate_style_key(s: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Reject path segments that could escape the content directory.
+/// Reject path segments that could escape the content directory, and on
+/// Windows the ones that would open a device or another entry.
 pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
-    if s.is_empty()
-        || s == "."
-        || s == ".."
-        || s.contains('/')
-        || s.contains('\\')
-        || s.contains(&['\0', ':'][..])
-    {
+    use sakka_content::identifier::{RESERVED_NAME, is_device_name, is_file_name};
+    if is_file_name(s) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(if is_device_name(s) {
+        RESERVED_NAME.to_owned()
+    } else {
+        format!("Invalid path segment: '{s}'")
+    }))
+}
+
+/// Refuse a name for a new theme, font or library module that Windows would
+/// open as something else. Themes and modules are copied between systems, so
+/// this holds on every host.
+pub(crate) fn validate_new_file_name(s: &str) -> Result<(), ApiError> {
+    use sakka_content::identifier::{RESERVED_NAME, is_device_name, is_windows_alias};
+    validate_slug(s)?;
+    if is_device_name(s) {
+        return Err(ApiError::bad_request(RESERVED_NAME));
+    }
+    if is_windows_alias(s) {
         return Err(ApiError::bad_request(format!(
-            "Invalid path segment: '{}'",
-            s
+            "Invalid path segment: '{s}'"
         )));
     }
     Ok(())

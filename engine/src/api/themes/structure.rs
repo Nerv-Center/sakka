@@ -29,6 +29,7 @@ use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 use sakka_content::render::manifest::{ControlKind, ThemeManifest};
 
+use super::files::require_installed;
 use super::tokens::{ScopeQuery, validate_scope};
 
 /// `theme_configs` key under which a scope's structure-override map is stored.
@@ -59,10 +60,8 @@ pub async fn get_structure(
 ) -> Result<Json<ThemeStructure>, ApiError> {
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
+    require_installed(&state, &name).await?;
     let theme_dir = state.project_dir.join("themes").join(&name);
-    if !theme_dir.exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
 
     let manifest = crate::blocking::run(move || ThemeManifest::load(&theme_dir))
         .await
@@ -111,10 +110,8 @@ pub async fn put_structure(
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 
+    require_installed(&state, &name).await?;
     let theme_dir = state.project_dir.join("themes").join(&name);
-    if !theme_dir.exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
     let manifest = crate::blocking::run(move || ThemeManifest::load(&theme_dir))
         .await
         .map_err(|e| {

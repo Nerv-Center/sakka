@@ -8,4 +8,11 @@
 //! placed in a folder beside the project, never inside it.
 
 mod addresses;
+#[cfg(any(windows, target_os = "macos"))]
+mod case_aliases;
+mod parents;
 mod support;
+mod theme_files;
+mod theme_settings;
+#[cfg(windows)]
+mod windows_names;

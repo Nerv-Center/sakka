@@ -535,6 +535,12 @@ pub fn effective_default_theme(default_theme: Option<&str>) -> &str {
     }
 }
 
+/// A stored `default_theme` setting that can name a theme folder. One stored
+/// before writes checked theme names can be a path, which counts as unset.
+pub fn stored_default_theme(setting: Option<&str>) -> Option<&str> {
+    setting.filter(|theme| crate::identifier::is_file_name(theme))
+}
+
 /// The homepage theme: a non-empty `homepage_theme`, else `default_theme`.
 pub fn effective_home_theme<'a>(
     homepage_theme: Option<&'a str>,
@@ -859,8 +865,8 @@ impl SiteConfig {
         if let Some(v) = &o.description {
             self.description = Some(v.clone());
         }
-        if let Some(v) = &o.default_theme {
-            self.default_theme = Some(v.clone());
+        if let Some(v) = stored_default_theme(o.default_theme.as_deref()) {
+            self.default_theme = Some(v.to_owned());
         }
         if let Some(v) = &o.locale {
             self.locale = Some(v.clone());

@@ -113,14 +113,16 @@ pub async fn update(
 ) -> Result<Json<LibModuleContent>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         validate_slug(&name)?;
+        let path = state.project_dir.join("lib").join(format!("{name}.typ"));
+        if !path.exists() {
+            crate::api::validate_new_file_name(&name)?;
+        }
 
         let mut writer = crate::api::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
         .await?;
 
-        let lib_dir = state.project_dir.join("lib");
-        let path = lib_dir.join(format!("{}.typ", name));
         operation
             .enlist(writer.record_filesystem_mutation(operation.id()).await?)
             .await?;

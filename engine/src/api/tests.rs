@@ -641,6 +641,7 @@ mod proptests {
 
         #[test]
         fn validate_slug_accepts_alphanumeric(s in "[a-zA-Z0-9_-]{1,50}") {
+            prop_assume!(!sakka_content::identifier::is_device_name(&s));
             prop_assert!(validate_slug(&s).is_ok());
         }
 
