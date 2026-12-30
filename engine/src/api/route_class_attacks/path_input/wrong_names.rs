@@ -117,15 +117,14 @@ async fn a_media_file_that_is_not_there_is_reported_as_missing() {
     std::fs::create_dir_all(site.project.join("media")).expect("media folder");
     let nested = format!("{PUBLIC_SPACE}/one/two.png");
     let too_long = format!("{}.png", too_long());
-    for name in ["absent.png", &nested, &too_long] {
+    for (name, status) in [
+        ("absent.png", StatusCode::NOT_FOUND),
+        (&nested, StatusCode::NOT_FOUND),
+        (&too_long, StatusCode::BAD_REQUEST),
+    ] {
         let body = json!({ "from": name, "to": "other.png" });
         let moved = site.call(admin, "POST", "/admin/media/move", body).await;
-        assert_eq!(
-            moved.status,
-            StatusCode::NOT_FOUND,
-            "{name}: {}",
-            moved.body
-        );
+        assert_eq!(moved.status, status, "{name}: {}", moved.body);
     }
 
     let body = json!({ "from": "absent.png", "to": format!("{PUBLIC_SPACE}/{too_long}") });
