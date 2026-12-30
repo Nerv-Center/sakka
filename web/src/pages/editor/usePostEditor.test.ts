@@ -17,6 +17,7 @@ const { getPost, updatePost, createCategory } = vi.hoisted(() => ({ getPost: vi.
 vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(),
   getPost, updatePost, createCategory,
+  fetchContributors: async () => ({ contributors: [], last_editor: null }),
   listSpaces: async () => [{ slug: 'notes', name: 'Notes', space_type: 'notes' }, { slug: 'wiki', name: 'Wiki', space_type: 'wiki' }, { slug: 'blog', name: 'Blog', space_type: 'blog' }],
   listCategories: async () => [], listTags: async () => [], listPostsLight: async () => [], listPosts: async () => [], listLibModules: async () => [],
   getPostHistory: async () => [], getSettings: async () => null, getMySpacePermission: async () => ({ can_write: true }),
@@ -217,4 +218,41 @@ describe('the time field of an article', () => {
     const page = await load({ publish_at: text }, 'blog')
     expect(label(page)).toBe('Invalid publish time')
   })
+})
+
+it('does not retain stale save feedback after a wiki edit', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2032-03-04T10:00:00Z'))
+    updatePost.mockReset().mockImplementation(answerOf)
+
+    const { editor } = await load({
+      modified: Date.parse('2032-03-04T09:00:00Z'),
+      publish_at: null,
+    }, 'wiki')
+
+    expect(editor.saveState.value).toBe('saved')
+    expect(editor.formattedLastSaved.value).toBe('')
+
+    editor.title.value = 'First revision'
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(updatePost).toHaveBeenCalledTimes(1)
+    expect(editor.saveState.value).toBe('saved')
+    const feedback = editor.formattedLastSaved.value
+    expect(feedback).not.toBe('')
+
+    await vi.advanceTimersByTimeAsync(115000)
+    editor.title.value = 'Second revision'
+
+    expect(editor.isDirty.value).toBe(true)
+    expect(editor.saveState.value).toBe('dirty')
+    expect(editor.formattedLastSaved.value).toBe('')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updatePost).toHaveBeenCalledTimes(2)
+    expect(editor.saveState.value).toBe('saved')
+    expect(editor.formattedLastSaved.value).not.toBe('')
+  } finally {
+    vi.useRealTimers()
+  }
 })

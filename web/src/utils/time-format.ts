@@ -16,6 +16,10 @@ function keptFormat(parts: Intl.DateTimeFormatOptions) {
     // Date.UTC would read a year below 100 as 19xx.
     local.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate())
     local.setUTCHours(date.getHours(), date.getMinutes())
+    // Near either end of Date's range, reading the local time as UTC can overflow.
+    if (Number.isNaN(local.getTime()) && Number.isFinite(date.getTime())) {
+      return new Intl.DateTimeFormat(locale, parts).format(date)
+    }
     return formatter.format(local)
   }
 }

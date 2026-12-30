@@ -28,12 +28,31 @@ export function useThemeFonts(
 ) {
   const fontFamilies = ref<FontFamily[]>([])
   const fontPanelTab = ref<'select' | 'manage'>('select')
+  let request = 0
+  let applied = 0
+
+  function uploaded(families: FontFamily[]) {
+    applied = ++request
+    fontFamilies.value = families
+  }
+
+  function deleted(filename: string) {
+    applied = ++request
+    fontFamilies.value = fontFamilies.value
+      .map(family => ({ ...family, files: family.files.filter(file => file.filename !== filename) }))
+      .filter(family => family.files.length > 0)
+  }
 
   async function loadFonts() {
+    const id = ++request
     try {
-      fontFamilies.value = await listThemeFonts(themeSlug)
+      const families = await listThemeFonts(themeSlug)
+      if (id > applied) {
+        applied = id
+        fontFamilies.value = families
+      }
     } catch {
-      // Non-critical — font picker will just show no uploaded fonts
+      // Keep the last confirmed list, including any successful uploads or deletions.
     }
   }
 
@@ -88,6 +107,8 @@ export function useThemeFonts(
     currentFontValue,
     previewFontCss,
     loadFonts,
+    uploaded,
+    deleted,
     ensureFontsLoaded,
     selectFont,
   }

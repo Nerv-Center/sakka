@@ -77,11 +77,8 @@ test.describe.serial('Notes editor — full graph workflow', () => {
     await cleanupNoteSpace()
   })
 
-  // ── Test 1: write a wikilink, wait for autosave, verify forward-links rail ──
-  //
-  // Covers: typing [[slug]], CM autocomplete popover, notes-mode autosave
-  // (500ms interval), forward-links rail updating to show the linked slug.
-  test('typing [[wikilink]] updates the forward-links rail after autosave', async ({ page }) => {
+  // The rail derives links from the current editor body, independently of autosave.
+  test('typing [[wikilink]] updates the forward-links rail and autosaves the source note', async ({ page }) => {
     // Set up Note A via API — start with an empty body so we can type live.
     await createNote('topic-a', 'Topic A', '')
 
@@ -101,21 +98,19 @@ test.describe.serial('Notes editor — full graph workflow', () => {
     await expect(page.locator('[data-testid="meta-forward-links-body"]')).toBeVisible({ timeout: 3_000 })
     await expect(page.locator('[data-testid="forward-links-empty"]')).toBeVisible({ timeout: 3_000 })
 
-    // Type a wikilink into CodeMirror. We type [[topic-b]] directly (no autocomplete
-    // needed for the forward-links rail — the rail reacts to the raw body text).
-    const editor = page.locator('.cm-content')
-    await editor.click()
-    await editor.pressSequentially('Notes about Topic A. See [[topic-b]] for details.', { delay: 10 })
-
-    // Notes-mode autosave fires at 500ms. Wait 700ms for the interval + one tick.
-    // TODO: replace with a test-hook (e.g. a DOM attribute toggled by the autosave
-    // composable) once one is added, to avoid this timing-dependent wait.
-    await page.waitForTimeout(700)
-
-    // The forward-links panel is reactive to the body prop — it derives forward
-    // links from the CM content synchronously via useForwardLinks. We don't need
-    // to wait for autosave for the rail; it reflects the current editor content.
-    await expect(page.locator('[data-testid="forward-link-topic-b"]')).toBeVisible({ timeout: 5_000 })
+    await page.locator('.cm-content').click()
+    const body = 'Notes about Topic A. See [[topic-b]] for details.'
+    const source = `${apiBase()}/spaces/${SPACE_SLUG}/general/posts/topic-a`
+    const [saved] = await Promise.all([
+      page.waitForResponse(response =>
+        response.url() === source &&
+        response.request().method() === 'PUT' &&
+        response.request().postDataJSON()?.body === body,
+      ),
+      page.keyboard.insertText(body),
+      expect(page.locator('[data-testid="forward-link-topic-b"]')).toBeVisible({ timeout: 5_000 }),
+    ])
+    expect(saved.ok()).toBe(true)
   })
 
   // ── Test 2: autocomplete popover appears on [[ trigger ─────────────────────
@@ -139,17 +134,7 @@ test.describe.serial('Notes editor — full graph workflow', () => {
   })
 
   // ── Test 3: wikilink autocomplete "Create new note" flow ───────────────────
-  //
-  // Covers: onCreateNew handler, slug insertion, navigator update.
-  //
-  // NOTE: This test exercises the full inline-create flow. The autocomplete
-  // creates topic-b on the server and inserts `topic-b]]` into the body.
-  // We then verify that:
-  //   - The wikilink text `[[topic-b]]` appears in the editor.
-  //   - The forward-links rail lists `topic-b`.
-  //   - After autosave, topic-b exists as a real note (API readback).
-  test('[[autocomplete create-new]] creates the target note', async ({ page }) => {
-    // Start fresh — delete both notes so the cache shows no match for "topic-b".
+  test('[[autocomplete create-new]] creates the target note', async ({ page, request }) => {
     await cleanupNoteSpace()
     await createNote('topic-a', 'Topic A', '')
 
@@ -158,34 +143,33 @@ test.describe.serial('Notes editor — full graph workflow', () => {
 
     const editor = page.locator('.cm-content')
     await editor.click()
-    await editor.pressSequentially('Linking to [[topi', { delay: 20 })
+    // Enter the full query together so autocomplete cannot capture a partial slug.
+    await page.keyboard.insertText('Linking to [[topic-b')
 
-    // Wait for the autocomplete dropdown.
     const autocomplete = page.locator('.cm-tooltip-autocomplete')
-    await expect(autocomplete).toBeVisible({ timeout: 5_000 })
+    const createRow = autocomplete.locator('li', { hasText: 'Create new note "topic-b"' })
+    await expect(createRow).toBeVisible({ timeout: 5_000 })
 
-    // The "Create new note" entry is boosted to the bottom with boost=-99.
-    // It should say 'Create new note "topi"'. Click it.
-    const createRow = autocomplete.locator('li', { hasText: /Create new note/ })
-    await expect(createRow).toBeVisible({ timeout: 3_000 })
-    await createRow.click()
-
-    // The autocomplete should close and the editor should contain the inserted slug.
+    const posts = `${apiBase()}/spaces/${SPACE_SLUG}/general/posts`
+    const [created] = await Promise.all([
+      page.waitForResponse(response =>
+        response.url() === posts &&
+        response.request().method() === 'POST' &&
+        response.request().postDataJSON()?.slug === 'topic-b',
+      ),
+      createRow.click(),
+    ])
+    expect(created.ok()).toBe(true)
+    expect(await created.json()).toMatchObject({ slug: 'topic-b' })
     await expect(autocomplete).not.toBeVisible({ timeout: 3_000 })
+    await expect(editor).toContainText('[[topic-b]]')
 
-    // Wait for autosave to fire (notes mode: 500ms + margin).
-    // TODO: wire a DOM attribute / test hook in useEditorSave to avoid this timeout.
-    await page.waitForTimeout(700)
+    const target = await request.get(`${posts}/topic-b`)
+    expect(target.ok()).toBe(true)
+    expect(await target.json()).toMatchObject({ slug: 'topic-b', title: 'topic-b' })
 
-    // The forward-links rail should now list the newly created note's slug.
-    // The created slug is derived from "topi" (or the title-based slug the
-    // onCreateNew handler assigned). We match loosely since the exact slug
-    // depends on the server-side title-to-slug logic. Open the meta rail first.
     await openMetaRail(page)
-    const forwardLinksBody = page.locator('[data-testid="meta-forward-links-body"]')
-    await expect(forwardLinksBody).toBeVisible()
-    // There should be at least one forward-link button rendered.
-    await expect(forwardLinksBody.locator('button[data-testid^="forward-link-"]').first()).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('[data-testid="forward-link-topic-b"]')).toBeVisible({ timeout: 5_000 })
   })
 
   // ── Test 4: backlinks API endpoint returns correct shape ───────────────────

@@ -94,6 +94,42 @@ describe('ConfirmModal', () => {
     expect(dialogOptions().fallbackFocus).toBe(fallbackFocus)
   })
 
+  it.each([false, true])('keeps focus inside after Dismiss until close (loading=%s)', async (loading) => {
+    const real = await vi.importActual<typeof import('mood-web/vue')>('mood-web/vue')
+    useDialog.mockImplementationOnce(real.useDialog)
+    const opener = document.createElement('button')
+    const fallback = document.createElement('button')
+    document.body.append(opener, fallback)
+    opener.focus()
+    const w = mount(ConfirmModal, {
+      props: { title: 'Remove?', error: 'Gateway Timeout', fallbackFocus: () => fallback },
+    })
+    try {
+      const dialog = document.querySelector('dialog')!
+      const dismiss = dialog.querySelector<HTMLButtonElement>('.error-banner-dismiss')!
+      dismiss.focus()
+      expect(document.activeElement).toBe(dismiss)
+      dismiss.click()
+      expect(w.emitted('dismissError')).toHaveLength(1)
+      await w.setProps({ error: undefined, loading })
+      expect(dialog.querySelector('[role="alert"]')).toBeNull()
+      expect(dialog.open).toBe(true)
+      expect(w.emitted('cancel')).toBeUndefined()
+      const cancel = dialog.querySelector('[data-testid="confirm-modal-cancel"]')
+      expect(document.activeElement).toBe(loading ? dialog : cancel)
+
+      opener.remove()
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+      expect(w.emitted('cancel')).toHaveLength(1)
+      w.unmount()
+      expect(document.activeElement).toBe(fallback)
+    } finally {
+      if (w.exists()) w.unmount()
+      opener.remove()
+      fallback.remove()
+    }
+  })
+
   it('disables both buttons and shows a generic progress label while loading', () => {
     const w = mountModal({ loading: true })
     expect(w.get('[data-testid="confirm-modal-cancel"]').attributes('disabled')).toBeDefined()

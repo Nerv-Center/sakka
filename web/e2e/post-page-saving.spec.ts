@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { validUuid } from '../src/editor/visual/recovery'
 import { bodyText, createDocumentStore, reloadStored, savedBody, startFixtureServer, type DocumentStore } from './support/visual-writing'
 import { routePostPageApi, type PostPageApi, type RecordedRequest } from './support/post-page'
 const output = process.env.SAKKA_MANAGED_EDITOR_FIXTURE ?? ''
@@ -45,6 +46,7 @@ test('a save that got no response offers Retry, and Retry saves', async ({ page 
   type Sent = { kind: string; requestId: string }
   const sent = updates().map(update => update.body as Sent)
   expect(sent.map(body => body.kind)).toEqual(['automatic', 'automatic', 'explicit'])
+  for (const body of sent) expect(validUuid(body.requestId)).toBe(true)
   expect(sent[1]!.requestId).toBe(sent[0]!.requestId)
   expect(sent[2]!.requestId).not.toBe(sent[0]!.requestId)
   expect(savedBody(store)).toContain('Lost on the way.')

@@ -151,9 +151,9 @@ export function useBaitaiQueue() {
   // ── Public API ────────────────────────────────────────────────────────────
 
   /** Fetch the latest queue state from the server (full enriched list). */
-  function refresh(): Promise<void> {
+  function refresh({ afterChange = false } = {}): Promise<void> {
     if (disposed) return Promise.resolve()
-    if (inFlight) return inFlight
+    if (inFlight) return afterChange ? inFlight.then(() => refresh()) : inFlight
     refreshing.value = true
     inFlight = (async () => {
       try {

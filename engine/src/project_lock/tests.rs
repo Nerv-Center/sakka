@@ -12,9 +12,9 @@ fn waiting_for_the_source_lock_gets_it_once_a_write_ends() {
     });
     let started = Instant::now();
 
-    let result = source_within(dir.path(), Duration::from_secs(10));
+    let _writer = source_within(dir.path(), Duration::from_secs(10))
+        .expect("waiting writer acquires the lock after release");
 
-    assert!(result.is_ok(), "{result:?}");
     assert!(started.elapsed() >= Duration::from_millis(250));
     releaser.join().unwrap();
 }
@@ -26,7 +26,9 @@ fn the_source_lock_gives_up_after_its_wait_with_todays_message() {
     fs2::FileExt::lock_exclusive(&held).unwrap();
     let started = Instant::now();
 
-    let error = source_within(dir.path(), Duration::from_millis(200)).unwrap_err();
+    let Err(error) = source_within(dir.path(), Duration::from_millis(200)) else {
+        panic!("writer acquired a lock that was still held");
+    };
 
     assert_eq!(
         error.to_string(),

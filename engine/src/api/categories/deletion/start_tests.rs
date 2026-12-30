@@ -105,6 +105,13 @@ fn file_count(state: &AppState, category: &str) -> usize {
 #[tokio::test]
 async fn a_delete_within_one_batch_answers_as_before() {
     let (_tmp, state, token) = fixture(3).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            time: std::time::Duration::from_secs(3600),
+            ..step::BatchLimits::DEFAULT
+        },
+    );
 
     let (status, body) = delete(&state, &token, json!({})).await;
 
