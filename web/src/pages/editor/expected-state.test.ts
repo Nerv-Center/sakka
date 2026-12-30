@@ -276,6 +276,56 @@ describe.each(['blog', 'notes', 'wiki'])('a new address in %s', space => {
     expect([server.post.slug, updatePost.mock.calls.at(-1)![3].slug, editor.saveState.value, editor.errors.value]).toEqual(['due', undefined, 'saved', []])
   })
 
+  it.each(['before', 'after'])('is refused %s the next keystroke without losing the edit', async order => {
+    await open(space)
+    // Let the notes and wiki load timer expire before the title changes.
+    await vi.advanceTimersByTimeAsync(500)
+    expect(updatePost).not.toHaveBeenCalled()
+    const taken = 'Slug already exists'
+    let refuse!: () => void
+    updatePost.mockImplementationOnce(() => new Promise<never>((_, reject) => {
+      refuse = () => reject(new HttpError(taken, 409))
+    }))
+
+    const renaming = editor.handleSlugRename('due-soon')
+    await flushPromises()
+    expect(updatePost).toHaveBeenCalledWith(space, 'ideas', 'due',
+      expect.objectContaining({ title: 'Due', body: 'Text', slug: 'due-soon' }))
+
+    const typeKey = async () => { state.title.value += '!'; await flushPromises() }
+    if (order === 'after') {
+      await typeKey()
+      // The first timer fires while the rename is still pending.
+      if (space !== 'blog') await vi.advanceTimersByTimeAsync(500)
+    }
+    expect(updatePost).toHaveBeenCalledTimes(1)
+    expect([editor.saveState.value, editor.errors.value, editor.isDirty.value]).toEqual(['saving', [], order === 'after'])
+    refuse()
+    await renaming
+    await flushPromises()
+    expect([editor.saveState.value, editor.errors.value, editor.postChanged.value, editor.isDirty.value])
+      .toEqual(['error', [taken], false, order === 'after'])
+
+    if (order === 'before') await typeKey()
+    expect(updatePost).toHaveBeenCalledTimes(1)
+    expect([server.post.title, state.title.value, editor.isDirty.value, editor.errors.value])
+      .toEqual(['Due', 'Due!', true, [taken]])
+
+    if (space === 'blog') await save(space)
+    else {
+      await vi.advanceTimersByTimeAsync(499)
+      expect(updatePost).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    expect(updatePost).toHaveBeenCalledTimes(2)
+    expect(updatePost).toHaveBeenLastCalledWith(space, 'ideas', 'due',
+      expect.objectContaining({ title: 'Due!', body: 'Text' }))
+    expect(updatePost.mock.calls.at(-1)![3].slug).toBeUndefined()
+    expect(server.post).toMatchObject({ title: 'Due!', slug: 'due' })
+    expect([editor.saveState.value, editor.isDirty.value, editor.errors.value])
+      .toEqual(['saved', false, space === 'blog' ? [] : [taken]])
+  })
+
   it('is no change of the post while it is only typed', async () => {
     await open(space, { publish_at: later })
     state.slugEditing.value = true

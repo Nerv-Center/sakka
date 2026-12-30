@@ -123,6 +123,22 @@ it('uploadMedia sends files that are too large together in several requests', as
   expect(entries.map(({ name }) => name)).toEqual(['a.mov', 'b.mov', 'c.mov', 'd.mov'])
 })
 
+it('uploadMedia preserves uncertainty when the first multi-file request fails', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(
+    new Response(JSON.stringify({ error: 'Refused' }), { status: 400 }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const half = MAX_MEDIA_FILE_BYTES / 2
+  const files = filesOf({ 'a.mov': half, 'b.mov': half, 'c.mov': 1 })
+  const attempt = uploadMedia(files)
+  await expect(attempt).rejects.toBeInstanceOf(HttpError)
+  await expect(attempt).rejects.toMatchObject({ status: 400, message: 'Refused' })
+  await expect(attempt).rejects.not.toHaveProperty('entries')
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const body: FormData = fetch.mock.calls[0]![1].body
+  expect(body.getAll('files').map(file => (file as File).name)).toEqual(['a.mov', 'b.mov'])
+})
+
 it('uploadMedia gives the stored files with the error of a later request', async () => {
   const stored = { name: 'first.png', url: '/media/first.png', size: 1 }
   const fetch = refuseSecondUpload([stored], 'The upload default changed.', 409)

@@ -3,6 +3,7 @@ import { ref, watch, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PostEntry, SpaceInfo, CategoryInfo } from '@/api/types'
 import { listSpaces, listCategories } from '@/api/client'
+import { destinationCategories } from '@/api/categories'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './BaseModal.vue'
@@ -50,7 +51,7 @@ watch(selectedSpace, async (space) => {
     return
   }
   try {
-    categories.value = await listCategories(space)
+    categories.value = destinationCategories(await listCategories(space))
   } catch {
     categories.value = []
   }

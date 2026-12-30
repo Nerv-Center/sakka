@@ -728,6 +728,8 @@ function resetAll() {
             :families="fonts.fontFamilies.value"
             :theme-slug="themeSlug"
             :read-only="isReadOnly"
+            @uploaded="fonts.uploaded"
+            @deleted="fonts.deleted"
             @refresh="fonts.loadFonts(); refreshPreview()"
           />
 

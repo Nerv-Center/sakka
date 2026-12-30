@@ -219,6 +219,22 @@ fn build_api(state: ApiState, attempts: AttemptBudget) -> ProtectedApp {
             "/spaces/{space}/categories/{slug}",
             axum::routing::put(categories::update).delete(categories::delete),
         )
+        .route(
+            "/spaces/{space}/categories/{slug}/deletion/stop",
+            post(categories::stop_deletion),
+        )
+        .route(
+            "/spaces/{space}/categories/{slug}/deletion/resume",
+            post(categories::resume_deletion),
+        )
+        .route(
+            "/spaces/{space}/categories/{slug}/deletion/keep",
+            post(categories::keep_deletion),
+        )
+        .route(
+            "/spaces/{space}/category-deletions",
+            get(categories::list_deletions),
+        )
         .route("/spaces/{space}/{category}/posts", post(posts::create))
         .route(
             "/spaces/{space}/{category}/posts/{slug}",

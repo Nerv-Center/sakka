@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { makeWikilinkSource, rankNotes } from './wikilinkAutocomplete'
 import { CompletionContext, type Completion } from '@codemirror/autocomplete'
+import { markdown } from '@codemirror/lang-markdown'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import type { PostLight } from '@/api/types'
@@ -69,6 +70,34 @@ describe('makeWikilinkSource — context detection', () => {
     const result = source(ctx)
     expect(result).not.toBeNull()
     expect(result!.from).toBe(2)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Markdown syntax
+// ---------------------------------------------------------------------------
+
+describe('makeWikilinkSource — Markdown syntax', () => {
+  const getNotes = () => [note('rust-syntax', 'Rust Syntax')]
+  const aware = makeWikilinkSource({ getNotes, syntaxAware: true })
+  const defaults = makeWikilinkSource({ getNotes })
+
+  it.each([
+    ['fenced code', '```rust\n[[ru\n```'],
+    ['an unfinished fence', '~~~\n[[ru'],
+    ['indented code', '    [[ru'],
+  ])('skips %s only when enabled', (_, doc) => {
+    const state = EditorState.create({ doc, extensions: [markdown()] })
+    const ctx = new CompletionContext(state, doc.indexOf('[[ru') + 4, false)
+    expect(defaults(ctx)?.options[0]?.label).toContain('rust-syntax')
+    expect(aware(ctx)).toBeNull()
+  })
+
+  it('still suggests notes in prose after a fence', () => {
+    const doc = '```\ncode\n```\nSee [[ru'
+    const state = EditorState.create({ doc, extensions: [markdown()] })
+    const ctx = new CompletionContext(state, doc.length, false)
+    expect(aware(ctx)?.options[0]?.label).toContain('rust-syntax')
   })
 })
 

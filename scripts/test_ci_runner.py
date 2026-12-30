@@ -4,14 +4,25 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from _check_release import cache_lock, check_space, run_pipeline, check_candidate, prepare_results, tree_workflows
+from _check_release import (cache_lock, check_candidate, check_space, prepare_results, run_pipeline,
+                            run_woodpecker, tree_workflows)
 from _ci_pipeline import CHECKS
 from _ci_snapshot import git, snapshot
 from test_ci_snapshot import repository
 
 
 class RunnerTests(unittest.TestCase):
+    def test_local_release_leaves_time_for_both_builds_after_the_test_suites(self):
+        pipeline = Path('evidence/checks.yml')
+        with patch('_check_release.run_pipeline', return_value=7) as runner:
+            self.assertEqual(7, run_woodpecker(['woodpecker', 'exec'], Path('source'), pipeline, {}))
+        command, _, log, deadline, _ = runner.call_args.args
+        self.assertEqual(['--timeout', '3h', str(pipeline)], command[-3:])
+        self.assertEqual(3 * 3600 + 30, deadline)
+        self.assertEqual(Path('evidence/pipeline.log'), log)
+
     def test_exit_status_and_timeout_are_not_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

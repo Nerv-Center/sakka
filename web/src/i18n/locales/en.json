@@ -1650,7 +1650,7 @@
         "file": "file",
         "files": "files",
         "migrated": "migrated",
-        "failed": "failed"
+        "errors": "{n} error | {n} errors"
       }
     },
     "row": {
@@ -2925,6 +2925,7 @@
         "category_create": "Created category {item}",
         "category_update": "Changed category {item}",
         "category_delete": "Deleted category {item}",
+        "category_delete_kept": "Kept category {item} and stopped deleting it",
         "theme_create": "Created theme {item}",
         "theme_update": "Changed theme {item}",
         "theme_delete": "Deleted theme {item}",

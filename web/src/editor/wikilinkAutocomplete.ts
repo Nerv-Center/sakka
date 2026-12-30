@@ -1,4 +1,5 @@
 import type { CompletionContext, CompletionResult, Completion } from '@codemirror/autocomplete'
+import { syntaxTree } from '@codemirror/language'
 import type { PostLight } from '@/api/types'
 import { rankPosts } from '@/utils/rank-posts'
 
@@ -9,11 +10,7 @@ export interface WikilinkAutocompleteOptions {
    *  "Create new note <query>" row. Should create the note in the current
    *  space and return its slug. Returning null cancels the insertion. */
   onCreateNew?: (query: string) => Promise<{ slug: string } | null>
-  /** Optional: when true, skip autocomplete inside code fences / raw blocks.
-   *  Default: false (we accept all positions). Not done yet: syntax-aware
-   *  filtering. */
-  // TODO: inspect the Lezer syntax tree to bail out inside
-  // fenced code blocks (`CodeBlock`, `FencedCode` nodes) when syntaxAware=true.
+  /** Skip fenced and indented Markdown code blocks. Defaults to false. */
   syntaxAware?: boolean
 }
 
@@ -22,6 +19,14 @@ export function makeWikilinkSource(opts: WikilinkAutocompleteOptions) {
     // Match `[[...` where ... has no `]` or newline yet.
     const before = ctx.matchBefore(/\[\[[^\]\n]*/)
     if (!before) return null
+
+    if (opts.syntaxAware) {
+      // Stay on the typed side of the cursor at the end of a block.
+      const cursor = syntaxTree(ctx.state).cursorAt(ctx.pos, -1)
+      do {
+        if (cursor.name === 'FencedCode' || cursor.name === 'CodeBlock') return null
+      } while (cursor.parent())
+    }
 
     const query = before.text.slice(2)  // strip the `[[`
     const notes = opts.getNotes()

@@ -15,6 +15,7 @@ sakka-content = { path = "crates/sakka-content" }
 
 # Serve-only — gated by the serve feature (mirrors current #[cfg] pattern)
 sakka-db             = { path = "crates/sakka-db",             optional = true, default-features = false }
+sqlx                 = { workspace = true, optional = true }
 sakka-git            = { path = "crates/sakka-git",            optional = true }
 sakka-media          = { path = "crates/sakka-media",          optional = true }
 baitai-types         = { workspace = true, optional = true }
@@ -130,6 +131,7 @@ serve = [
     "dep:kiban",
     "dep:mamori",
     "dep:sakka-db",
+    "dep:sqlx",
     "dep:sakka-git",
     "dep:sakka-media",
     "dep:baitai-types",

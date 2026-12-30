@@ -90,6 +90,18 @@ pub(super) fn delete(instance: &Instance) -> axum::http::Request<axum::body::Bod
 /// takes is judged from a release build.
 const COMMIT_LIMIT: Duration = Duration::from_secs(300);
 
+/// The test router has no background worker. After a 504 the first batch
+/// may not have committed yet, so a single check for runnable jobs can miss it.
+/// Keep the server worker running until the category disappears.
+pub(super) async fn finish_delete(instance: &Instance, since: Instant) -> Duration {
+    tokio::select! {
+        waited = committed(instance, since) => waited,
+        () = crate::api::categories::drive(
+            instance.state.clone(), Duration::ZERO, Duration::from_millis(50),
+        ) => unreachable!("the category deletion worker runs until dropped"),
+    }
+}
+
 /// Wait until the delete of [`CATEGORY`] has committed; how long after
 /// `since` it did.
 pub(super) async fn committed(instance: &Instance, since: Instant) -> Duration {
@@ -146,14 +158,24 @@ async fn deleting_a_category_of_large_posts_leaves_server_memory_flat() {
         return;
     }
     let instance = seeded().await;
-    let (growth, answer) = peak_growth(send(&instance.app, delete(&instance))).await;
+    let (growth, answer) = peak_growth(async {
+        let answer = send(&instance.app, delete(&instance)).await;
+        crate::api::categories::run_deletions_to_end(&instance.state).await;
+        answer
+    })
+    .await;
     eprintln!(
         "{POSTS} posts of {} MiB: status {}, peak memory grew by {} MiB",
         SOURCE_BYTES as u64 / MIB,
         answer.status,
         growth / MIB
     );
-    assert_eq!(answer.status, StatusCode::OK, "{}", answer.start);
+    assert!(
+        [StatusCode::OK, StatusCode::ACCEPTED].contains(&answer.status),
+        "{}",
+        answer.start
+    );
+    assert_eq!(posts_in(&instance, "general").await, (POSTS as i64, POSTS));
     assert!(
         growth < MEMORY_BUDGET,
         "peak memory grew by {} MiB",
@@ -161,10 +183,13 @@ async fn deleting_a_category_of_large_posts_leaves_server_memory_flat() {
     );
 }
 
+/// The probe runs during the request, which moves the first batch; the
+/// runner moves the rest with the same code per post.
 #[tokio::test]
 async fn deleting_a_category_of_large_posts_leaves_the_server_answering() {
     let instance = seeded().await;
     let probed = probe_while(&instance.app, delete(&instance)).await;
+    crate::api::categories::run_deletions_to_end(&instance.state).await;
     eprintln!(
         "{POSTS} posts of {} MiB: status {}, took {:?}, probe answered {:?} late",
         SOURCE_BYTES as u64 / MIB,
@@ -172,12 +197,12 @@ async fn deleting_a_category_of_large_posts_leaves_the_server_answering() {
         probed.took,
         probed.probe_late
     );
-    assert_eq!(
-        probed.answer.status,
-        StatusCode::OK,
+    assert!(
+        [StatusCode::OK, StatusCode::ACCEPTED].contains(&probed.answer.status),
         "{}",
         probed.answer.start
     );
+    assert_eq!(posts_in(&instance, "general").await, (POSTS as i64, POSTS));
     assert!(
         !probed.stalled(),
         "the delete held the runtime thread {:?} of its {:?}",
@@ -196,14 +221,19 @@ async fn deleting_a_category_of_many_posts_leaves_the_server_answering() {
     let instance = seeded_with(MANY_POSTS, 0).await;
     let started = Instant::now();
     let probed = probe_while(&instance.app, delete(&instance)).await;
-    let commit_time = committed(&instance, started).await;
+    let commit_time = finish_delete(&instance, started).await;
     eprintln!(
         "{MANY_POSTS} posts: status {}, took {:?}, committed after {commit_time:?}, \
          probe answered {:?} late",
         probed.answer.status, probed.took, probed.probe_late
     );
     assert!(
-        [StatusCode::OK, StatusCode::GATEWAY_TIMEOUT].contains(&probed.answer.status),
+        [
+            StatusCode::OK,
+            StatusCode::ACCEPTED,
+            StatusCode::GATEWAY_TIMEOUT,
+        ]
+        .contains(&probed.answer.status),
         "{}",
         probed.answer.start
     );

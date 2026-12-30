@@ -106,6 +106,31 @@ PROBE_ARTIFACT = json.dumps({"reason": "compiler-artifact", "executable": PROBE,
 
 
 class TestTestsRunner(unittest.TestCase):
+    def test_workspace_passes_preserve_common_arguments_and_status(self):
+        marker = ("<collector>",)
+        env = {_tests.PROBE_VARIABLE: "<probe>"}
+        filters = _tests.ISOLATED_FILTERS
+        skips = [arg for name in filters for arg in ("--skip", name)]
+        for case, extra, codes, status, count in (
+            ("both", marker, (0, 0), 0, 2),
+            ("first fails", marker, (17, 0), 17, 1),
+            ("second fails", marker, (0, 23), 23, 2),
+            ("plain", (), (0, 0), 0, 2),
+        ):
+            with self.subTest(case=case), mock.patch.object(_tests, "subprocess") as proc:
+                proc.run.side_effect = [mock.Mock(returncode=c) for c in codes]
+                result = _tests.run_rust_tests(4, (*_tests.ENGINE, *extra), env)
+                base = ["cargo", "test", "--workspace", *extra, "--locked", "--"]
+                commands = [
+                    [*base, "--test-threads=4", *skips],
+                    [*base, "--test-threads=1", *filters],
+                ]
+                self.assertEqual(result, status)
+                self.assertEqual(proc.run.call_args_list, [
+                    mock.call(cmd, cwd=_tests.REPO_ROOT, env=env)
+                    for cmd in commands[:count]
+                ])
+
     def test_failed_probe_build_stops_rust_tests(self):
         with mock.patch.object(_tests.subprocess, "run", return_value=mock.Mock(returncode=1)) as run, \
              mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]):

@@ -404,6 +404,53 @@ describe('theme page reloads', () => {
   }) as unknown as Overrides
   const count = (wrapper: VueWrapper) => wrapper.findAll('.row .count').map(c => c.text())
 
+  it('shows and focuses the new theme while the initial load is pending', async () => {
+    const initial = deferred<Overrides>()
+    vi.mocked(getThemeOverrides)
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(scopes('#dddddd'))
+
+    const host = document.body.appendChild(document.createElement('div'))
+    try {
+      const wrapper = await render(host)
+      const loading = () =>
+        wrapper.findComponent({ name: 'LoadingPlaceholder' }).exists()
+      const state = () => {
+        const name = host.querySelector('.ident-name [tabindex="-1"]')
+        return {
+          loading: loading(),
+          slug: name?.textContent,
+          counts: count(wrapper),
+          focused: name !== null && document.activeElement === name,
+        }
+      }
+      const ready = {
+        loading: false,
+        slug: 'other',
+        counts: ['1'],
+        focused: true,
+      }
+
+      try {
+        expect(getThemeOverrides).toHaveBeenLastCalledWith('harbour')
+        expect(loading()).toBe(true)
+
+        route.value!.params.slug = 'other'
+        await flushPromises()
+
+        expect(getThemeOverrides).toHaveBeenLastCalledWith('other')
+        expect.soft(state()).toEqual(ready)
+      } finally {
+        initial.resolve(scopes())
+        await flushPromises()
+      }
+
+      expect(state()).toEqual(ready)
+    } finally {
+      host.remove()
+    }
+  })
+
   async function renderAnime() {
     vi.mocked(getThemeOverrides).mockResolvedValueOnce(scopes('#dddddd'))
     const wrapper = await render()

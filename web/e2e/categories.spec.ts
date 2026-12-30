@@ -96,3 +96,56 @@ test.describe.serial('Categories in Space Editor', () => {
     }).catch(() => {})
   })
 })
+
+// A delete whose first batch does not reach every post answers 202 and goes on
+// in the background. A batch moves at most 500 posts, so 501 posts need two.
+test.describe('Background category delete', { tag: '@heavy' }, () => {
+  const count = 501
+  const slugs = Array.from({ length: count }, (_, i) => `bulk-delete-${i + 1}`)
+
+  async function postCount(category: string): Promise<number> {
+    const res = await apiFetch('/spaces/example/categories')
+    if (!res.ok) return -1
+    const cats = await res.json() as Array<{ slug: string; post_count: number }>
+    return cats.find(c => c.slug === category)?.post_count ?? -1
+  }
+
+  test('a large category delete runs in the background and lands in General', async ({ page }) => {
+    test.setTimeout(600_000)
+    await apiFetch('/spaces/example/categories', { method: 'POST', body: JSON.stringify({ name: 'Bulk Delete' }) })
+    for (let i = 0; i < count; i += 20) {
+      await Promise.all(slugs.slice(i, i + 20).map(slug => seedPost(slug, `Bulk ${slug}`, { category: 'bulk-delete' })))
+    }
+    await expect.poll(() => postCount('bulk-delete'), { timeout: 30_000 }).toBe(count)
+    const general = await postCount('general')
+
+    await page.goto('/_kanri/admin/spaces/example')
+    const row = page.getByTestId('category-row-bulk-delete')
+    await row.locator('[title="Delete category"]').click()
+    await page.getByRole('button', { name: 'Move & delete' }).click()
+
+    await expect(page.getByRole('button', { name: 'Move & delete' })).toBeHidden()
+    await expect(row).toContainText('Deleting:')
+    await expect(row.getByRole('button', { name: 'Stop' })).toBeVisible()
+    await expect(page.getByTestId('category-deleted-notice'))
+      .toHaveText('Deleted “Bulk Delete”. 501 posts moved to General.', { timeout: 60_000 })
+
+    await page.reload()
+    await expect(page.getByTestId('category-row-general')).toBeVisible()
+    await expect(row).toHaveCount(0)
+    await expect.poll(() => postCount('general')).toBe(general + count)
+  })
+
+  test.afterAll(async () => {
+    for (let i = 0; i < count; i += 20) {
+      await Promise.all(slugs.slice(i, i + 20).flatMap(slug => [
+        deletePost(slug, { category: 'general' }),
+        deletePost(slug, { category: 'bulk-delete' }),
+      ]))
+    }
+    await apiFetch('/spaces/example/categories/bulk-delete', {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    }).catch(() => {})
+  })
+})
