@@ -29,7 +29,10 @@ const { slug, spaces, list } = defineProps<{
 
 const { t } = useI18n()
 // Its `error` is not the one of a delete whose dialog is open.
-const { categories, error, deletions, notices, formatCount, loadCategories, reloadCategories } = list
+const {
+  categories, error, deletions, notices, formatCount,
+  loadCategories, reloadCategories, addCategory, applySaved, removeCategory,
+} = list
 
 const errorBanner = ref<InstanceType<typeof ErrorBanner> | null>(null)
 watch(error, (message) => {
@@ -110,7 +113,7 @@ async function handleCreateCategory() {
   error.value = ''
   try {
     const cat = await createCategory(slug, { name: newCategoryName.value.trim() })
-    categories.value.push(cat)
+    addCategory(cat)
     newCategoryName.value = ''
     showNewCategory.value = false
   } catch (e: unknown) {
@@ -140,9 +143,7 @@ async function finishRename(cat: CategoryInfo) {
 
   error.value = ''
   try {
-    const updated = await updateCategory(slug, cat.slug, { name: trimmed })
-    const idx = categories.value.findIndex(c => c.slug === cat.slug)
-    if (idx !== -1) categories.value[idx] = updated
+    applySaved(cat.slug, await updateCategory(slug, cat.slug, { name: trimmed }))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Could not rename category. Try again.')
   }
@@ -154,35 +155,35 @@ const unsavedValues = new Map<string, string>()
 /**
  * Shows a new icon or color at once and saves it; an empty text removes it.
  * Dragging in the color picker changes the value many times a second, so one
- * save per field runs at a time and the next one sends the newest value. A
- * refused value is taken back.
+ * save per field runs at a time and the next one sends the newest value. If
+ * that one is refused, the row shows what was saved last.
  */
 async function updateCatField(category: string, field: 'icon' | 'color', value: string) {
-  const show = (shown: string | null | undefined) => {
-    const cat = categories.value.find(c => c.slug === category)
-    if (cat) cat[field] = shown || null
-  }
   const key = `${category} ${field}`
   const isSaving = unsavedValues.has(key)
-  let saved = categories.value.find(c => c.slug === category)?.[field]
   unsavedValues.set(key, value)
-  show(value)
+  const cat = categories.value.find(c => c.slug === category)
+  let saved = cat?.[field]
+  if (cat) cat[field] = value || null
   if (isSaving) return
 
-  try {
-    let sent: string
-    do {
-      sent = unsavedValues.get(key)!
+  const earlierError = error.value
+  let refusal: string
+  let sent: string
+  do {
+    sent = unsavedValues.get(key)!
+    refusal = ''
+    try {
       saved = (await updateCategory(slug, category, { [field]: sent }))[field]
-    } while (unsavedValues.get(key) !== sent)
-    show(saved)
-    error.value = ''
-  } catch (e: unknown) {
-    show(saved)
-    error.value = toErrorMessage(e, `Could not update category ${field}. Try again.`)
-  } finally {
-    unsavedValues.delete(key)
-  }
+    } catch (e: unknown) {
+      refusal = toErrorMessage(e, `Could not update category ${field}. Try again.`)
+    }
+  } while (unsavedValues.get(key) !== sent)
+  unsavedValues.delete(key)
+  applySaved(category, { [field]: saved || null })
+  if (refusal) error.value = refusal
+  // A message that appeared during the save belongs to another action.
+  else if (error.value === earlierError) error.value = ''
 }
 
 let lastDeleteRequest = 0
@@ -231,9 +232,7 @@ async function handleDeleteEmpty() {
     if ('deletion' in result) {
       deletions.add(result.deletion)
     } else {
-      categories.value = categories.value.filter(
-        c => c.slug !== category,
-      )
+      removeCategory(category)
     }
     confirmDeleteEmpty.value = null
   } catch (e: unknown) {
@@ -265,9 +264,7 @@ async function handleDeleteCategory(
       deletingPosts.value = []
       return
     }
-    categories.value = categories.value.filter(
-      c => c.slug !== category,
-    )
+    removeCategory(category)
     deletingCategory.value = null
     deletingPosts.value = []
     void reloadCategories()

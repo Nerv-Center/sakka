@@ -30,10 +30,35 @@ export function useSpaceCategories(slug: string) {
 
   // A deletion can finish and refresh the list while the page is still loading.
   let categoryRequest = 0
+  /** Changes made here. The server may have read a list asked for earlier before them. */
+  let changes = 0
   async function loadCategories() {
     const request = ++categoryRequest
-    const list = await listCategories(slug)
-    if (request === categoryRequest) categories.value = list
+    let list: CategoryInfo[]
+    let changesBefore: number
+    do {
+      changesBefore = changes
+      list = await listCategories(slug)
+      if (request !== categoryRequest) return
+    } while (changesBefore !== changes)
+    categories.value = list
+  }
+
+  /** Adds a category the server created, unless a list that has it arrived first. */
+  function addCategory(created: CategoryInfo) {
+    changes++
+    if (!categories.value.some(c => c.slug === created.slug)) categories.value.push(created)
+  }
+
+  /** Puts what the server saved into the row of `category`. */
+  function applySaved(category: string, saved: Partial<CategoryInfo>) {
+    changes++
+    categories.value = categories.value.map(c => c.slug === category ? { ...c, ...saved } : c)
+  }
+
+  function removeCategory(category: string) {
+    changes++
+    categories.value = categories.value.filter(c => c.slug !== category)
   }
 
   /** After a delete: the rows' counts have changed too. */
@@ -59,9 +84,12 @@ export function useSpaceCategories(slug: string) {
       parts.push(t('categoryDeletion.movedToGeneral', { n: formatCount(d.moved_to_general) }, d.moved_to_general))
     }
     notices.value.push({ id: d.id, text: parts.join(' ') })
-    categories.value = categories.value.filter(c => c.slug !== d.category)
+    removeCategory(d.category)
     void reloadCategories()
   }
 
-  return { categories, error, deletions, notices, formatCount, loadCategories, reloadCategories }
+  return {
+    categories, error, deletions, notices, formatCount,
+    loadCategories, reloadCategories, addCategory, applySaved, removeCategory,
+  }
 }
