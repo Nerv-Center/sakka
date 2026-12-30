@@ -14,6 +14,10 @@ thread_local! {
 
 impl TemplateEngine {
     /// Render articles from one graph and space with these templates.
+    ///
+    /// Create a callable for each space on each render attempt. The space and
+    /// content IDs must come from `graph`. The first blog render fixes the
+    /// eligible navigation for the callable. Native wiki pages skip preparation.
     pub fn articles_for_space<'a>(
         &'a self,
         graph: &'a ContentGraph,
