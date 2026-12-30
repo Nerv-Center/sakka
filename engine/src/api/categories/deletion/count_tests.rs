@@ -9,7 +9,7 @@ use sakka_db::post_documents::{self, CreateDocumentRequest};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::api::categories::record_tests::fixture;
+use crate::api::categories::record_tests::{finish_operation, fixture};
 use crate::api::categories::{BatchLimits, set_test_limits};
 use crate::api::rbac_http_test::{create_test_user, get_request, grant_space_role};
 use crate::serve::AppState;
@@ -77,6 +77,15 @@ async fn the_count_splits_what_the_delete_moves_into_posts_and_drafts() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, serde_json::json!({"posts": 2, "drafts": 2}));
 
+    // An author of the space gets the same count, other writers' drafts
+    // included.
+    let (author, author_token) =
+        create_test_user(&state.pool, "author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author, "news", "author").await;
+    let (status, body) = send(&state, get_request(COUNT, Some(&author_token))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, serde_json::json!({"posts": 2, "drafts": 2}));
+
     // The test reads the delete's own answer, so a slow disk must not leave
     // part of it for a second batch.
     set_test_limits(
@@ -96,6 +105,30 @@ async fn the_count_splits_what_the_delete_moves_into_posts_and_drafts() {
     let (status, body) = send(&state, delete).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["moved_to_general"], 4);
+}
+
+/// A post in the trash moves with the category as a record and is not one of
+/// its posts.
+#[tokio::test]
+async fn a_trashed_post_is_not_counted() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token, entry) = fixture(&tmp, true).await;
+    let actor = sakka_db::test_support::writer(&state.pool, owner).await;
+    let removal = sakka_db::publications::posts::enqueue_post_removal(
+        &state.pool,
+        actor.grant(),
+        &entry.post_id,
+        &entry.draft_revision,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await
+    .unwrap();
+    finish_operation(&state, &removal, None).await;
+    std::fs::remove_file(tmp.path().join("content/news/articles/entry.typ")).unwrap();
+
+    let (status, body) = send(&state, get_request(COUNT, Some(&token))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, serde_json::json!({"posts": 0, "drafts": 0}));
 }
 
 /// The count names how many drafts other writers have, so readers get none.
