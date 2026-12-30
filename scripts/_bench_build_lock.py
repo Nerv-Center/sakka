@@ -1,11 +1,11 @@
 """Measure admin requests during cold builds on a disposable Linux site.
 
     python3 scripts/_bench_build_lock.py BINARY NEW_SCRATCH_DIRECTORY SEED_DIRECTORY
-
 The driver seals and copies the synthetic seed, then writes measurements.jsonl.
 Set SAKKA_BENCH_REVISION, SAKKA_BENCH_TOOLCHAIN and SAKKA_BENCH_SCHEDULER to
-identify the binary. Set SAKKA_BENCH_BASELINE_RESULTS to match managed sizes
-and concurrency. For smaller sizes, run the candidate without a baseline first.
+identify the binary. SAKKA_BENCH_BASELINE_RESULTS matches managed sizes and concurrency.
+For smaller sizes, run the candidate with that variable unset, then rerun the
+original with SAKKA_BENCH_BASELINE_RESULTS set to the candidate's measurements.jsonl.
 """
 from __future__ import annotations
 
