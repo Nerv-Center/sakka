@@ -238,7 +238,6 @@ function genericAuditEntry(row: AuditEntry, t: TranslateFn): LogContent {
 
   return {
     id: `audit:${row.id}`,
-
     actor: auditActor(row, t),
     summary,
     detail,

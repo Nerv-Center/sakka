@@ -68,7 +68,7 @@ describe('FirewallStatus (getFirewallStatus)', () => {
   })
 })
 
-describe('ConnectionLogResponse (getConnectionLog)', () => {
+describe('ConnectionLogResponse', () => {
   const entry = {
     id: 1, ip: '203.0.113.9', reason: 'reputation', score: 88, provider: 'abuseipdb',
     country: 'DE', hits: 5, first_seen: '2026-01-01T00:00:00Z', last_seen: '2026-01-02T00:00:00Z',
@@ -89,7 +89,7 @@ describe('ConnectionLogResponse (getConnectionLog)', () => {
   })
 })
 
-describe('HoneypotListResponse (listHoneypot)', () => {
+describe('HoneypotListResponse', () => {
   const entry = { ip: '198.51.100.4', user_agent: 'BadBot/1.0', hits: 6, first_seen: 1700000000, last_seen: 1700003600 }
   const valid = { entries: [entry], total: 1 }
   it('accepts a complete payload', () => {
@@ -107,7 +107,7 @@ describe('HoneypotListResponse (listHoneypot)', () => {
   })
 })
 
-describe('AuditEntry (listAudit)', () => {
+describe('AuditEntry', () => {
   it('validates resolved usernames and allows missing identities', () => {
     const entry = { id: 1, action: 'user.login', created_at: 1700000000 }
     expect(Value.Check(AuditEntry, { ...entry, username: 'alice' })).toBe(true)

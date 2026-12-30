@@ -11,9 +11,6 @@ import LogsPage from './LogsPage.vue'
 
 vi.mock('@/api/logs', () => ({ listLogs: vi.fn() }))
 vi.mock('@/api/client', () => ({
-  listAudit: vi.fn(async () => []),
-  getConnectionLog: vi.fn(async () => ({ entries: [] })),
-  listHoneypot: vi.fn(async () => ({ entries: [] })),
   listBaitaiJobs: vi.fn(async () => ({ jobs: [] })),
   moveBlockToAllow: vi.fn(async () => ({ id: 1, ip: '203.0.113.5', note: '', created_at: '' })),
   unblockHoneypot: vi.fn(async () => ({ removed: true })),

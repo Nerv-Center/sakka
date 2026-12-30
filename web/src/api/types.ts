@@ -422,12 +422,11 @@ export interface CustomSnippet {
 // drifting apart.
 
 export type {
-  FirewallStatus, ConnectionLogResponse,
+  FirewallStatus,
   AllowEntry, BlocklistEntry, AllowlistResponse, BlocklistResponse,
 } from './generated'
 import type {
   FirewallStatus as GenFirewallStatus,
-  ConnectionLogResponse as GenConnectionLog,
 } from './generated'
 
 // Nested shapes with no standalone schema root, derived structurally from
@@ -437,22 +436,6 @@ export type ProviderStatus = GenFirewallStatus['providers'][number]
 export type ProviderState = ProviderStatus['state']
 export type BlockCounters = GenFirewallStatus['counters']
 export type HourlyBucket = GenFirewallStatus['hourly_blocks'][number]
-export type ConnectionLogEntry = GenConnectionLog['entries'][number]
-
-// --- Honeypot ---
-
-export interface HoneypotEntry {
-  ip: string
-  user_agent: string
-  hits: number
-  first_seen: number
-  last_seen: number
-}
-
-export interface HoneypotListResponse {
-  entries: HoneypotEntry[]
-  total: number
-}
 
 // --- Crawler Defense ---
 

@@ -5,10 +5,10 @@ import { RouterLinkStub } from '@vue/test-utils'
 import en from '@/i18n/locales/en.json'
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
-  listHoneypot: vi.fn(), getRobotsPreview: vi.fn(), getCrawlerObservationStatus: vi.fn(), verifyCanary: vi.fn(),
+  getRobotsPreview: vi.fn(), getCrawlerObservationStatus: vi.fn(), verifyCanary: vi.fn(),
   triggerBuild: vi.fn(), lastRestartRequired: { value: [] },
 }))
-import { getInstanceSettings, patchInstanceSettings, listHoneypot, getRobotsPreview, getCrawlerObservationStatus } from '@/api/client'
+import { getInstanceSettings, patchInstanceSettings, getRobotsPreview, getCrawlerObservationStatus } from '@/api/client'
 import BotProtectionSettings from './BotProtectionSettings.vue'
 const presets = {
   open: { seo_index: true, ai_robots: false, ai_403: false, ai_x_robots: false, honeypot: false, tarpit: false },
@@ -86,7 +86,6 @@ describe('bot protection policy and effective rules', () => {
     expect(row('seo_index').text()).toContain('Allowed')
     expect(row('ai_403').text()).toContain('Not blocked')
     expect(row('honeypot').text()).toContain('Off')
-    expect(listHoneypot).not.toHaveBeenCalled()
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({path:'/admin/logs',query:{category:'honeypot'}})
   })
   it('preserves all saved Custom values across preset switches and remount', async () => {

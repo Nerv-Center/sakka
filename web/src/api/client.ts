@@ -24,8 +24,6 @@ import type {
   BlocklistEntry,
   AllowlistResponse,
   BlocklistResponse,
-  ConnectionLogResponse,
-  HoneypotListResponse,
   RobotsPreviewResponse,
   CrawlerObservationStatus,
   CanaryVerifyRequest,
@@ -33,7 +31,6 @@ import type {
   StatsResponse,
   PermissionEntry,
   MySpacePermission,
-  AuditEntry,
   PageSummary,
   PageFull,
   PageTemplate,
@@ -108,12 +105,9 @@ import {
   BlocklistEntry as BlocklistEntrySchema,
   AllowlistResponse as AllowlistResponseSchema,
   BlocklistResponse as BlocklistResponseSchema,
-  ConnectionLogResponse as ConnectionLogResponseSchema,
-  HoneypotListResponse as HoneypotListResponseSchema,
   RobotsPreviewResponse as RobotsPreviewResponseSchema,
   CrawlerObservationStatus as CrawlerObservationStatusSchema,
   CanaryVerifyResponse as CanaryVerifyResponseSchema,
-  AuditEntry as AuditEntrySchema,
   MySpacePermission as MySpacePermissionSchema,
   SpaceCustomizationPolicy as SpaceCustomizationPolicySchema,
   InvitePolicyResponse as InvitePolicyResponseSchema,
@@ -963,10 +957,6 @@ export function removeBlocklist(ip: string): Promise<{ removed: boolean }> {
   return request(`/admin/firewall/blocklist/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
-export function getConnectionLog(page = 1, limit = 50): Promise<ConnectionLogResponse> {
-  return request(`/admin/firewall/log?page=${page}&limit=${limit}`, {}, ConnectionLogResponseSchema)
-}
-
 export function moveBlockToAllow(ip: string): Promise<AllowEntry> {
   return request('/admin/firewall/move-to-allow', {
     method: 'POST',
@@ -976,22 +966,12 @@ export function moveBlockToAllow(ip: string): Promise<AllowEntry> {
 
 // --- Honeypot ---
 
-export function listHoneypot(limit = 100): Promise<HoneypotListResponse> {
-  return request(`/admin/honeypot?limit=${limit}`, {}, HoneypotListResponseSchema)
-}
-
 export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
   return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
 // User account API compatibility exports.
 export { listUsers, updateUserRole, deleteUser, changePassword } from './users'
-
-// --- Audit ---
-
-export function listAudit(limit = 50, offset = 0): Promise<AuditEntry[]> {
-  return request(`/admin/audit?limit=${limit}&offset=${offset}`, {}, Type.Array(AuditEntrySchema))
-}
 
 // --- Permissions ---
 
