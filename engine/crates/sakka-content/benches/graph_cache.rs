@@ -119,8 +119,9 @@ fn bench_article_navigation(c: &mut Criterion) {
 
         group.bench_function(case, |b| {
             b.iter(|| {
+                let render = templates.articles_for_space(&graph, space_id);
                 for &id in &ids {
-                    black_box(pages::render_post_page(&templates, &graph, id).unwrap());
+                    black_box(render(id).unwrap());
                 }
             });
         });
