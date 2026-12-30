@@ -231,6 +231,27 @@ async fn begin_batch_checks_the_target_space() {
 }
 
 #[tokio::test]
+async fn begin_batch_refuses_a_disabled_account_that_keeps_its_role() {
+    let (pool, user_id) = source_fixture().await;
+    let row = insert_job(&pool, "desk", "articles", None, user_id, "writer", &[], 10)
+        .await
+        .unwrap();
+    for disabled in [true, false] {
+        sqlx::query(sq("UPDATE users SET disabled=$1 WHERE id=$2"))
+            .bind(disabled)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let refused = matches!(
+            begin_batch(&pool, row.id).await.unwrap(),
+            BatchStart::LostAccess(current) if current.id == row.id
+        );
+        assert_eq!(refused, disabled);
+    }
+}
+
+#[tokio::test]
 async fn begin_batch_refuses_a_deleted_account() {
     let (pool, user_id) = source_fixture().await;
     let row = insert_job(&pool, "desk", "articles", None, user_id, "writer", &[], 10)
