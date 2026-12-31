@@ -1,0 +1,588 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LogsResponse",
+  "type": "object",
+  "properties": {
+    "encode_newest_only": {
+      "description": "A configured hub exposes only its 100 most recent jobs.",
+      "type": "boolean"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LogRow"
+      }
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FailedSource"
+      }
+    },
+    "list": {
+      "type": "string"
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "total": {
+      "description": "Rows matching every filter. Only present on the first page.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "totals": {
+      "description": "All stored, visible rows by source, requested with `totals=1` on page one.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LogTotals"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "list",
+    "entries",
+    "failed",
+    "encode_newest_only"
+  ],
+  "$defs": {
+    "AttemptFailure": {
+      "description": "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. The hub's `db::jobs` appends one when an attempt fails and re-exports\nthis type, so storage code and the admin wire contract share one\ndefinition.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "attempt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "log": {
+          "description": "Captured tool stderr tail (may be empty).",
+          "type": "string"
+        },
+        "stage": {
+          "description": "\"probe\" | \"download\" | \"transcode\" | \"encode\" | \"upload\"",
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempt",
+        "at",
+        "stage",
+        "summary",
+        "log"
+      ]
+    },
+    "AuditEntry": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "description": "The account's id when the row was written; it stays after the account is deleted.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "action": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "ip_addr": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "user_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "username": {
+          "description": "The username when the row was written; it stays after the account is deleted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "action",
+        "created_at"
+      ]
+    },
+    "BaitaiJobOutputView": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "path",
+        "url"
+      ]
+    },
+    "BaitaiJobView": {
+      "description": "One job as the admin queue sees it (`GET /api/admin/baitai/jobs`). The enriched\nrow; deliberately omits internal columns (claimed_by, quality, raw params_json).",
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "backend": {
+          "type": "string"
+        },
+        "claimed_at": {
+          "description": "Unix ts when last claimed (`None` = never claimed / cleared on retry).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "completed_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "error_log": {
+          "description": "Per-attempt failure array (parsed from the stored JSON); `None` if none.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/AttemptFailure"
+          }
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "kind": {
+          "description": "\"avif\" | \"jxl\" | \"video\" | \"blender\" in practice, but modeled as an open\nstring: unlike `status`, a corrupted/unrecognised row is an anticipated\ncase (see `next_job`'s own defense against it), not one construction\nsite closes out.",
+          "type": "string"
+        },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media_filename": {
+          "type": "string"
+        },
+        "output_path": {
+          "description": "Server-derived variant path for this job's kind + params; `None` if unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outputs": {
+          "description": "Admin-only output links; public `.variants/` paths remain inaccessible.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BaitaiJobOutputView"
+          }
+        },
+        "params": {},
+        "progress": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "source_specs": {
+          "description": "Parsed media `probe_json` for video jobs (codec/res/fps/duration); `None` otherwise.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoSourceSpecs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "space": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/JobStatus"
+        }
+      },
+      "required": [
+        "id",
+        "media_filename",
+        "backend",
+        "kind",
+        "status",
+        "progress",
+        "attempts",
+        "created_at"
+      ]
+    },
+    "ConnectionLogEntry": {
+      "type": "object",
+      "properties": {
+        "country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_seen": {
+          "type": "string"
+        },
+        "hits": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "ip": {
+          "type": "string"
+        },
+        "last_seen": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "score": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "ip",
+        "reason",
+        "provider",
+        "hits",
+        "first_seen",
+        "last_seen"
+      ]
+    },
+    "FailedSource": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/LogCategory"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "error"
+      ]
+    },
+    "HoneypotEntry": {
+      "type": "object",
+      "properties": {
+        "first_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "hits": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "ip": {
+          "type": "string"
+        },
+        "last_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "user_agent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ip",
+        "user_agent",
+        "hits",
+        "first_seen",
+        "last_seen"
+      ]
+    },
+    "JobStatus": {
+      "description": "Lifecycle status of a job as the admin queue sees it. The hub's `db::jobs`\nis the sole writer of its `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`; the schema trigger that runs\nwhen a worker key is revoked → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+      "type": "string",
+      "enum": [
+        "pending",
+        "processing",
+        "done",
+        "failed",
+        "canceled"
+      ]
+    },
+    "LogCategory": {
+      "type": "string",
+      "enum": [
+        "audit",
+        "firewall",
+        "honeypot",
+        "encode"
+      ]
+    },
+    "LogRow": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "audit": {
+              "$ref": "#/$defs/AuditEntry"
+            },
+            "category": {
+              "type": "string",
+              "const": "audit"
+            },
+            "severity": {
+              "$ref": "#/$defs/LogSeverity"
+            }
+          },
+          "required": [
+            "category",
+            "severity",
+            "at",
+            "audit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "category": {
+              "type": "string",
+              "const": "firewall"
+            },
+            "firewall": {
+              "$ref": "#/$defs/ConnectionLogEntry"
+            },
+            "severity": {
+              "$ref": "#/$defs/LogSeverity"
+            }
+          },
+          "required": [
+            "category",
+            "severity",
+            "at",
+            "firewall"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "category": {
+              "type": "string",
+              "const": "honeypot"
+            },
+            "honeypot": {
+              "$ref": "#/$defs/HoneypotEntry"
+            },
+            "severity": {
+              "$ref": "#/$defs/LogSeverity"
+            }
+          },
+          "required": [
+            "category",
+            "severity",
+            "at",
+            "honeypot"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "category": {
+              "type": "string",
+              "const": "encode"
+            },
+            "encode": {
+              "$ref": "#/$defs/BaitaiJobView"
+            },
+            "severity": {
+              "$ref": "#/$defs/LogSeverity"
+            }
+          },
+          "required": [
+            "category",
+            "severity",
+            "at",
+            "encode"
+          ]
+        }
+      ]
+    },
+    "LogSeverity": {
+      "type": "string",
+      "enum": [
+        "info",
+        "notice",
+        "warning",
+        "error"
+      ]
+    },
+    "LogTotals": {
+      "type": "object",
+      "properties": {
+        "audit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "encode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "firewall": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "honeypot": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "VideoSourceSpecs": {
+      "description": "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe JSON shape of `baitai_media::video::VideoProbe`, which a client stores\nat upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `baitai-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
+      "type": "object",
+      "properties": {
+        "codec": {
+          "type": "string"
+        },
+        "duration_secs": {
+          "type": "number",
+          "format": "double"
+        },
+        "fps": {
+          "type": "number",
+          "format": "double"
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "codec",
+        "width",
+        "height",
+        "fps",
+        "duration_secs"
+      ]
+    }
+  }
+}

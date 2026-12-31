@@ -1,7 +1,6 @@
 //! Short-lived theme assets for opaque editor previews. Public builds omit
 //! unassigned themes; a preview token grants only one requested theme.
 
-use std::path::{Component, Path as FsPath};
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -226,11 +225,7 @@ pub async fn get_preview_asset(
     if assets.theme != theme || path.len() > 1024 {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let relative = FsPath::new(&path);
-    if !relative
-        .components()
-        .all(|component| matches!(component, Component::Normal(_)))
-    {
+    if !path.split('/').all(sakka_content::identifier::is_file_name) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let file = assets
@@ -238,7 +233,7 @@ pub async fn get_preview_asset(
         .path()
         .join("static/themes")
         .join(&theme)
-        .join(relative);
+        .join(&path);
     let Ok(metadata) = tokio::fs::symlink_metadata(&file).await else {
         return StatusCode::NOT_FOUND.into_response();
     };

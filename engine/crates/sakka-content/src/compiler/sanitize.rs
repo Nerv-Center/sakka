@@ -1,9 +1,13 @@
 //! HTML sanitization for Typst compiler output.
 //!
 //! Defence-in-depth layer: strips dangerous elements (`<script>`, event
-//! handlers, `javascript:` URLs) from compiled HTML while preserving
-//! everything produced by Typst's HTML backend and Sakka's built-in helpers.
+//! handlers, `javascript:` URLs) and inline styles that could place content
+//! over the page from compiled HTML while preserving everything produced by
+//! Typst's HTML backend and Sakka's built-in helpers.
 
+mod inline_style;
+
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use ammonia::Builder;
@@ -37,8 +41,8 @@ pub fn sanitize_html(html: &str) -> String {
 
     // ── Generic attributes (on any tag) ──────────────────────────────
     // `style` is allowed because both Typst's HTML backend and Sakka
-    // helpers use inline styles for sizing/alignment/fit. Modern browsers
-    // do not execute JS from CSS values, and CSP headers add protection.
+    // helpers use inline styles for sizing/alignment/fit. `inline_style`
+    // keeps the properties a post may set.
     let generic_attrs = set(&[
         "class",
         "id",
@@ -111,9 +115,19 @@ pub fn sanitize_html(html: &str) -> String {
     b.add_tag_attributes("polyline", &points_attrs);
     b.url_schemes(schemes);
     b.link_rel(Some("noopener"));
+    b.attribute_filter(|element, attribute, value| {
+        if attribute != "style" {
+            return Some(Cow::Borrowed(value));
+        }
+        let kept = inline_style::filter(element, value);
+        (!kept.is_empty()).then_some(Cow::Owned(kept))
+    });
 
     b.clean(html).to_string()
 }
+
+#[cfg(test)]
+mod inline_style_tests;
 
 #[cfg(test)]
 mod tests {
@@ -314,6 +328,17 @@ mod tests {
         let clean = sanitize_html(html);
         assert!(!clean.contains("<object"), "object should be stripped");
         assert!(!clean.contains("<embed"), "embed should be stripped");
+    }
+
+    /// Later build steps find headings and videos by searching the sanitized
+    /// text for tags, so an attribute value may not hold one.
+    #[test]
+    fn attribute_values_hold_no_angle_brackets() {
+        let html = r#"<img alt="<h2><b></h2><video></video>" src="/media/a.png">"#;
+        let clean = sanitize_html(html);
+        assert!(clean.contains("alt=\""), "{clean}");
+        assert_eq!(clean.matches('<').count(), 1, "{clean}");
+        assert_eq!(clean.matches('>').count(), 1, "{clean}");
     }
 
     #[test]

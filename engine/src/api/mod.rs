@@ -66,10 +66,12 @@ pub mod home_portal;
 pub mod honeypot_handler;
 #[cfg(feature = "serve")]
 pub(crate) mod hub_jobs;
+mod instance_token;
 pub mod investigations;
 pub mod invitations_handler;
 pub mod layout;
 pub mod lib_handler;
+pub mod logs_handler;
 pub mod lsp;
 pub mod media;
 pub mod media_cap_handler;
@@ -217,18 +219,41 @@ pub(crate) fn validate_style_key(s: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Reject path segments that could escape the content directory.
+/// Reject path segments that could escape the content directory, and on
+/// Windows the ones that would open a device or another entry.
 pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
-    if s.is_empty()
-        || s == "."
-        || s == ".."
-        || s.contains('/')
-        || s.contains('\\')
-        || s.contains(&['\0', ':'][..])
-    {
+    use sakka_content::identifier::{RESERVED_NAME, is_device_name, is_file_name};
+    if is_file_name(s) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(if is_device_name(s) {
+        RESERVED_NAME.to_owned()
+    } else {
+        format!("Invalid path segment: '{s}'")
+    }))
+}
+
+/// The longest name of a new theme, theme file, font or library module, in
+/// bytes. A file system stores [`sakka_content::identifier::MAX_FILE_NAME_LEN`];
+/// the rest is for the extensions added to a name.
+const MAX_NEW_FILE_NAME_LEN: usize = 200;
+
+/// Refuse a name for a new theme, theme file, font or library module that
+/// Windows would open as something else, or that is too long to store with an
+/// extension. Themes and modules are copied between systems, so this holds on
+/// every host.
+pub(crate) fn validate_new_file_name(s: &str) -> Result<(), ApiError> {
+    use sakka_content::identifier::{RESERVED_NAME, is_device_name, is_windows_alias};
+    if s.len() > MAX_NEW_FILE_NAME_LEN {
+        return Err(ApiError::bad_request("Name is too long"));
+    }
+    validate_slug(s)?;
+    if is_device_name(s) {
+        return Err(ApiError::bad_request(RESERVED_NAME));
+    }
+    if is_windows_alias(s) {
         return Err(ApiError::bad_request(format!(
-            "Invalid path segment: '{}'",
-            s
+            "Invalid path segment: '{s}'"
         )));
     }
     Ok(())
@@ -245,9 +270,10 @@ pub(crate) fn validate_new_slug(s: &str) -> Result<(), ApiError> {
 /// [`validate_new_slug`] for any part of a new address, named in the error:
 /// "Category must be at most 96 characters".
 pub(crate) fn validate_new_address_part(part: &'static str, s: &str) -> Result<(), ApiError> {
+    use sakka_content::identifier::{AddressError, check_address_part};
     validate_slug(s)?;
-    sakka_content::identifier::check_identifier(s)
-        .map_err(|error| ApiError::bad_request(format!("{part} {error}")))
+    check_address_part(s)
+        .map_err(|error| ApiError::bad_request(AddressError { part, error }.to_string()))
 }
 
 #[cfg(test)]
@@ -284,11 +310,15 @@ mod job_authority_attacks;
 #[cfg(test)]
 mod password_revocation_tests;
 #[cfg(test)]
+mod path_names;
+#[cfg(test)]
 mod rbac_http_test;
 #[cfg(test)]
 mod read_access_walk;
 #[cfg(test)]
 mod resource_bounds;
+#[cfg(test)]
+mod route_class_attacks;
 #[cfg(test)]
 mod write_after_revocation;
 

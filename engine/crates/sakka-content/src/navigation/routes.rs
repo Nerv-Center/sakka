@@ -2,11 +2,33 @@
 use anyhow::{Result, bail, ensure};
 use std::collections::BTreeMap;
 
+/// The files every site build writes at the top of the site.
+const SITE_FILES: [&str; 6] = [
+    "/index.html",
+    "/404.html",
+    "/feed.xml",
+    "/sitemap.xml",
+    "/search-index.json",
+    "/og-image.png",
+];
+
 #[derive(Debug, Default)]
 pub struct PublicRouteRegistry {
     files: BTreeMap<String, String>,
 }
 impl PublicRouteRegistry {
+    /// The registry a site build starts with: its own files at the top of the
+    /// site and the compressed copies it writes next to them.
+    pub fn with_site_files() -> Result<Self> {
+        let mut routes = Self::default();
+        for file in SITE_FILES {
+            for copy in ["", ".br", ".gz"] {
+                routes.insert(&format!("{file}{copy}"), "site output")?;
+            }
+        }
+        Ok(routes)
+    }
+
     pub fn insert(&mut self, path: &str, source: &str) -> Result<()> {
         let file = output_file(path)?;
         if let Some(previous) = self.files.get(&file) {
@@ -56,12 +78,8 @@ pub fn output_file(path: &str) -> Result<String> {
                 && !segment.ends_with(['.', ' ']),
             "Invalid public path segment"
         );
-        let stem = segment.split('.').next().unwrap_or("").to_ascii_uppercase();
         ensure!(
-            !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-                && !(stem.len() == 4
-                    && (stem.starts_with("COM") || stem.starts_with("LPT"))
-                    && matches!(stem.as_bytes()[3], b'1'..=b'9')),
+            !crate::identifier::is_device_name(segment),
             "Reserved public path name"
         );
     }

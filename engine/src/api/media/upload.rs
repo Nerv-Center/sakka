@@ -153,6 +153,7 @@ pub async fn upload(
         let file_name = sanitize_filename(&raw_name)?;
 
         require_allowed_extension(&file_name)?;
+        super::validation::require_storable_name(&file_name)?;
 
         // Refuse a file that has nowhere to go before receiving it. The same
         // checks run again once the file is here, under the locks.
@@ -371,6 +372,23 @@ fn refuse_explicit_backend(
     }
 }
 
+/// Whether this server may run its own video tools on an upload.
+///
+/// Where they can be confined, the configured sandbox mode decides when the
+/// tool starts. Elsewhere the server's environment has to opt in: older sites
+/// saved "off" even when the operator never chose a policy.
+fn local_video_tools_allowed(
+    can_confine: bool,
+    mode: baitai_media::confine::SandboxMode,
+    opt_in: Option<&std::ffi::OsStr>,
+) -> bool {
+    use baitai_media::confine::SandboxMode;
+
+    can_confine
+        || (matches!(mode, SandboxMode::Off | SandboxMode::BestEffort)
+            && opt_in == Some(std::ffi::OsStr::new("1")))
+}
+
 /// Queues the encodes a worker makes of a stored file and answers with the
 /// follow-up work this server does itself.
 async fn queue_encodes(
@@ -411,11 +429,16 @@ async fn queue_encodes(
         }
     }
 
-    // Generate video thumbnail in the background (same semaphore).
     if baitai_media::is_video_convertible(name) {
-        let config = load_convert_config(&state.pool).await;
-        followup.thumbnail = config.generate_video_thumbnails;
-        followup.probe = true;
+        if local_video_tools_allowed(
+            cfg!(target_os = "linux"),
+            baitai_media::confine::sandbox_mode(),
+            std::env::var_os("SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS").as_deref(),
+        ) {
+            let config = load_convert_config(&state.pool).await;
+            followup.thumbnail = config.generate_video_thumbnails;
+            followup.probe = true;
+        }
 
         queue_video_encode(state, media_row, authority, presented).await;
     }

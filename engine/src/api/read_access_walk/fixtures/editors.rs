@@ -114,6 +114,10 @@ fixtures! {
         |s| format!("/spaces/{s}/category-deletions"),
         |_| None,
     );
+    category_deletion_count: "/spaces/{space}/categories/{slug}/deletion/count" => |_| per_space(
+        |s| format!("/spaces/{s}/categories/{CATEGORY}/deletion/count"),
+        |_| None,
+    );
     git_history: "/git/history/{space}/{category}/{slug}" => |_| per_post(
         |s, slug| format!("/git/history/{s}/{CATEGORY}/{slug}"),
         true,

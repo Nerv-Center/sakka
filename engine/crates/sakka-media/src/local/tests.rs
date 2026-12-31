@@ -206,6 +206,43 @@ async fn delete_nonexistent_is_idempotent() {
 }
 
 #[tokio::test]
+async fn a_name_too_long_to_store_is_absent_and_not_accepted_for_a_new_file() {
+    let (tmp, backend) = setup();
+    std::fs::create_dir_all(tmp.path().join("media/.variants")).unwrap();
+    let long = "w".repeat(300);
+    for name in [format!("{long}.png"), format!(".variants/{long}.png.webp")] {
+        backend.delete(&name).await.unwrap();
+        let error = backend.get(&name).await.unwrap_err();
+        assert!(crate::is_missing(&error), "{error:#}");
+        let checked = crate::local_identity::validate(&backend, &name).await;
+        assert!(checked.is_err(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn only_the_missing_source_of_a_rename_is_a_missing_file() {
+    let (tmp, backend) = setup();
+    std::fs::create_dir_all(tmp.path().join("media")).unwrap();
+    let too_long = format!("{}.png", "w".repeat(300));
+    for name in ["nope.png", "blog/one/nope.png", &too_long] {
+        let error = backend.rename(name, "new.png").await.unwrap_err();
+        assert!(crate::is_missing(&error), "{name}: {error:#}");
+    }
+    #[cfg(unix)]
+    {
+        let outside = tmp.path().join("outside.png");
+        std::fs::write(&outside, b"outside").unwrap();
+        std::os::unix::fs::symlink(&outside, tmp.path().join("media/link.png")).unwrap();
+        let error = backend.rename("link.png", "new.png").await.unwrap_err();
+        assert!(!crate::is_missing(&error), "{error:#}");
+    }
+    let gone = std::io::Error::from_raw_os_error(2);
+    assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
+    let gone = UploadNewError::with_text(UploadNewError::Rejected, gone.into());
+    assert!(!crate::is_missing(&gone), "{gone}");
+}
+
+#[tokio::test]
 async fn delete_directory_is_not_reported_as_confirmed_cleanup() {
     let (tmp, backend) = setup();
     std::fs::create_dir_all(tmp.path().join("media/directory.png")).unwrap();

@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use sakka_auth::mac::MacDecision;
 use serde::{Deserialize, Serialize};
+use webauthn_rs::prelude::WebauthnError;
 
 use super::{ApiError, ClientIp};
 
@@ -370,7 +371,7 @@ pub async fn authenticate_finish(
 
     // Discover which user this credential belongs to via the user handle
     // embedded in the credential response.
-    let (user_uuid, _) = state
+    let (user_uuid, credential_id) = state
         .webauthn
         .identify_discoverable_authentication(&body.credential)
         .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn identify failed: {e}")))?;
@@ -386,27 +387,33 @@ pub async fn authenticate_finish(
             )
         })?;
 
-    // Load the user's passkeys and verify the assertion.
-    let discoverable = sakka_db::passkeys::load_discoverable(&state.pool, user.id).await?;
-
-    let auth_result = state
-        .webauthn
-        .finish_discoverable_authentication(&body.credential, auth_state, &discoverable)
-        .map_err(|_| {
-            ApiError(
-                StatusCode::UNAUTHORIZED,
-                "passkey authentication failed".to_string(),
+    let verified = sakka_db::passkeys::sign_in(&state.pool, user.id, credential_id, |passkey| {
+        state
+            .webauthn
+            .finish_discoverable_authentication(
+                &body.credential,
+                auth_state,
+                std::slice::from_ref(passkey),
             )
-        })?;
-
-    // Record last_used_at for the credential that was used.
-    let cred_id_bytes = auth_result.cred_id().as_ref();
-    let credential_id_hex = sakka_db::passkeys::cred_id_to_hex(cred_id_bytes);
-    if let Ok(Some(row_id)) =
-        sakka_db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
-    {
-        let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
+            .inspect_err(|error| {
+                if matches!(error, WebauthnError::CredentialPossibleCompromise) {
+                    tracing::warn!(
+                        user = %user.username,
+                        "passkey sign-in refused: its signature counter is not above the last \
+                         one, so the key may have been copied"
+                    );
+                }
+            })
+            .ok()
+    })
+    .await?;
+    if !verified {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "passkey authentication failed".to_string(),
+        ));
     }
+    let credential_id_hex = sakka_db::passkeys::cred_id_to_hex(credential_id);
 
     finish_verified_passkey_login(&state, &user, &credential_id_hex, origin, access_revision).await
 }

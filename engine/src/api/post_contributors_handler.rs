@@ -403,6 +403,7 @@ mod tests {
             state.share_secret.as_bytes(),
             "docs/general/priv",
             &nonce,
+            None,
             u64::MAX,
         );
 

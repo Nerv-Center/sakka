@@ -27,7 +27,7 @@ use crate::api::packages::PackageCache;
 use crate::builder;
 use mamori::crawlers::{self, CrawlerFlags, CrawlerPolicy};
 use mamori::login_backoff::LoginBackoff;
-use mamori::rate_limit::{RateLimiter, TokenBucket};
+use mamori::rate_limit::TokenBucket;
 use sakka_content::config::SiteConfig;
 use sakka_db as db;
 use sakka_media as media;
@@ -55,10 +55,8 @@ const PREVIEW_BURST: u32 = 60;
 const PREVIEW_REFILL_PER_SEC: f64 = 3.0;
 
 // ── Rate limiting & backoff defaults ────────────────────────────────────────
-// Per-route rate limits (general / write) are configured as tower_governor
-// layers in `api::router`. Only the auth-tier limit is kept here, as a
-// programmatic inner check on the API-token verify slow path.
-const RATE_LIMIT_AUTH: (u32, u64) = (10, 15 * 60); // 10 req / 15 min
+// Rate limits per route and address are set in `api::routes` and
+// `api::auth_quota`.
 pub(crate) const BACKOFF_MAX_DELAY_SECS: u64 = 300;
 const BACKOFF_EXPIRY_SECS: u64 = 1800; // 30 min
 const BACKOFF_MAX_ENTRIES: usize = 10_000;

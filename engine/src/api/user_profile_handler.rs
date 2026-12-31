@@ -77,7 +77,7 @@ pub async fn get_profile(
     // Fetch every contribution by this identity (most-recent first).
     let rows = sakka_db::post_contributors::list_for_identity(&state.pool, &identity)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("list_for_identity failed: {}", e)))?;
+        .map_err(|e| ApiError::database_fault("list_for_identity failed", e))?;
 
     if rows.is_empty() {
         return Err(ApiError::not_found(format!(

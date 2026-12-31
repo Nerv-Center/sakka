@@ -1,9 +1,9 @@
 //! Sakka account, credential and space policy for the shared HTTP boundary.
 //! CMS roles and database decisions stay here; the shared default grants none.
 use crate::api::{
-    ApiError, ApiState, ROUTE_TIMEOUT, access, auth, client_ip, csrf,
-    errors::unauthorized_response, network_boundary::open_without_credential, operator_access,
-    policy, require_admin,
+    ApiError, ApiState, ROUTE_TIMEOUT, access, auth, auth_quota::AttemptBudget, client_ip, csrf,
+    errors::unauthorized_response, instance_token, network_boundary::open_without_credential,
+    operator_access, policy, require_admin,
 };
 use axum::response::IntoResponse;
 use kiban::{
@@ -20,10 +20,16 @@ mod source_reads;
 
 pub(crate) struct SakkaWebHost {
     state: ApiState,
+    /// The attempts an address has to present an instance token.
+    attempts: AttemptBudget,
 }
 impl SakkaWebHost {
     pub(crate) fn new(state: ApiState) -> Self {
-        Self { state }
+        let attempts = AttemptBudget::of(&state);
+        Self::with_attempts(state, attempts)
+    }
+    pub(super) fn with_attempts(state: ApiState, attempts: AttemptBudget) -> Self {
+        Self { state, attempts }
     }
     fn accepted(
         user: auth::AuthUser,
@@ -168,7 +174,7 @@ impl SakkaWebHost {
         if let Some(user) = self.personal_user(origin, token, true).await? {
             return Ok(Self::accepted(user, &input));
         }
-        if let Some(hash) = &state.api_token_hash {
+        if state.api_token_hash.is_some() {
             let browser = input
                 .headers
                 .get("user-agent")
@@ -177,15 +183,9 @@ impl SakkaWebHost {
                 .starts_with("Mozilla/");
             if !browser {
                 let ip = origin.client().unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-                if !state.auth_rate_limiter.check(ip) {
-                    return Err(AuthFailure::new(unauthorized_response()));
-                }
-                let token = zeroize::Zeroizing::new(token.to_owned());
-                let hash = zeroize::Zeroizing::new(hash.clone());
-                let valid =
-                    tokio::task::spawn_blocking(move || auth::verify_password(&token, &hash))
-                        .await
-                        .unwrap_or(false);
+                let valid = instance_token::verify(state, self.attempts, ip, token)
+                    .await
+                    .map_err(|refusal| AuthFailure::new(refusal.into_response()))?;
                 if valid {
                     // The instance token acts as an administrator with no
                     // second factor, under the same network policy.

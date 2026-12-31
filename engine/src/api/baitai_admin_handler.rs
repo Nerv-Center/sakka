@@ -13,9 +13,6 @@ use axum::http::HeaderMap;
 use axum::response::Json;
 use serde::{Deserialize, Serialize};
 
-use axum::response::sse::{Event, KeepAlive, Sse};
-use tokio_stream::{Stream, StreamExt as _, wrappers::BroadcastStream};
-
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_limit;
@@ -99,8 +96,11 @@ fn source_is_current(
             .unwrap_or(row.uploaded_at <= job_created_at)
 }
 
+mod events;
+pub use events::events;
 mod queue;
 pub use queue::list_jobs;
+pub(crate) use queue::{HubView, VisibleCache, job_view, proxied_views, source_visible};
 
 /// `POST /api/admin/baitai/render`
 ///
@@ -459,22 +459,6 @@ fn capability_hashes(
         .collect()
 }
 
-/// `GET /api/admin/baitai/events` — Server-Sent Events stream of baitai job-state
-/// changes for the live admin queue (instance-admin–gated). Each message is a
-/// JSON `BaitaiEvent`; the client patches a row's `progress` in place, or
-/// refetches the enriched list when a job's status changes or a new job appears.
-/// Lagged events (a very slow client) are skipped — the next reconcile fills the
-/// gap.
-pub async fn events(
-    State(state): State<Arc<AppState>>,
-) -> Result<Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>>, ApiError> {
-    let stream = BroadcastStream::new(state.baitai_events.subscribe()).filter_map(|res| {
-        res.ok()
-            .map(|ev| Ok(Event::default().json_data(ev).unwrap_or_default()))
-    });
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
-}
-
 /// Push a job-state change to connected admin SSE clients. A send error just
 /// means no admin is watching; the queue reconciles on the next connect/refetch,
 /// so it's intentionally ignored.
@@ -505,14 +489,14 @@ mod job_source_access_tests;
 /// and Sakka re-enriches the hub's rows with its byte-plane derivations.
 #[cfg(test)]
 #[cfg(feature = "serve")]
-mod hub_proxy_tests {
+pub(crate) mod hub_proxy_tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tempfile::TempDir;
     use tower::ServiceExt;
 
     /// Spawn a real hub with submit + admin keys on an ephemeral port.
-    async fn spawn_hub() -> (String, baitai_hub::db::Pool, String, String) {
+    pub(crate) async fn spawn_hub() -> (String, baitai_hub::db::Pool, String, String) {
         let pool = baitai_hub::db::init_in_memory().await.unwrap();
         let st = baitai_hub::HubState::new(pool.clone());
         let submit = "sub".to_string();
@@ -533,7 +517,7 @@ mod hub_proxy_tests {
 
     /// Keep the Sakka media row and record for a job submitted straight to
     /// the hub, as Sakka's own submit would.
-    async fn record_hub_job(
+    pub(crate) async fn record_hub_job(
         pool: &sakka_db::Pool,
         media_filename: &str,
         sha256: &str,

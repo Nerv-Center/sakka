@@ -5,6 +5,93 @@
 use super::*;
 
 #[tokio::test]
+async fn a_saved_patch_answers_while_the_next_writer_holds_the_project() {
+    use crate::mutation_store::{gate_observe, recovery};
+    use sakka_db::test_support::HANG_LIMIT;
+    use tokio::time::timeout;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    let project = tmp.path().canonicalize().unwrap();
+    let (committed, resume) = crate::api::auth::credential_race_tests::install(
+        "filesystem-recovery",
+        &project.to_string_lossy(),
+    );
+    let save = tokio::spawn({
+        let state = state.clone();
+        async move {
+            patch_instance(
+                &state,
+                &[
+                    ("site.title", serde_json::json!("Saved")),
+                    ("base_url", serde_json::json!("https://saved.example")),
+                ],
+            )
+            .await
+        }
+    });
+    timeout(HANG_LIMIT, committed).await.unwrap().unwrap();
+    assert_eq!(
+        sakka_db::settings::get_all(&state.pool).await.unwrap()["site.title"],
+        "Saved"
+    );
+
+    // Queue the next writer before the save releases its exclusive gate.
+    let writer = tokio::spawn({
+        let state = state.clone();
+        async move { recovery::acquire(&state.project_dir, &state.pool).await }
+    });
+    timeout(HANG_LIMIT, async {
+        while gate_observe::counts(&project).exclusive_waiting == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    resume.send(()).unwrap();
+    let _next = timeout(HANG_LIMIT, writer).await.unwrap().unwrap().unwrap();
+    let response = timeout(HANG_LIMIT, save)
+        .await
+        .expect("the committed save waited behind the next writer")
+        .unwrap();
+    assert_eq!(response.settings.values["site.title"], "Saved");
+    assert_eq!(
+        response.settings.values["base_url"],
+        "https://saved.example"
+    );
+    assert_eq!(response.restart_required, ["base_url"]);
+    assert!(response.build_id.is_some());
+}
+
+#[tokio::test]
+async fn a_failed_settings_commit_restores_both_stores_without_rebuilding() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = admin_state(tmp.path()).await;
+    let before = read_instance_with_restart(&state).await.unwrap();
+    let builds = state.build_queue.requested();
+    crate::mutation_store::test_support::fail_file_commits(&state.pool).await;
+
+    let save = patch_instance_settings(
+        crate::api::settings_scoped::test_headers_for(&state, 1).await,
+        State(state.clone()),
+        Extension(admin_auth()),
+        Json(patch_body(&[
+            ("site.title", serde_json::json!("Rejected")),
+            ("base_url", serde_json::json!("https://rejected.example")),
+        ])),
+    );
+    let result = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, save)
+        .await
+        .expect("the failed settings commit did not finish recovery");
+
+    assert!(result.unwrap_err().status().is_server_error());
+    let after = read_instance_with_restart(&state).await.unwrap();
+    assert_eq!(after.settings.values, before.settings.values);
+    assert_eq!(after.restart_required, before.restart_required);
+    assert_eq!(state.build_queue.requested(), builds);
+}
+
+#[tokio::test]
 async fn saving_the_site_title_requests_a_rebuild() {
     let tmp = tempfile::TempDir::new().unwrap();
     let state = admin_state(tmp.path()).await;

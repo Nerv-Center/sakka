@@ -4,6 +4,7 @@ use super::*;
 use crate::grant_authority::{GrantActor, GrantStatus};
 use crate::test_support::pool as test_database;
 
+mod identity_binding;
 mod revocation;
 
 async fn make_user(pool: &Pool) -> i64 {

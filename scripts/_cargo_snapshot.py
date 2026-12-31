@@ -12,10 +12,28 @@ from zipfile import BadZipFile, ZipFile
 
 ARCHIVE = Path('target/ci-cargo-sources.zip')
 INPUTS = ('git/db', 'registry/index', 'registry/cache')
+# Cargo retries most network errors itself, but stops at once on others, such as
+# a failed TLS handshake. An overloaded server can cause those for many minutes.
+FETCH_MINUTES = 45
+FETCH_WAIT_SECONDS = 15
 
 
 def lock_digest(root: Path) -> bytes:
     return hashlib.sha256((root / 'Cargo.lock').read_bytes()).hexdigest().encode('ascii')
+
+
+def fetch(root: Path, home: Path) -> None:
+    """Run cargo fetch until it succeeds. What one attempt downloaded stays for the next."""
+    deadline = time.monotonic() + FETCH_MINUTES * 60
+    while True:
+        try:
+            subprocess.run(['cargo', 'fetch', '--locked'], cwd=root, env=dict(os.environ, CARGO_HOME=str(home)), check=True)
+            return
+        except subprocess.CalledProcessError:
+            if time.monotonic() >= deadline:
+                raise
+        print(f'cargo fetch failed, trying again in {FETCH_WAIT_SECONDS} seconds', flush=True)
+        time.sleep(FETCH_WAIT_SECONDS)
 
 
 def prepare(root: Path, home: Path) -> None:
@@ -24,7 +42,7 @@ def prepare(root: Path, home: Path) -> None:
     output.parent.mkdir(exist_ok=True)
     # The local runner retains target/ between runs, even after a failed fetch.
     output.unlink(missing_ok=True)
-    subprocess.run(['cargo', 'fetch', '--locked'], cwd=root, env=dict(os.environ, CARGO_HOME=str(home)), check=True)
+    fetch(root, home)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         pending = Path(tmp) / output.name
         # The crates and Git packs are already compressed. Keep empty Git directories.

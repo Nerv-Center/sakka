@@ -12,6 +12,11 @@ use scan::*;
 mod control;
 pub use control::{keep_deletion, list_deletions, resume_deletion, stop_deletion};
 
+mod count;
+#[cfg(test)]
+pub(crate) use count::CategoryDeletionCount;
+pub use count::count_deletion;
+
 pub(crate) mod step;
 use step::StepError;
 
@@ -23,6 +28,8 @@ pub(crate) use runner::{run_deletions_to_end, run_once};
 pub(crate) use scan::FOLDER_ENTRIES_READ;
 #[cfg(test)]
 mod control_tests;
+#[cfg(test)]
+mod count_tests;
 #[cfg(test)]
 mod crash_tests;
 #[cfg(test)]
@@ -58,6 +65,9 @@ async fn check_posts(
         validate_slug(value)?;
     }
     if !selected.is_empty() {
+        // The site build leaves out a space or category with a reserved name.
+        crate::api::validate_new_address_part("Space", target_space)?;
+        crate::api::validate_new_address_part("Category", target_category)?;
         crate::api::require_space_write(&state.pool, auth_user, target_space).await?;
         if !sakka_db::categories::exists(&state.pool, target_space, target_category).await? {
             return Err(ApiError::not_found("Target category not found"));
@@ -105,6 +115,7 @@ async fn check_posts(
         .join(target_space)
         .join(target_category);
     check_destinations(&slugs, &selected, &target_dir, &general_dir)
+        .await
         .map_err(|reason| reason.request_error())?;
 
     let mut conn = state.pool.acquire().await?;
@@ -116,16 +127,9 @@ async fn check_posts(
         .collect::<Vec<_>>();
     let managed = sakka_db::posts::managed_slugs_in_category_in(&mut conn, space, slug).await?;
     drop(conn);
-    for post in &fileless {
-        let destination = if selected.contains(post) {
-            &target_dir
-        } else {
-            &general_dir
-        };
-        if destination.join(format!("{post}.typ")).exists() {
-            return Err(step::StopReason::AddressInUse(post.clone()).request_error());
-        }
-    }
+    check_destinations(&fileless, &selected, &target_dir, &general_dir)
+        .await
+        .map_err(|reason| reason.request_error())?;
     let cross_space = !selected.is_empty() && target_space != space;
     if let Some(reason) = step::find_conflict(
         &slugs,

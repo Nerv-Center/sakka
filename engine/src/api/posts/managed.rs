@@ -165,7 +165,7 @@ pub(crate) fn record_write_error(error: sakka_db::post_documents::DocumentError)
             ApiError::conflict("Post changed. Reload and try again.")
         }
         DocumentError::PublishingInProgress => ApiError::conflict(PUBLISHING),
-        DocumentError::Storage(error) => {
+        DocumentError::Storage(error) if !sakka_db::is_unstorable_text(&error) => {
             tracing::error!(%error, "post record write failed");
             ApiError::service_unavailable("Document storage failed. Try again.")
         }

@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { CategoryInfo, PostEntry, PostInfo, SpaceInfo } from '@/api/types'
+import type { CategoryDeletionCount } from '@/api/generated'
 import { listCategories } from '@/api/client'
 import { destinationCategories } from '@/api/categories'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
@@ -14,6 +15,8 @@ import { isDraft } from '@/utils/post-status'
 const props = defineProps<{
   category: CategoryInfo
   posts: (PostInfo & Pick<PostEntry, 'status'>)[]
+  /** Everything the delete moves, drafts of other writers included; `posts` lists only what the caller can read. */
+  count: CategoryDeletionCount
   spaces: SpaceInfo[]
   currentSpace: string
   loading?: boolean
@@ -49,7 +52,14 @@ function toggleAll() {
   }
 }
 
-const remainingCount = computed(() => props.posts.length - selected.value.size)
+// Posts and drafts that go to General: everything the delete moves, less the selected ones.
+const toGeneral = computed(() => {
+  const drafts = props.posts.filter(post => selected.value.has(post.slug) && isDraft(post)).length
+  return {
+    posts: Math.max(0, props.count.posts - (selected.value.size - drafts)),
+    drafts: Math.max(0, props.count.drafts - drafts),
+  }
+})
 
 // Destination picker (cascading space → category)
 const targetSpace = ref(props.currentSpace)
@@ -82,6 +92,19 @@ const targetCategoryOptions = computed(() =>
 
 const { t } = useI18n()
 
+const toGeneralText = computed(() => {
+  const { posts, drafts } = toGeneral.value
+  const postsText = t('components.deleteCategoryModal.posts', posts)
+  const draftsText = t('components.deleteCategoryModal.drafts', drafts)
+  if (posts > 0 && drafts > 0) {
+    return t('components.deleteCategoryModal.bothMovedToGeneral', { posts: postsText, drafts: draftsText })
+  }
+  if (posts > 0 || drafts > 0) {
+    return t('components.deleteCategoryModal.movedToGeneral', { items: posts > 0 ? postsText : draftsText })
+  }
+  return ''
+})
+
 // Confirm handler
 function handleConfirm() {
   const slugs = [...selected.value]
@@ -103,12 +126,8 @@ function handleConfirm() {
   <BaseModal :title="t('components.deleteCategoryModal.title', { name: category.name })" width="480px" max-height="80vh" @close="emit('close')">
     <div class="px-5 py-4 space-y-3 overflow-y-auto">
       <ErrorBanner v-if="error" role="alert" :message="error" @dismiss="emit('dismissError')" />
-      <p class="text-sm text-admin-muted">
-        {{ t('components.deleteCategoryModal.willBeRedistributed', posts.length) }}
-      </p>
-
       <!-- Post list with checkboxes -->
-      <div class="border border-admin-border rounded-md divide-y divide-admin-border max-h-[240px] overflow-y-auto">
+      <div v-if="posts.length > 0" class="border border-admin-border rounded-md divide-y divide-admin-border max-h-[240px] overflow-y-auto">
         <!-- Select all -->
         <label class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-admin-surface sticky top-0 bg-admin-surface border-b border-admin-border z-10">
           <input
@@ -161,12 +180,8 @@ function handleConfirm() {
         </div>
       </template>
 
-      <!-- Remaining info -->
-      <p v-if="selected.size === 0" class="text-xs text-admin-muted">
-        {{ t('components.deleteCategoryModal.allMovedToGeneral', posts.length) }}
-      </p>
-      <p v-else-if="remainingCount > 0" class="text-xs text-admin-muted">
-        {{ t('components.deleteCategoryModal.remainingMovedToGeneral', remainingCount) }}
+      <p v-if="toGeneralText" data-testid="delete-category-to-general" class="text-xs text-admin-muted">
+        {{ toGeneralText }}
       </p>
     </div>
 

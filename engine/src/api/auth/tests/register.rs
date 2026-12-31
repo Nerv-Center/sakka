@@ -154,10 +154,12 @@ async fn test_bootstrap_status_localhost_sees_truth() {
     let Json(body) = bootstrap_status(
         State(state.clone()),
         Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        Extension(crate::api::auth_quota::AttemptBudget(10)),
         HeaderMap::new(),
         Query(BootstrapQuery::default()),
     )
-    .await;
+    .await
+    .unwrap();
     assert!(body.needs_setup);
 
     // After creating a user — localhost should see needs_setup: false
@@ -165,10 +167,12 @@ async fn test_bootstrap_status_localhost_sees_truth() {
     let Json(body2) = bootstrap_status(
         State(state),
         Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        Extension(crate::api::auth_quota::AttemptBudget(10)),
         HeaderMap::new(),
         Query(BootstrapQuery::default()),
     )
-    .await;
+    .await
+    .unwrap();
     assert!(!body2.needs_setup);
 }
 
@@ -180,10 +184,12 @@ async fn test_bootstrap_status_remote_always_false() {
     let Json(body) = bootstrap_status(
         State(state),
         Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+        Extension(crate::api::auth_quota::AttemptBudget(10)),
         HeaderMap::new(),
         Query(BootstrapQuery::default()),
     )
-    .await;
+    .await
+    .unwrap();
     assert!(!body.needs_setup);
 }
 
@@ -196,10 +202,12 @@ async fn test_bootstrap_status_requires_valid_setup_token_in_production() {
     let Json(no_token) = bootstrap_status(
         State(state.clone()),
         Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        Extension(crate::api::auth_quota::AttemptBudget(10)),
         HeaderMap::new(),
         Query(BootstrapQuery::default()),
     )
-    .await;
+    .await
+    .unwrap();
     assert!(!no_token.needs_setup);
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -210,10 +218,12 @@ async fn test_bootstrap_status_requires_valid_setup_token_in_production() {
     let Json(valid_token) = bootstrap_status(
         State(state),
         Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+        Extension(crate::api::auth_quota::AttemptBudget(10)),
         headers,
         Query(BootstrapQuery::default()),
     )
-    .await;
+    .await
+    .unwrap();
     assert!(valid_token.needs_setup);
 }
 

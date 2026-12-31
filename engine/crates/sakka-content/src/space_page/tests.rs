@@ -22,6 +22,8 @@ fn local_page_slug_is_one_safe_segment() {
             "{slug}"
         );
     }
+    let reserved = SpacePageDraft::blank("Printer", "prn").validate("news");
+    assert_eq!(reserved.unwrap_err().to_string(), "This name is reserved");
     assert!(SpacePageDraft::blank(" ", "news").validate("game").is_err());
     assert!(
         SpacePageDraft::blank(&"x".repeat(257), "news")

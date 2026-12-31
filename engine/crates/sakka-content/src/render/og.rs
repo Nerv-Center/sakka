@@ -611,11 +611,7 @@ fn wrap_text(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
+    crate::render::feed::xml_escape(s).replace('\'', "&apos;")
 }
 
 fn base64_encode(data: &[u8]) -> String {

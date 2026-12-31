@@ -19,7 +19,7 @@ pub async fn get_config(
     Path((scope, key)): Path<(String, String)>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let theme = resolve_theme(&state, query.theme.as_deref()).await;
+    let theme = resolve_theme(&state, query.name()?).await;
     let config = sakka_db::theme_configs::get(&state.pool, &theme, &scope, &key)
         .await?
         .unwrap_or(serde_json::Value::Null);
@@ -36,7 +36,7 @@ pub async fn set_config(
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<OkResponse>, ApiError> {
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-    let theme = resolve_theme(&state, query.theme.as_deref()).await;
+    let theme = resolve_theme(&state, query.name()?).await;
     let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)
             .await?;

@@ -185,6 +185,37 @@ async fn a_larger_delete_answers_202_and_leaves_a_running_job() {
     assert_eq!(file_count(&state, "articles"), 3);
 }
 
+/// The start of a delete looks up one file for each post of the category. Done
+/// on a runtime thread, that holds up every other request on the thread.
+#[tokio::test]
+async fn the_files_of_a_category_are_looked_up_off_the_runtime_thread() {
+    let (_tmp, state, token) = fixture(5).await;
+    step::set_test_limits(
+        &state.project_dir,
+        step::BatchLimits {
+            posts: 2,
+            time: std::time::Duration::from_secs(3600),
+            ..step::BatchLimits::DEFAULT
+        },
+    );
+    let (status, body) = delete(&state, &token, json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+
+    let looked_up: Vec<_> = super::scan::LOOKED_UP_ON
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(file, _)| file.starts_with(&state.project_dir))
+        .cloned()
+        .collect();
+    assert_eq!(looked_up.len(), 5 + 2, "all posts, then the first batch");
+    let runtime = std::thread::current().id();
+    assert!(
+        looked_up.iter().all(|(_, thread)| *thread != runtime),
+        "{looked_up:?} on {runtime:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_second_delete_of_the_category_answers_409() {
     let (_tmp, state, token) = fixture(5).await;
@@ -283,6 +314,38 @@ async fn choosing_a_category_being_deleted_as_target_answers_409() {
 
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"], "The target category is being deleted");
+}
+
+/// The site build leaves such a category out, and with it the posts moved there.
+#[tokio::test]
+async fn posts_do_not_move_into_a_stored_category_with_a_reserved_name() {
+    let (_tmp, state, token) = fixture(1).await;
+    let stored = sakka_db::categories::CategoryRow {
+        space: "news".into(),
+        slug: "con".into(),
+        name: "Con".into(),
+        description: None,
+        icon: None,
+        color: None,
+        sort_order: 0,
+    };
+    sakka_db::categories::insert(&state.pool, &stored)
+        .await
+        .unwrap();
+    let body = json!({"selected_posts": ["post-0"], "target_category": "con"});
+    let (status, body) = delete(&state, &token, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "This name is reserved");
+
+    // No post goes there. Windows opens a device under that name, so a server
+    // there refuses every request that names it.
+    let expected = if cfg!(windows) {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::OK
+    };
+    let (status, body) = delete(&state, &token, json!({"target_category": "con"})).await;
+    assert_eq!(status, expected, "{body}");
 }
 
 #[tokio::test]

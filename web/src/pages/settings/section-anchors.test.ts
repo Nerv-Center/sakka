@@ -31,7 +31,6 @@ vi.mock('@/api/client', () => ({
   patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(), lastRestartRequired: { value: [] },
   putInstanceSecret: vi.fn(),
   deleteInstanceSecret: vi.fn(),
-  listHoneypot: vi.fn(),
   unblockHoneypot: vi.fn(),
   getRobotsPreview: vi.fn(),
   verifyCanary: vi.fn(),
@@ -51,7 +50,7 @@ vi.mock('@/api/media', () => ({
 import {
   getSettings, updateSettings, triggerBuild, getLspStatus,
   getGitStatus, getGitConfig, updateGitConfig, listGitRemotes, getGitRemoteStatuses,
-  getInstanceSettings, listHoneypot, getRobotsPreview,
+  getInstanceSettings, getRobotsPreview,
 } from '@/api/client'
 import { exportSettings, importSettings } from '@/api/settings-export'
 import { getMediaConfig, getUploadUsage } from '@/api/media'
@@ -256,7 +255,6 @@ describe('settings section anchors (pins every search-index entry to a real DOM 
       themes: [],
     } as never)
     vi.mocked(updateSettings).mockResolvedValue(undefined as never)
-    vi.mocked(listHoneypot).mockResolvedValue({ entries: [] } as never)
     vi.mocked(getRobotsPreview).mockResolvedValue({ robots_txt: '', policy: 'standard', effective: { seo_index: true, ai_robots: true, ai_403: false, ai_x_robots: true, honeypot: false, tarpit: false } })
 
     const { wrapper } = mountSection(BotProtectionSettings, { RouterLink: true })

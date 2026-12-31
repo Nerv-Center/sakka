@@ -130,3 +130,69 @@ async fn cleanup_removes_only_expired_buckets() {
         Admission::Allowed
     );
 }
+
+#[tokio::test]
+async fn instance_tokens_and_sign_in_attempts_are_counted_apart() {
+    let (_dir, first, second) = pools().await;
+    assert_eq!(
+        spend_instance_token(&first, ip(41), 1, PERIOD)
+            .await
+            .unwrap(),
+        Admission::Allowed
+    );
+    assert!(matches!(
+        spend_instance_token(&second, ip(41), 1, PERIOD)
+            .await
+            .unwrap(),
+        Admission::Limited { .. }
+    ));
+    assert_eq!(
+        spend(&second, ip(41), 1, PERIOD).await.unwrap(),
+        Admission::Allowed
+    );
+}
+
+/// Rows of clients that left are removed in one pass however many there are, so
+/// the table does not grow while new addresses arrive faster than one batch.
+#[tokio::test]
+async fn cleanup_goes_on_until_no_expired_bucket_is_left() {
+    let (_dir, first, _) = pools().await;
+    for last in 61..66 {
+        spend_at(&first, ip(last), 10, PERIOD, NOW).await.unwrap();
+    }
+    assert_eq!(prune_idle_at(&first, NOW + 90_001, 2).await.unwrap(), 5);
+}
+
+/// A client that spent its budget is refused while another connection writes
+/// to the database and to the client's own row.
+#[tokio::test]
+async fn a_client_without_an_attempt_left_waits_for_no_writer() {
+    let (_dir, first, second) = pools().await;
+    assert_eq!(
+        spend_at(&first, ip(71), 1, PERIOD, NOW).await.unwrap(),
+        Admission::Allowed
+    );
+    let mut writer = crate::begin_write(&first).await.unwrap();
+    sqlx::query(crate::sq(
+        "UPDATE auth_quota SET tat_ms = tat_ms WHERE ip = $1",
+    ))
+    .bind(ip(71).to_string())
+    .execute(&mut **writer)
+    .await
+    .unwrap();
+
+    let refused = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        spend_at(&second, ip(71), 1, PERIOD, NOW),
+    )
+    .await
+    .expect("the refusal waits for the writer")
+    .unwrap();
+    assert_eq!(
+        refused,
+        Admission::Limited {
+            retry_after: PERIOD
+        }
+    );
+    drop(writer);
+}

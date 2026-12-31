@@ -96,6 +96,17 @@ describe('Encoding jobs and presets page', () => {
 })
 
 describe('Encoding status and context', () => {
+  it.each(['done', 'failed', 'canceled', 'pending'])(
+    'shows the right Completed value without an end time for a %s job',
+    async status => {
+      queue.jobs.value = [{ ...jobs[1]!, id: 3, status }]
+      const { wrapper } = await render()
+      await wrapper.get('[data-row-key="3"] .encoding-file').trigger('click')
+      const label = wrapper.findAll('dt').find(term => term.text() === 'Completed')
+      expect(label?.element.nextElementSibling?.textContent?.trim()).toBe(status === 'pending' ? '—' : 'Not recorded')
+    },
+  )
+
   it.each([
     { before: 'pending', after: 'canceled', action: cancelBaitaiJob },
     { before: 'failed', after: 'pending', action: retryBaitaiJob },

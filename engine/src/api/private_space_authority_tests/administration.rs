@@ -250,3 +250,137 @@ async fn crawler_observation_audit_is_visible_but_unknown_crawler_events_stay_re
         assert!(!body.contains("private-canary"), "{path}: {body}");
     }
 }
+
+#[tokio::test]
+async fn logs_leave_out_private_space_events_in_entries_total_and_totals() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "vault", "private").await;
+    let (_, outsider) = create_test_user(&state.pool, "logs-outsider", Role::Admin).await;
+    let (owner, member) = create_test_user(&state.pool, "logs-owner", Role::Admin).await;
+    sakka_db::permissions::set(&state.pool, owner, "vault", "space-admin")
+        .await
+        .unwrap();
+    for (action, kind, id, detail) in [
+        ("user.login", "user", "logs-owner", None),
+        ("post.update", "post", "vault/general/secret", None),
+        (
+            "invite.create",
+            "invitation",
+            "private-invite",
+            Some(r#"{"space":"vault","email":"private@example.test"}"#),
+        ),
+    ] {
+        sakka_db::audit::log(
+            &state.pool,
+            Some(owner),
+            action,
+            Some(kind),
+            Some(id),
+            detail,
+            None,
+        )
+        .await
+        .unwrap();
+    }
+    let app = crate::api::router(state);
+    let path = "/admin/logs?category=audit&days=1&totals=1";
+    let read = |token: String| {
+        let app = app.clone();
+        async move {
+            let (status, body) =
+                request(app, Some(&token), "GET", path, serde_json::json!({})).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            serde_json::from_str::<serde_json::Value>(&body).unwrap()
+        }
+    };
+    let out = read(outsider).await;
+    let mem = read(member).await;
+    for marker in ["vault/general/secret", "private@example.test"] {
+        assert!(!out.to_string().contains(marker), "{out}");
+        assert!(mem.to_string().contains(marker), "{mem}");
+    }
+    for field in ["/total", "/totals/audit"] {
+        let count = |body: &serde_json::Value| body.pointer(field).unwrap().as_i64().unwrap();
+        assert_eq!(count(&mem) - count(&out), 2);
+    }
+}
+
+#[tokio::test]
+async fn logs_audit_total_equals_the_rows_its_pages_return() {
+    use crate::api::rbac_http_test::seed_post_with_file;
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(&state.pool, "logs-reader", Role::Admin).await;
+    let (other, _) = create_test_user(&state.pool, "logs-writer", Role::User).await;
+    seed_space(&state.pool, tmp.path(), "blog", "public").await;
+    seed_space(&state.pool, tmp.path(), "vault", "private").await;
+    for (space, slug) in [
+        ("blog", "live"),
+        ("blog", "draft"),
+        ("blog", "gone"),
+        ("vault", "secret"),
+        ("blog", "second"),
+        ("blog", "third"),
+    ] {
+        if slug != "gone" {
+            seed_post_with_file(
+                &state.pool,
+                tmp.path(),
+                space,
+                "news",
+                slug,
+                other,
+                slug == "draft",
+                "public",
+            )
+            .await;
+        }
+        let id = format!("{space}/news/{slug}");
+        sakka_db::audit::log(
+            &state.pool,
+            Some(other),
+            "post.update",
+            Some("post"),
+            Some(&id),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    }
+    let app = crate::api::router(state);
+    let base = "/admin/logs?category=audit&days=1&limit=2&q=post.update";
+    let mut path = base.to_string();
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let (status, text) = request(
+            app.clone(),
+            Some(&token),
+            "GET",
+            &path,
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let page: serde_json::Value = serde_json::from_str(&text).unwrap();
+        if ids.is_empty() {
+            assert_eq!(page["total"], 3);
+        }
+        for row in page["entries"].as_array().unwrap() {
+            ids.push(row["audit"]["resource_id"].as_str().unwrap().to_owned());
+        }
+        let Some(cursor) = page["next_cursor"].as_str() else {
+            break;
+        };
+        path = format!(
+            "{base}&list={}&cursor={cursor}",
+            page["list"].as_str().unwrap()
+        );
+    }
+    ids.sort();
+    assert_eq!(
+        ids,
+        ["blog/news/live", "blog/news/second", "blog/news/third"]
+    );
+}

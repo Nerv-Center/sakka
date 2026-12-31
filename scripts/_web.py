@@ -382,8 +382,9 @@ def podman_args(kind: Kind, linux_checkout: str, command: list[str], name: str,
 def runner(platform: str, environ: Mapping[str, str]) -> str:
     if platform == 'win32':
         return 'wsl'
-    # Only Woodpecker's steps run inside the node image already; any other
-    # CI value on Linux could be a host shell.
+    # Only the steps of the release check run inside the node image already.
+    # Woodpecker and scripts/_ci_step.py set this value for them; any other CI
+    # value on Linux could be a host shell.
     return 'direct' if environ.get('CI') == 'woodpecker' else 'podman'
 
 

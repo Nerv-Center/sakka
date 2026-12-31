@@ -65,6 +65,37 @@ it('allows a narrow containing panel to request cards independently of viewport 
   w.unmount()
 })
 
+describe('DataTable mobile sorting', () => {
+  it.each([['desc', 'asc'], ['asc', 'desc']] as const)(
+    'lets a single sorted column change from %s to %s',
+    async (direction, next) => {
+      const wrapper = mount(DataTable, {
+        props: { ...props, layout: 'cards', sort: { column: 'name', direction } }, global,
+      })
+      const select = wrapper.get<HTMLSelectElement>('select')
+      expect(select.findAll('option').map(option => option.text())).toEqual(['Name ↑', 'Name ↓'])
+      expect(select.element.value).toBe(direction)
+      await select.setValue(next)
+      expect(wrapper.emitted('sort')).toEqual([['name']])
+      wrapper.unmount()
+    },
+  )
+
+  it('keeps column choices when sorting is unset or when several columns can sort', async () => {
+    const wrapper = mount(DataTable, { props: { ...props, layout: 'cards' }, global })
+    expect(wrapper.findAll('option').map(option => option.text())).toEqual(['Name'])
+    await wrapper.setProps({
+      columns: [...props.columns, { key: 'id', label: 'ID' }],
+      sort: { column: 'name', direction: 'asc' },
+    })
+    const select = wrapper.get<HTMLSelectElement>('select')
+    expect(select.findAll('option').map(option => option.text())).toEqual(['Name ↑', 'ID'])
+    await select.setValue('id')
+    expect(wrapper.emitted('sort')).toEqual([['id']])
+    wrapper.unmount()
+  })
+})
+
 // happy-dom applies no UnoCSS, so these tests generate the CSS for the
 // rendered table with the real config and load it into the document.
 async function mountStyled() {

@@ -16,7 +16,7 @@ use axum::{Extension, Json};
 use serde_json::Value;
 
 use crate::api::auth::AuthUser;
-use crate::api::themes::{SavedFlagScope, ScopedValueResponse};
+use crate::api::themes::{SavedFlagScope, ScopedValueResponse, files::require_installed};
 use crate::api::{ApiError, validate_slug};
 use crate::serve::AppState;
 use sakka_content::render::manifest::ThemeManifest;
@@ -381,10 +381,8 @@ async fn get_appearance(
 ) -> Result<Json<ScopedValueResponse>, ApiError> {
     validate_slug(name)?;
     validate_scope(scope)?;
+    require_installed(state, name).await?;
     let themes_dir = state.project_dir.join("themes");
-    if !themes_dir.join(name).exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
     let resolved = resolve_appearance(&state.pool, &themes_dir, name, scope, key)
         .await
         .map_err(|e| ApiError::bad_request(format!("resolve failed: {e:#}")))?;
@@ -410,10 +408,7 @@ async fn put_appearance(
     let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
     validate_slug(name)?;
     validate_scope(scope)?;
-    let themes_dir = state.project_dir.join("themes");
-    if !themes_dir.join(name).exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
+    require_installed(state, name).await?;
     let cleared = body.is_null()
         || body.as_object().map(|o| o.is_empty()).unwrap_or(false)
         || body.as_array().map(|a| a.is_empty()).unwrap_or(false);

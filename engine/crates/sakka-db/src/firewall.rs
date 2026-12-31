@@ -430,7 +430,7 @@ const DELETE_LOG_BEFORE: &str =
 
 /// SQLite log text: the UTC second, rounded down.
 #[cfg(feature = "sqlite")]
-fn log_time(time: jiff::Timestamp) -> String {
+pub(crate) fn log_time(time: jiff::Timestamp) -> String {
     let second = time.as_second() - i64::from(time.subsec_nanosecond() < 0);
     sakka_content::dates::utc_seconds_z(second).unwrap_or_default()
 }
@@ -438,7 +438,7 @@ fn log_time(time: jiff::Timestamp) -> String {
 /// PostgreSQL TIMESTAMP text in UTC, cut to whole microseconds as the
 /// column stores them, for years 1 to 9999.
 #[cfg(feature = "postgres")]
-fn log_time(time: jiff::Timestamp) -> String {
+pub(crate) fn log_time(time: jiff::Timestamp) -> String {
     let utc = jiff::tz::TimeZone::UTC.to_datetime(time);
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:06}",
@@ -533,6 +533,7 @@ pub async fn log_count(pool: &Pool) -> Result<i64> {
 
 /// Move a blocked IP to the allowlist atomically (transaction: remove from
 /// blocklist + add to allowlist). If either step fails, neither takes effect.
+/// An address that is already on the allowlist keeps its entry and note.
 /// The writer holds the admission policy lock, as for the other rule writes.
 pub async fn move_block_to_allow(
     writer: &mut crate::settings::admin_write::AdminWrite,
@@ -550,7 +551,7 @@ pub async fn move_block_to_allow(
         .await?;
 
     let row = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, CAST(created_at AS TEXT) AS created_at"),
+        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) ON CONFLICT (ip) DO UPDATE SET ip = excluded.ip RETURNING id, ip, note, CAST(created_at AS TEXT) AS created_at"),
     )
     .bind(ip)
     .bind("Moved from blocklist")
@@ -563,8 +564,9 @@ pub async fn move_block_to_allow(
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-/// Validate that a string is a valid IP address or CIDR range.
-fn validate_ip_or_cidr(s: &str) -> Result<()> {
+/// Check that a string is an IP address or a CIDR range. The error names what
+/// is wrong with it. Every rule write checks this too.
+pub fn validate_ip_or_cidr(s: &str) -> Result<()> {
     if s.contains('/') {
         let parts: Vec<&str> = s.splitn(2, '/').collect();
         if parts.len() != 2 {

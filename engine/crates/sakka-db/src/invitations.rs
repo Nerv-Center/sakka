@@ -148,17 +148,24 @@ async fn insert(tx: &mut sqlx::Transaction<'_, crate::Db>, p: &CreateParams<'_>)
     Ok(())
 }
 
-/// Find an invitation that is valid: not expired, not fully used.
+/// The invitations registration accepts: unbound, or bound to an email
+/// address. One bound to a provider identity, stored before the server refused
+/// to create them, is not accepted: registration cannot check the identity.
+pub(crate) const ACCEPTED_IDENTITY: &str = "(identity_type IS NULL OR identity_type = 'email')";
+
+/// Find an invitation that is valid: not expired, not fully used and not bound
+/// to an identity registration cannot check.
 /// For multi-use tokens, checks `use_count < max_uses` instead of `used_at IS NULL`.
 pub async fn find_valid(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
     let now = sakka_content::dates::now_seconds();
 
-    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(
+    let row = sqlx::query_as::<_, InvitationRow>(crate::sq(&format!(
         "SELECT * FROM invitations
          WHERE token_hash = $1
            AND use_count < max_uses
-           AND expires_at > $2",
-    ))
+           AND expires_at > $2
+           AND {ACCEPTED_IDENTITY}"
+    )))
     .bind(token_hash)
     .bind(now)
     .fetch_optional(pool)

@@ -26,9 +26,11 @@ fn parse_requested_visibility(value: &str) -> Result<PostVisibility, ApiError> {
 ///
 /// Rules enforced:
 ///   1. Both fields must be supplied together or both omitted (mixed → 400).
-///   2. Self-reference: a post cannot be its own parent (400).
-///   3. Parent exists on disk — 404 if the parent `.typ` file is absent.
-///   4. Cycle detection: walk the would-be parent's DB ancestry; if the chain
+///   2. Both name one folder and one file of the space (400), so the lookup
+///      below says nothing about files elsewhere.
+///   3. Self-reference: a post cannot be its own parent (400).
+///   4. Parent exists on disk — 404 if the parent `.typ` file is absent.
+///   5. Cycle detection: walk the would-be parent's DB ancestry; if the chain
 ///      reaches `(category, slug)`, the assignment would create a cycle (409).
 ///      Comparison is always (category, slug) pair — not slug alone — because
 ///      two posts in different categories may share the same slug.
@@ -42,13 +44,15 @@ pub(super) async fn validate_parent_assignment(
 ) -> Result<(), ApiError> {
     match (parent_category, parent_slug) {
         (Some(pc), Some(ps)) => {
-            // 1. Self-reference (compare both category AND slug)
+            validate_slug(pc)?;
+            validate_slug(ps)?;
+            // Self-reference (compare both category AND slug)
             if pc == category && ps == slug {
                 return Err(ApiError::bad_request(
                     "A post cannot reference itself as parent",
                 ));
             }
-            // 2. Parent exists on disk
+            // Parent exists on disk
             let parent_path = state
                 .project_dir
                 .join("content")
@@ -61,7 +65,7 @@ pub(super) async fn validate_parent_assignment(
                     space, pc, ps
                 )));
             }
-            // 3. Cycle detection — walk would-be parent's ancestry; if the
+            // Cycle detection — walk would-be parent's ancestry; if the
             //    chain reaches (category, slug), reject. Compare BOTH fields.
             let chain = sakka_db::posts::walk_ancestors(&state.pool, space, pc, ps).await?;
             if chain.iter().any(|(c, s)| c == category && s == slug) {

@@ -5,12 +5,13 @@
 use super::support::{DEFAULT_THEME, Instance};
 use crate::api::auth::AuthUser;
 use crate::api::preview_handler::{store_section_preview_html, store_section_preview_render};
+use crate::compiler_process::tests::support::thread_cpu_time;
 use crate::mutation_store::ReadGate;
 use sakka_content::render::library_media;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A runtime whose blocking jobs run one after another.
 fn one_blocking_thread() -> tokio::runtime::Runtime {
@@ -123,41 +124,31 @@ fn a_rendered_preview_keeps_its_slot_until_the_entry_is_stored() {
     });
 }
 
-/// The library media pass over a page that costs it at least a second, and how
-/// long the runtime thread was held meanwhile, against the cost of the pass.
+/// The library media pass over a page that costs it at least a second, and what
+/// the runtime thread spends on finishing that page. Both are processor time: a
+/// clock would also count how long the thread waits for a core on a busy
+/// machine.
 #[tokio::test]
 async fn finishing_a_large_preview_leaves_the_runtime_thread_free() {
-    const TICK: Duration = Duration::from_millis(10);
     let (instance, user, sources) = instance().await;
     let mut html = library_media::LIBRARY_ALT.to_owned();
     html.push_str(&"<a>".repeat(64 * 1024));
     let cost = loop {
-        let started = Instant::now();
+        let before = thread_cpu_time();
         std::hint::black_box(library_media::apply_to_html(
             &html,
             &library_media::MediaAddresses::default(),
             &HashMap::new(),
         ));
-        let cost = started.elapsed();
+        let cost = thread_cpu_time().saturating_sub(before);
         if cost >= Duration::from_secs(1) {
             break cost;
         }
         html.push_str(&html.clone());
     };
-    let done = Arc::new(AtomicBool::new(false));
-    let ticker = tokio::spawn({
-        let done = Arc::clone(&done);
-        async move {
-            let mut longest = Duration::ZERO;
-            while !done.load(Ordering::Acquire) {
-                let slept = Instant::now();
-                tokio::time::sleep(TICK).await;
-                longest = longest.max(slept.elapsed().saturating_sub(TICK));
-            }
-            longest
-        }
-    });
     let permit = instance.state.preview_slots.try_acquire(user.id).unwrap();
+    // This test's runtime has one thread, the one that awaits here.
+    let before = thread_cpu_time();
     store_section_preview_html(
         &instance.state,
         html,
@@ -169,10 +160,9 @@ async fn finishing_a_large_preview_leaves_the_runtime_thread_free() {
     )
     .await
     .unwrap();
-    done.store(true, Ordering::Release);
-    let held = ticker.await.unwrap();
+    let spent = thread_cpu_time().saturating_sub(before);
     assert!(
-        held < cost / 2,
-        "the runtime thread was held for {held:?}; the media pass takes {cost:?}"
+        spent < cost / 2,
+        "the runtime thread spent {spent:?}; the media pass takes {cost:?}"
     );
 }

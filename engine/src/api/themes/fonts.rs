@@ -10,7 +10,8 @@ use crate::api::auth::AuthUser;
 use crate::api::responses::DeletedName;
 use crate::serve::AppState;
 
-use super::super::{ApiError, validate_slug};
+use super::super::{ApiError, validate_new_file_name, validate_slug};
+use super::files::require_installed;
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -141,10 +142,8 @@ pub async fn list_fonts(
     Path(name): Path<String>,
 ) -> Result<Json<Vec<FontFamily>>, ApiError> {
     validate_slug(&name)?;
+    require_installed(&state, &name).await?;
     let theme_dir = state.project_dir.join("themes").join(&name);
-    if !theme_dir.exists() {
-        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
-    }
 
     Ok(Json(
         tokio::task::spawn_blocking(move || scan_theme_fonts(&theme_dir)).await?,
@@ -196,6 +195,7 @@ pub async fn upload_font(
         if safe_name.is_empty() || safe_name.starts_with('.') {
             return Err(ApiError::bad_request("Invalid filename"));
         }
+        validate_new_file_name(&safe_name)?;
 
         let data = field
             .bytes()
@@ -229,9 +229,7 @@ pub async fn upload_font(
     }
 
     crate::api::mutation::run(state.clone(), move |operation| async move {
-        if !theme_dir.exists() {
-            return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
-        }
+        require_installed(&state, &name).await?;
         let mut writer = super::super::settings_scoped::begin_current_admin_write(
             &state, &auth_user, &headers, true,
         )
@@ -294,13 +292,10 @@ pub async fn delete_font(
             return Err(ApiError::forbidden("The built-in theme is read-only"));
         }
 
-        if filename.contains('/')
-            || filename.contains('\\')
-            || filename.contains("..")
-            || filename.contains('\0')
-        {
+        if !sakka_content::identifier::is_file_name(&filename) {
             return Err(ApiError::bad_request("Invalid filename"));
         }
+        require_installed(&state, &name).await?;
 
         let theme_dir = state.project_dir.join("themes").join(&name);
         let font_path = theme_dir.join("static").join("fonts").join(&filename);

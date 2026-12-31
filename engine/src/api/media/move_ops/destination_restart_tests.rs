@@ -196,9 +196,16 @@ async fn setup_loaded_archive() -> (tempfile::TempDir, sakka_db::Pool, Arc<AppSt
     (tmp, pool, state, admin)
 }
 
-#[tokio::test]
-async fn migration_holds_both_backends_before_metadata_publication() {
-    let (tmp, pool, state, admin) = setup_loaded_archive().await;
+type Migration =
+    tokio::task::JoinHandle<Result<super::super::batch::BatchReply<MigrateResponse>, ApiError>>;
+
+/// Start to move the file to the archive. Returns once the file is copied and
+/// the move is about to be recorded.
+async fn start_migration(
+    pool: &sakka_db::Pool,
+    state: &Arc<AppState>,
+    admin: i64,
+) -> (Migration, tokio::sync::oneshot::Sender<()>) {
     let username = "restart-migration-admin";
     let (started, resume) =
         crate::api::auth::credential_race_tests::install("media-migrate-metadata", username);
@@ -209,7 +216,7 @@ async fn migration_holds_both_backends_before_metadata_publication() {
             username: username.into(),
             role: "admin".into(),
         }),
-        crate::api::media::test_session_headers(&pool, admin).await,
+        crate::api::media::test_session_headers(pool, admin).await,
         Json(MigrateRequest {
             source: "local".into(),
             destination: "archive".into(),
@@ -222,6 +229,39 @@ async fn migration_holds_both_backends_before_metadata_publication() {
         .await
         .expect("migration must reach the metadata pause")
         .unwrap();
+    (request, resume)
+}
+
+#[tokio::test]
+async fn a_file_another_server_took_over_stays_in_its_storage() {
+    use crate::api::media::tests::taken_over::{assert_taken, take_over};
+    let (_tmp, pool, state, admin) = setup_loaded_archive().await;
+    let (request, resume) = start_migration(&pool, &state, admin).await;
+    take_over(&pool, "restart-canary.png").await;
+    resume.send(()).unwrap();
+    let reply = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, request)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!((reply.body.migrated, reply.body.failed.len()), (0, 1));
+    let row = sakka_db::media::find(&pool, "restart-canary.png")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.backend, "local");
+    let source = state.backend("local").unwrap();
+    assert_eq!(
+        source.get("restart-canary.png").await.unwrap(),
+        b"restart canary"
+    );
+    assert_taken(&pool, "restart-canary.png").await;
+}
+
+#[tokio::test]
+async fn migration_holds_both_backends_before_metadata_publication() {
+    let (tmp, pool, state, admin) = setup_loaded_archive().await;
+    let (request, resume) = start_migration(&pool, &state, admin).await;
     let row = sakka_db::media::find(&pool, "restart-canary.png")
         .await
         .unwrap()

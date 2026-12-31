@@ -1,7 +1,7 @@
 //! Theme listing, creation and deletion. File editing and transfer remain in their own modules.
 
 use crate::api::responses::DeletedName;
-use crate::api::{ApiError, auth::AuthUser, validate_slug};
+use crate::api::{ApiError, auth::AuthUser, validate_new_file_name, validate_slug};
 use crate::commands::copy_dir_recursive;
 use crate::serve::AppState;
 use axum::{
@@ -59,7 +59,7 @@ pub async fn create(
 ) -> Result<Json<ThemeInfo>, ApiError> {
     crate::api::mutation::run(state.clone(), move |operation| async move {
         let slug = slug::slugify(&payload.name);
-        validate_slug(&slug)?;
+        validate_new_file_name(&slug)?;
 
         let themes_dir = state.project_dir.join("themes");
         let target = themes_dir.join(&slug);
@@ -180,12 +180,8 @@ pub async fn delete(
             return Err(ApiError::forbidden("Cannot delete the built-in theme"));
         }
 
-        let themes_dir = state.project_dir.join("themes");
-        let target = themes_dir.join(&name);
-
-        if !target.exists() {
-            return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
-        }
+        super::files::require_installed(&state, &name).await?;
+        let target = state.project_dir.join("themes").join(&name);
 
         // Refuse while the site uses the theme: as its default or homepage theme
         // (sakka.toml with the settings laid over it, as the build resolves them),

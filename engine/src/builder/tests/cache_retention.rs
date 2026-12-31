@@ -109,8 +109,8 @@ fn complete_rebuild_prunes_deleted_and_renamed_post_cache_entries() {
     assert_eq!(after.posts[keep_key].html, before.posts[keep_key].html);
 }
 
-/// A compiled post stored by an engine from before the key held the version:
-/// the same parts as the current key, without it.
+/// A compiled post stored by another engine version, with every other part of
+/// its key unchanged.
 #[test]
 fn a_post_cached_by_an_older_engine_is_compiled_again() {
     let project = TempDir::new().unwrap();
@@ -143,10 +143,17 @@ date = \"2026-01-01\"
     rebuild(project.path(), &output);
 
     let mut cache = BuildCache::load(project.path());
-    let key = cache.posts.keys().next().unwrap().clone();
+    let (key, stored) = cache.posts.iter().next().unwrap();
+    let (key, stored_hash) = (key.clone(), stored.hash);
     let helper_hash = crate::cache::multi_hash(&[]).to_string();
-    let older_hash =
-        crate::cache::multi_hash(&["isolated-compiler-v1", &helper_hash, "", "/media", body]);
+    let hash_of =
+        |version| crate::cache::compile_hash(version, &helper_hash, "", "/media", body, &[]);
+    assert_eq!(
+        stored_hash,
+        hash_of(env!("CARGO_PKG_VERSION")),
+        "the build makes its key from other parts than this test"
+    );
+    let older_hash = hash_of("0.0.1");
     cache.insert(key, older_hash, "<script>stale()</script>".into());
     cache.save(project.path()).unwrap();
 

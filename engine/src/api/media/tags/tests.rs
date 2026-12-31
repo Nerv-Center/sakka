@@ -224,6 +224,28 @@ async fn space_writer_tags_media() {
 }
 
 #[tokio::test]
+async fn a_file_another_server_took_over_keeps_its_tags() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "s", "public").await;
+    let (author, token) = create_test_user(&state.pool, "tags-author", Role::User).await;
+    grant_space_role(&state.pool, author, "s", "author").await;
+    seed_file(&state, "s/a.png", Some(author), false).await;
+    let list = instance_list_in(&state, "Topics", "s").await;
+    let cat = general_tag(&state, list, "cat").await;
+
+    let change = put_request("/media-tags/s/a.png", Some(&token), json!({"add": [cat.0]}));
+    crate::api::media::tests::taken_over::assert_stopped(
+        &state,
+        ("media-tags-final", "tags-author"),
+        change,
+        "s/a.png",
+    )
+    .await;
+    assert!(stored_tags(&state.pool, "s/a.png").await.is_empty());
+}
+
+#[tokio::test]
 async fn space_reader_cannot_tag_media() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;

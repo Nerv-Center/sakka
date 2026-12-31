@@ -251,7 +251,7 @@ pub async fn list_placements(
 ) -> Result<Json<Vec<AddonPlacement>>, ApiError> {
     let placements = sakka_db::addon_placements::list_for_scope(&state.pool, &q.scope)
         .await
-        .map_err(|e| ApiError::internal(format!("list placements: {e}")))?;
+        .map_err(|e| ApiError::database_fault("list placements", e))?;
 
     let theme = crate::site_themes::scope_theme(&state.pool, &state.project_dir, &q.scope)
         .await
@@ -437,7 +437,7 @@ pub async fn put_placement(
     writer
         .place_addon(&body.scope, &body.slot_id, &body.addon_id, &params)
         .await
-        .map_err(|e| ApiError::internal(format!("place addon: {e}")))?;
+        .map_err(|e| ApiError::database_fault("place addon", e))?;
     writer.commit().await?;
     Ok(Json(OkResponse { ok: true }))
 }
@@ -465,7 +465,7 @@ pub async fn delete_placement(
     let removed = writer
         .remove_addon(&q.scope, &q.slot_id, &q.addon_id)
         .await
-        .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;
+        .map_err(|e| ApiError::database_fault("remove placement", e))?;
     writer.commit().await?;
     Ok(Json(RemovedResponse { removed }))
 }

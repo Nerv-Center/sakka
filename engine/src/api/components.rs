@@ -23,6 +23,18 @@ pub struct ThemeQuery {
     pub theme: Option<String>,
 }
 
+impl ThemeQuery {
+    /// The theme the request names, if any. It becomes the name of a folder
+    /// under `themes/`.
+    pub(crate) fn name(&self) -> Result<Option<&str>, ApiError> {
+        let name = self.theme.as_deref().filter(|name| !name.is_empty());
+        if let Some(name) = name {
+            crate::api::validate_slug(name)?;
+        }
+        Ok(name)
+    }
+}
+
 /// Resolve the theme slug: explicit param, else the site default theme.
 async fn resolve_theme(state: &AppState, query_theme: Option<&str>) -> String {
     if let Some(t) = query_theme
@@ -486,7 +498,7 @@ pub async fn get_config(
         return Err(ApiError::not_found(format!("unknown component: {name}")));
     };
 
-    let theme = resolve_theme(&state, query.theme.as_deref()).await;
+    let theme = resolve_theme(&state, query.name()?).await;
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
         .await?
         .unwrap_or_default();
@@ -543,7 +555,7 @@ pub async fn update_config(
         }
     }
 
-    let theme = resolve_theme(&state, query.theme.as_deref()).await;
+    let theme = resolve_theme(&state, query.name()?).await;
 
     let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, true)

@@ -40,7 +40,7 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
                 },
                 {
                   description:
-                    "A stored space, category or post the site build left out because its slug\nbreaks the identifier rule.",
+                    "A stored space, category or post the site build left out because its slug\nfails [`check_address_part`].",
                 }
               )
             ),
@@ -101,7 +101,7 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
             type: "array",
             items: {
               description:
-                "A stored space, category or post the site build left out because its slug\nbreaks the identifier rule.",
+                "A stored space, category or post the site build left out because its slug\nfails [`check_address_part`].",
               type: "object",
               properties: {
                 address: {
@@ -170,7 +170,7 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
       },
       InvalidAddress: {
         description:
-          "A stored space, category or post the site build left out because its slug\nbreaks the identifier rule.",
+          "A stored space, category or post the site build left out because its slug\nfails [`check_address_part`].",
         type: "object",
         properties: {
           address: {

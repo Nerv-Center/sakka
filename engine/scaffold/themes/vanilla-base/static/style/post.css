@@ -58,6 +58,10 @@ body[data-density="spacious"] { --density-scale: 1.2; }
 /* Only a post body sets its own size. Page prose inherits, so CSS on a parent
    section or page still sizes its text. */
 .post-body, .sakka-post .sakka-prose { font-size: var(--font-size-body); line-height: var(--leading); transition: font-size var(--transition-fast); }
+/* Whatever a post draws stays in its own area, so it cannot cover the page
+   around it. The margin leaves room for shadows. Wide content may run past the
+   right edge. */
+.post-body, .sakka-post .sakka-prose { clip-path: inset(-1.25rem -100vmax -1.25rem -1.25rem); }
 .post-body h1, .sakka-prose h1 { font-size: 1.75rem; margin: calc(2.5rem * var(--density-scale)) 0 0.75rem; line-height: 1.2; }
 .post-body h2, .sakka-prose h2 { font-size: 1.5rem; margin: calc(2rem * var(--density-scale)) 0 0.75rem; line-height: 1.25; }
 .post-body h3, .sakka-prose h3 { font-size: 1.25rem; margin: calc(1.75rem * var(--density-scale)) 0 0.5rem; line-height: 1.3; }

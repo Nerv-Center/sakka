@@ -486,10 +486,10 @@ async fn committed_wan_deny_prevents_verified_passkey_session() {
 #[tokio::test]
 async fn deleted_verified_passkey_cannot_create_session() {
     let (pool, user_id, credential_id) = passkey_fixture().await;
-    let row_id = crate::passkeys::find_row_id_by_cred_id(&pool, user_id, &[0xaa, 0xbb, 0xcc, 0xdd])
+    let row_id = crate::passkeys::list_for_user(&pool, user_id)
         .await
-        .unwrap()
-        .unwrap();
+        .unwrap()[0]
+        .id;
     assert!(
         crate::passkeys::delete(&pool, row_id, user_id)
             .await

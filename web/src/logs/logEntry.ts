@@ -1,12 +1,8 @@
 /**
  * Shared log entry model consumed by the unified logs page.
  *
- * The four source adapters (adapters.ts) normalize heterogeneous backend
- * feeds — audit trail, firewall connection log, honeypot hits, encode
- * queue — into this one shape. Adapters are pure (no API calls, no side
- * effects); category-specific behavior (which action a row supports, how
- * its timestamp is stored) is resolved at adapter time so the page only
- * ever renders LogEntry.
+ * The server supplies row order, time and severity. The adapters add
+ * translated display fields and the actions each row supports.
  */
 
 export type LogSeverity = 'info' | 'notice' | 'warning' | 'error'
@@ -31,9 +27,6 @@ export interface LogEntry {
   summary: string
   detail: LogDetailField[]
   actions: LogAction[]
-  /** Extra text search matches but the row never shows, such as the audit
-   *  event key behind a sentence summary. */
-  searchText: string
 }
 
 /** unix seconds (number) OR ISO string -> unix ms. */

@@ -544,6 +544,16 @@ async fn bulk_delete_owned(
             failed.push(batch::not_tried(filename));
             continue;
         }
+        // Without a row, a name no file is stored under is a mistake in the
+        // request and not a failure of the storage.
+        if let Err(ApiError(status, text)) = validation::require_known_shape(filename)
+            && sakka_db::media::find(&state.pool, filename)
+                .await?
+                .is_none()
+        {
+            failed.push(BulkDeleteFailure::new(filename.clone(), status, text));
+            continue;
+        }
         let _lease = operations::lease(&state).await?;
         let mut claim = match operations::claim_current(
             &state,
@@ -844,7 +854,7 @@ async fn set_visibility_owned(
         .await;
     // The public flag is the final security boundary, so recheck the
     // credential under its row lock before verifying and releasing the claim.
-    let mut tx = sakka_db::begin_write(&state.pool).await?;
+    let (mut tx, _) = claim.begin_naming(Some(auth_user.id)).await?;
     let rejection = operations::refusal(
         sakka_db::media::uploads::authorize_visibility(
             &mut tx,

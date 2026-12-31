@@ -24,14 +24,23 @@ fn returned(value: libc::ssize_t) -> Result<usize> {
     }
 }
 
-pub(crate) fn attributes(file: &File) -> Result<Attributes> {
-    // SAFETY: the descriptor is borrowed for each call. Null is used only for
-    // size queries; every output buffer is allocated to the supplied length.
-    let size = unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0) };
-    if size < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EOPNOTSUPP) {
-        return Ok(Vec::new());
-    }
-    let size = returned(size)?;
+/// The names `list` writes to its buffer, each ended by a NUL. Called with an
+/// empty buffer, `list` returns the space the names need.
+///
+/// That size is an upper bound: overlayfs, the usual root filesystem of a
+/// container, counts its own attributes there and leaves them out of the list.
+/// A filesystem without extended attributes has no names.
+pub(crate) fn attribute_names(list: impl Fn(&mut [u8]) -> Result<usize>) -> Result<Vec<CString>> {
+    let size = match list(&mut []) {
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.raw_os_error() == Some(libc::EOPNOTSUPP)) =>
+        {
+            return Ok(Vec::new());
+        }
+        size => size?,
+    };
     ensure!(
         size <= ATTRIBUTE_LIMIT,
         "Extended attribute names exceed limit"
@@ -40,23 +49,37 @@ pub(crate) fn attributes(file: &File) -> Result<Attributes> {
         return Ok(Vec::new());
     }
     let mut names = vec![0_u8; size];
-    // SAFETY: file keeps the descriptor open, and names is valid for the
-    // names.len() bytes passed.
-    let read = returned(unsafe {
-        libc::flistxattr(file.as_raw_fd(), names.as_mut_ptr().cast(), names.len())
-    })?;
+    let read = list(&mut names)?;
+    names.truncate(read);
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    ensure!(names.last() == Some(&0), "Invalid attribute inventory");
+    let names: Vec<_> = names[..names.len() - 1].split(|byte| *byte == 0).collect();
     ensure!(
-        read == size && names.last() == Some(&0),
-        "Extended attributes changed"
+        names.len() <= 1024 && names.iter().all(|name| !name.is_empty()),
+        "Invalid attribute inventory"
     );
+    names
+        .into_iter()
+        .map(|name| Ok(CString::new(name)?))
+        .collect()
+}
+
+pub(crate) fn attributes(file: &File) -> Result<Attributes> {
+    let names = attribute_names(|buffer| {
+        // SAFETY: file keeps the descriptor open, and buffer is valid for the
+        // buffer.len() bytes passed. A length of 0 asks for the size.
+        returned(unsafe {
+            libc::flistxattr(file.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len())
+        })
+    })?;
     let mut attributes = Vec::new();
-    let mut total = size;
-    for name in names[..names.len() - 1].split(|byte| *byte == 0) {
-        ensure!(
-            !name.is_empty() && attributes.len() < 1024,
-            "Invalid attribute inventory"
-        );
-        let name = CString::new(name)?;
+    let mut total: usize = names
+        .iter()
+        .map(|name| name.to_bytes_with_nul().len())
+        .sum();
+    for name in names {
         // SAFETY: size query: file keeps the descriptor open, name is NUL
         // terminated, and a null buffer with length 0 is allowed.
         let size = returned(unsafe {

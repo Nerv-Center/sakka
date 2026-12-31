@@ -73,7 +73,7 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
         .await?
         .into_iter()
         .map(|s| s.slug)
-        .partition(|slug| sakka_content::identifier::valid_identifier(slug));
+        .partition(|slug| sakka_content::identifier::valid_address_part(slug));
     if !skipped.is_empty() {
         tracing::warn!(
             "Published pages, navigation and Portals not restored for {} space(s) whose slug breaks the identifier rule: {}",
@@ -580,8 +580,9 @@ pub fn run(
             baitai_hub_url: std::env::var("BAITAI_HUB_URL").ok().filter(|s| !s.is_empty()),
             baitai_submit_key: std::env::var("BAITAI_SUBMIT_KEY").ok().filter(|s| !s.is_empty()),
             baitai_admin_key: std::env::var("BAITAI_ADMIN_KEY").ok().filter(|s| !s.is_empty()),
+            hub_log_jobs: Arc::default(),
             public_base_url: config.base_url.clone(),
-            auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
+            instance_token_digest: std::sync::OnceLock::new(),
             login_backoff: Arc::new(LoginBackoff::new(
                 std::time::Duration::from_secs(BACKOFF_MAX_DELAY_SECS),
                 std::time::Duration::from_secs(BACKOFF_EXPIRY_SECS),

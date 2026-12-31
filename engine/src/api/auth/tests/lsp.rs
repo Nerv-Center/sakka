@@ -225,9 +225,11 @@ async fn test_lsp_auth_rejects_raw_session_token() {
     let ok = crate::api::lsp::authenticate_lsp_token(
         &state,
         crate::api::origin_from("127.0.0.1").0,
+        crate::api::auth_quota::AttemptBudget(10),
         &session_token,
     )
-    .await;
+    .await
+    .unwrap();
     assert!(
         ok.is_none(),
         "LSP must reject raw session tokens — only tickets and the API token are valid"
@@ -279,9 +281,11 @@ async fn test_lsp_auth_accepts_ticket_and_consumes_it() {
     match crate::api::lsp::authenticate_lsp_token(
         &state,
         crate::api::origin_from("127.0.0.1").0,
+        crate::api::auth_quota::AttemptBudget(10),
         &ticket,
     )
     .await
+    .unwrap()
     {
         Some(crate::api::lsp::LspAuth::Space { slug: s, .. }) => assert_eq!(s, "alpha"),
         other => panic!("expected Space(alpha), got {:?}", other),
@@ -291,9 +295,11 @@ async fn test_lsp_auth_accepts_ticket_and_consumes_it() {
         crate::api::lsp::authenticate_lsp_token(
             &state,
             crate::api::origin_from("127.0.0.1").0,
+            crate::api::auth_quota::AttemptBudget(10),
             &ticket
         )
         .await
+        .unwrap()
         .is_none(),
         "ticket must be consumed on first use — replay must fail",
     );
@@ -307,14 +313,22 @@ async fn test_lsp_auth_rejects_garbage_token() {
         crate::api::lsp::authenticate_lsp_token(
             &state,
             crate::api::origin_from("127.0.0.1").0,
+            crate::api::auth_quota::AttemptBudget(10),
             "not-a-real-token"
         )
         .await
+        .unwrap()
         .is_none()
     );
     assert!(
-        crate::api::lsp::authenticate_lsp_token(&state, crate::api::origin_from("127.0.0.1").0, "")
-            .await
-            .is_none()
+        crate::api::lsp::authenticate_lsp_token(
+            &state,
+            crate::api::origin_from("127.0.0.1").0,
+            crate::api::auth_quota::AttemptBudget(10),
+            ""
+        )
+        .await
+        .unwrap()
+        .is_none()
     );
 }

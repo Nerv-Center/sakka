@@ -30,7 +30,9 @@ async fn enforce_app(state: ApiState) -> Router {
         .route("/spaces/{space}/categories", post(ok))
         // SpaceRead-level: GET /spaces/{space}/posts/light
         .route("/spaces/{space}/posts/light", get(ok));
-    let inner = crate::api::web_config::protect_api(inner, state, Vec::new(), None).into_router();
+    let attempts = crate::api::auth_quota::AttemptBudget::of(&state);
+    let inner =
+        crate::api::web_config::protect_api(inner, state, attempts, Vec::new(), None).into_router();
 
     Router::new().nest("/api", inner)
 }
