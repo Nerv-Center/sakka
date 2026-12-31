@@ -121,7 +121,7 @@ pub async fn user_space_role(
 ) -> Result<Option<SpaceRole>, ApiError> {
     let perm = sakka_db::permissions::get(&state.pool, auth_user.id, space_slug)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("space_permissions lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("space_permissions lookup failed", e))?;
 
     let role = perm.and_then(|p| SpaceRole::from_str(&p.role));
     #[cfg(test)]
@@ -532,10 +532,10 @@ pub async fn discoverable_post_keys_in_space(
         .collect();
     let authors = sakka_db::posts::find_author_ids(&state.pool, &author_keys)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("author batch lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("author batch lookup failed", e))?;
     let shares = sakka_db::post_shares::shared_keys_for_user(&state.pool, space, user.id)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("post_shares batch lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("post_shares batch lookup failed", e))?;
 
     for (category, slug) in restricted {
         let is_author = authors

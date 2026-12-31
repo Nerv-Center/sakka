@@ -150,7 +150,7 @@ pub(crate) async fn access_to(
                 user.id,
             )
             .await
-            .map_err(|e| ApiError::internal_fault(format!("post_shares lookup failed: {e}")))?
+            .map_err(|e| ApiError::database_fault("post_shares lookup failed", e))?
         {
             Some(PostAccess::DraftShare)
         } else {
@@ -225,7 +225,7 @@ async fn locate(
         .ok_or_else(post_hidden)?;
     let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("post author lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("post author lookup failed", e))?;
     let parsed = parse_frontmatter(&raw).map_err(ApiError::from);
     let (visibility, draft, scheduled) = match &parsed {
         Ok((frontmatter, _)) => (
@@ -242,7 +242,7 @@ async fn locate(
         Err(_) => {
             let row = sakka_db::posts::find_post_metadata(&state.pool, space, category, slug)
                 .await
-                .map_err(|e| ApiError::internal_fault(format!("post lookup failed: {e}")))?
+                .map_err(|e| ApiError::database_fault("post lookup failed", e))?
                 .ok_or_else(post_hidden)?;
             (row.visibility, row.draft, row.is_scheduled())
         }

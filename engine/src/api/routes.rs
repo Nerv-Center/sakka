@@ -1,7 +1,7 @@
 //! Registers API routes and their authentication and request limits.
 
 use crate::api::{
-    AUTH_BURST, ApiState, WRITE_BURST, addons, api_tokens_handler, audit_handler, auth,
+    AUTH_BURST, ApiError, ApiState, WRITE_BURST, addons, api_tokens_handler, audit_handler, auth,
     auth_quota::AttemptBudget, baitai_admin_handler, baitai_control_handler, baitai_handler,
     build_handler, bundles, categories, components, crawlers_handler, effective_burst,
     encoding_handler, firewall_handler, git_handler, git_remotes_handler, health_handler,
@@ -18,6 +18,7 @@ use axum::{
     Extension, Router,
     http::{HeaderValue, Method, Request, header},
     middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use kiban::{limits::RateLimit, server::ProtectedApp};
@@ -936,6 +937,16 @@ fn build_api(state: ApiState, attempts: AttemptBudget) -> ProtectedApp {
             state.clone(),
             crate::api::mutation::read_sources,
         ))
+        .layer(middleware::from_fn(refuse_nul_in_path))
         .layer(Extension(attempts));
     crate::api::web_config::protect_api(routes, state, attempts, maintenance, Some(write_governor))
+}
+
+/// Answer 400 to a path with an encoded NUL character. Nothing has such a name,
+/// and PostgreSQL ends the lookup of one with an error.
+async fn refuse_nul_in_path(request: Request<axum::body::Body>, next: Next) -> Response {
+    if request.uri().path().contains("%00") {
+        return ApiError::bad_request("The address contains a NUL character.").into_response();
+    }
+    next.run(request).await
 }

@@ -272,3 +272,40 @@ async fn a_version_of_a_media_file_can_be_deleted_by_its_own_name() {
         assert!(!media.join(name).exists(), "{name}");
     }
 }
+
+/// PostgreSQL stores no text with a NUL character and ends the statement with
+/// an error, in a lookup too. SQLite looks the name up and finds nothing.
+#[tokio::test]
+async fn a_nul_character_is_a_mistake_in_the_request() {
+    let site = Site::open().await;
+    let admin = &site.admin;
+    let refused = StatusCode::BAD_REQUEST;
+    let on_postgres_or = |sqlite| {
+        if cfg!(feature = "postgres") {
+            refused
+        } else {
+            sqlite
+        }
+    };
+    let mut failures = Vec::new();
+    for (path, expected) in [
+        ("/admin/pages/about%00".to_owned(), refused),
+        ("/media-metadata/rb-public/a%00.png".to_owned(), refused),
+        // The access check looks up the space before the address is refused.
+        (
+            format!("/spaces/{PUBLIC_SPACE}%00/posts"),
+            on_postgres_or(StatusCode::NOT_FOUND),
+        ),
+        (
+            "/admin/audit/resource?type=post&id=a%00".to_owned(),
+            on_postgres_or(StatusCode::OK),
+        ),
+    ] {
+        let reply = site.call(admin, "GET", &path, Value::Null).await;
+        let names_the_cause = reply.body.contains("NUL");
+        if reply.status != expected || names_the_cause != (expected == refused) {
+            failures.push(format!("{path}: {} {}", reply.status, reply.body));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

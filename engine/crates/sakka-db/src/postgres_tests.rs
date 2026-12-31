@@ -342,3 +342,25 @@ async fn upgrade_preserves_page_remix_references_and_widens_sequences() {
     );
     test_support::cleanup(pool).await;
 }
+
+#[tokio::test]
+async fn a_nul_character_is_told_apart_from_other_failures() {
+    let pool = test_support::pool().await;
+    let failure = async |sql: &'static str, value: &str| {
+        let result = sqlx::query(sql).bind(value).execute(&pool).await;
+        anyhow::Error::from(result.expect_err(sql)).context("save a post")
+    };
+    for (sql, value) in [
+        ("SELECT CAST($1 AS TEXT)", "one\0two"),
+        (
+            "SELECT CAST(CAST($1 AS TEXT) AS JSONB)",
+            r#"{"title": "one\u0000two"}"#,
+        ),
+    ] {
+        let error = failure(sql, value).await;
+        assert!(crate::is_unstorable_text(&error), "{sql}: {error:#}");
+    }
+    let other = failure("SELECT CAST(CAST($1 AS TEXT) AS JSONB)", "{").await;
+    assert!(!crate::is_unstorable_text(&other), "{other:#}");
+    test_support::cleanup(pool).await;
+}

@@ -57,14 +57,14 @@ impl SpaceScope {
     ) -> Result<Option<SpaceScope>, ApiError> {
         let Some(space) = sakka_db::spaces::get(pool, slug)
             .await
-            .map_err(|e| ApiError::internal_fault(format!("space lookup failed: {e}")))?
+            .map_err(|e| ApiError::database_fault("space lookup failed", e))?
         else {
             return Ok(None);
         };
         let permission = match user {
             Some(user) => sakka_db::permissions::get(pool, user.id, slug)
                 .await
-                .map_err(|e| ApiError::internal_fault(format!("permissions lookup failed: {e}")))?,
+                .map_err(|e| ApiError::database_fault("permissions lookup failed", e))?,
             None => None,
         };
         let scope = Self::from_facts(user, slug, Some(space), permission);

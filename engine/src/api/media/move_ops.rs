@@ -873,7 +873,7 @@ async fn migrate_files(
     let files: Vec<MediaRow> = if body.filenames.is_empty() {
         let rows = sakka_db::media::list_by_backend(&state.pool, &body.source)
             .await
-            .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?;
+            .map_err(|e| ApiError::database_fault("Failed to list files", e))?;
         let mut files = Vec::with_capacity(rows.len());
         for row in rows {
             match crate::api::access::require_media_filename_read(
@@ -894,7 +894,7 @@ async fn migrate_files(
         // One query for all requested filenames instead of a `find` per name.
         let found = sakka_db::media::find_many(&state.pool, &body.filenames)
             .await
-            .map_err(|e| ApiError::internal_fault(format!("DB lookup failed: {e}")))?;
+            .map_err(|e| ApiError::database_fault("DB lookup failed", e))?;
         let mut files = Vec::with_capacity(body.filenames.len());
         for name in &body.filenames {
             let missing = || {

@@ -54,7 +54,7 @@ pub async fn get_my_permission(
     // Resolve the space — 404 if it doesn't exist.
     let space = sakka_db::spaces::get(&state.pool, &space_slug)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("space lookup failed: {e}")))?
+        .map_err(|e| ApiError::database_fault("space lookup failed", e))?
         .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
 
     let visibility = space.visibility;
