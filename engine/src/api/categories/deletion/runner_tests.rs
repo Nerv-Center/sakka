@@ -783,7 +783,8 @@ async fn sign_in_succeeds_while_a_delete_runs() {
             posts: 50,
             journal_bytes: 2 * 1024 * 1024,
             records: 50,
-            time: Duration::from_secs(3600),
+            // Bounds how long one batch keeps a sign-in waiting for the database.
+            time: BatchLimits::DEFAULT.time,
         },
     );
     for index in 0..3_000 {
