@@ -415,7 +415,7 @@ async fn work_on_stored_files_is_answered_late_except_during_a_shutdown() {
     }
 
     let stopping = tokio::time::Instant::now();
-    state.upload_stop.send_replace(true);
+    state.stopping.send_replace(true);
     for (path, request) in requests {
         let response = crate::hang_guard::ending(request).await.unwrap().unwrap();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");

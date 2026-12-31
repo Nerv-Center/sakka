@@ -4,7 +4,7 @@
 
 use crate::api::media::destination::lease::DestinationLease;
 use crate::api::media::*;
-use crate::api::rest_of_body::stopped;
+use crate::serve::stopped;
 use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 
@@ -87,7 +87,7 @@ pub async fn upload(
         .upload_slots
         .try_acquire(auth_user.id)
         .ok_or_else(|| ApiError::service_unavailable("Media uploads are busy; retry the upload"))?;
-    let mut form = Form::open(request, state.upload_stop.subscribe()).await?;
+    let mut form = Form::open(request, state.stopping.subscribe()).await?;
     let uploader = Uploader {
         state,
         user: auth_user,
@@ -250,7 +250,7 @@ impl Uploader {
         tokio::select! {
             biased;
             permit = slot => Ok(permit?),
-            () = stopped(self.state.upload_stop.subscribe()) => Err(shutting_down()),
+            () = stopped(self.state.stopping.subscribe()) => Err(shutting_down()),
         }
     }
 

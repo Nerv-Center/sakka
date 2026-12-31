@@ -18,8 +18,8 @@ use tokio_stream::Stream;
 
 use crate::api::ApiError;
 use crate::api::media::MAX_FILE_SIZE;
-use crate::api::rest_of_body::stopped;
 use crate::api::web_config::BODY_IDLE_TIMEOUT;
+use crate::serve::stopped;
 
 mod file;
 #[cfg(test)]

@@ -82,10 +82,10 @@ pub async fn events(
     };
     let (client, receiver) = mpsc::channel(1);
     let events = state.baitai_events.subscribe();
-    let stopping = state.upload_stop.subscribe();
+    let stopping = state.stopping.subscribe();
     tokio::spawn(async move {
         tokio::select! {
-            () = crate::api::rest_of_body::stopped(stopping) => {}
+            () = crate::serve::stopped(stopping) => {}
             () = forward(events, reader, client, IDLE_RECHECK) => {}
         }
     });

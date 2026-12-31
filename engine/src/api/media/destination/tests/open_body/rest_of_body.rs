@@ -117,7 +117,7 @@ async fn a_server_shutdown_ends_reading_the_rest_of_a_refused_upload() {
     send(&body, "x".into()).await;
     assert!(!body.is_closed());
     let stopping = Instant::now();
-    state.upload_stop.send_replace(true);
+    state.stopping.send_replace(true);
     body.closed().await;
     assert!(stopping.elapsed() < Duration::from_secs(1));
 }

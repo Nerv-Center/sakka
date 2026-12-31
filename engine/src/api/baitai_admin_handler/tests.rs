@@ -46,7 +46,7 @@ async fn an_event_stream_ends_when_the_server_stops() {
         .await
         .unwrap();
     assert_eq!(stream.status(), StatusCode::OK);
-    state.upload_stop.send_replace(true);
+    state.stopping.send_replace(true);
     let limit = std::time::Duration::from_secs(10);
     let rest = tokio::time::timeout(limit, axum::body::to_bytes(stream.into_body(), 1 << 16)).await;
     assert!(rest.is_ok(), "still open {limit:?} after the stop");

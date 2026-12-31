@@ -98,6 +98,7 @@ use policy::security_header_map;
 use policy::static_cache_control;
 pub(crate) use policy::{build_ip_reputation_checker, build_ip_reputation_checker_with_carried};
 pub(crate) use preview_slots::{PreviewPermit, PreviewSlots};
+pub(crate) use state::stopped;
 pub use state::{
     AppState, CrawlerCache, MfaChallenge, OidcFlowState, OidcProviderMeta, PasskeyAuthState,
     PasskeyRegState, SessionCache,

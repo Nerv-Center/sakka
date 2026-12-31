@@ -53,7 +53,7 @@ async fn end_slow_requests(
     }
     let late = async {
         if limit == STORAGE_ROUTE_TIMEOUT {
-            let _ = state.upload_stop.subscribe().wait_for(|stop| *stop).await;
+            let _ = state.stopping.subscribe().wait_for(|stop| *stop).await;
         }
         tokio::time::sleep(ROUTE_TIMEOUT).await;
     };
