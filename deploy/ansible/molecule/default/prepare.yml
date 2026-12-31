@@ -1,5 +1,5 @@
 ---
-- name: Prepare — a site that a container has already used
+- name: Prepare — a server that has already run containers
   hosts: all
   # See note in converge.yml — molecule's podman connection is already root.
   tasks:
@@ -19,3 +19,8 @@
         owner: "12345"
         group: "12345"
         mode: "0644"
+
+    - name: User IDs that Podman already gives to containers
+      ansible.builtin.lineinfile:
+        path: /etc/subuid
+        line: "containers:500000:100000"

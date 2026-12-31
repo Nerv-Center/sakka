@@ -47,13 +47,19 @@
       loop_control:
         label: "{{ item.stat.path }}"
 
-    - name: Podman has user IDs for UserNS=auto
+    - name: Podman keeps its range of user IDs and gets one of group IDs
       ansible.builtin.command:
-        argv: [grep, -c, "^containers:", "{{ item }}"]
-      loop: [/etc/subuid, /etc/subgid]
+        argv: [grep, "^containers:", "{{ item.file }}"]
+      loop:
+        - file: /etc/subuid
+          range: containers:500000:100000
+        - file: /etc/subgid
+          range: containers:2147483647:2147483648
+      loop_control:
+        label: "{{ item.file }}"
       register: id_ranges
       changed_when: false
-      failed_when: id_ranges.stdout != '1'
+      failed_when: id_ranges.stdout != item.range
 
     - name: Quadlet unit file exists
       ansible.builtin.stat:
