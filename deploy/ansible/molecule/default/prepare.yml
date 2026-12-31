@@ -3,6 +3,14 @@
   hosts: all
   # See note in converge.yml — molecule's podman connection is already root.
   tasks:
+    - name: State folder that belongs to another account
+      ansible.builtin.file:
+        path: /var/lib/sakka/default
+        state: directory
+        owner: "12345"
+        group: "12345"
+        mode: "0755"
+
     # The unit's volume option `U` gives the site to the container's user.
     - name: Site folder that belongs to the container's user
       ansible.builtin.file:

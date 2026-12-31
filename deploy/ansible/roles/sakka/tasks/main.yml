@@ -67,16 +67,23 @@
   failed_when: sakka_network_inspect.stdout != sakka_network_gateway ~ ' strict'
   when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
 
-# Without an owner here: the container gives the site to its own user when it
-# starts, and could not write to it if a later run took it back.
-- name: Ensure state directory tree exists
+- name: Ensure the state directory exists
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ sakka_state_dir }}"
     state: directory
+    owner: root
+    group: root
     mode: "0755"
-  loop:
-    - "{{ sakka_state_dir }}"
-    - "{{ sakka_state_dir }}/site"
+
+# The site holds the storage keys, the sign-in secrets and the database, so no
+# other account on the server may enter it. Without an owner here: the container
+# gives the site to its own user when it starts, and could not write to it if a
+# later run took it back.
+- name: Ensure the site directory exists
+  ansible.builtin.file:
+    path: "{{ sakka_state_dir }}/site"
+    state: directory
+    mode: "0700"
 
 - name: Render sakka.toml
   ansible.builtin.template:
