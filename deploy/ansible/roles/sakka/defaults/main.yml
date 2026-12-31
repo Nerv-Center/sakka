@@ -15,6 +15,11 @@ sakka_host_port: "{{ sakka_internal_port }}"
 sakka_network_subnet: 10.89.244.0/24
 sakka_network_gateway: 10.89.244.1
 
+# First user ID and number of IDs that Podman may use for containers. Used only
+# when /etc/subuid or /etc/subgid has no range for `containers`. The default is
+# the example in podman-run(1).
+sakka_container_ids: "2147483647:2147483648"
+
 # By default a fresh deploy generates a new api_token (the "ignite key")
 # and emits the raw value to ansible's stdout exactly once. Subsequent
 # applies leave the existing hash alone — flip this to true to force

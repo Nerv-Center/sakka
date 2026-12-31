@@ -10,6 +10,26 @@
     name: podman
     state: present
 
+# `UserNS=auto` takes the container's user IDs from the range of the user
+# `containers`. AlmaLinux sets none, and Podman then starts no container.
+- name: Read the ranges of user and group IDs
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /etc/subuid
+    - /etc/subgid
+  register: sakka_id_ranges
+
+# A range that is already there stays, because existing containers use its IDs.
+- name: Give Podman a range of IDs for containers
+  ansible.builtin.lineinfile:
+    path: "{{ item.source }}"
+    line: "containers:{{ sakka_container_ids }}"
+  when: item.content | b64decode is not search('(?m)^containers:')
+  loop: "{{ sakka_id_ranges.results }}"
+  loop_control:
+    label: "{{ item.source }}"
+
 # First, while nothing the running container uses has changed. Podman
 # refuses an address range the server already uses, and the run stops here.
 - name: Render sakka.network Quadlet

@@ -32,6 +32,14 @@
         cmd: "grep -Fx 'trusted_proxies = [\"{{ sakka_network_gateway }}\"]' {{ sakka_state_dir }}/site/sakka.toml"
       changed_when: false
 
+    - name: Podman has user IDs for UserNS=auto
+      ansible.builtin.command:
+        argv: [grep, -c, "^containers:", "{{ item }}"]
+      loop: [/etc/subuid, /etc/subgid]
+      register: id_ranges
+      changed_when: false
+      failed_when: id_ranges.stdout != '1'
+
     - name: Quadlet unit file exists
       ansible.builtin.stat:
         path: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
