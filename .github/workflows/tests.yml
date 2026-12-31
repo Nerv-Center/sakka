@@ -128,11 +128,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Six tries of two minutes and the 33 minutes of waits between them.
+    timeout-minutes: 50
     steps:
       - run: |
           fetch() {
-            curl -sSfL -o nasm.zip https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip &&
+            curl -sSfL --connect-timeout 30 --max-time 120 -o nasm.zip \
+              https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip &&
               echo "$NASM_SHA256 *nasm.zip" | sha256sum -c
           }
           for minutes in 1 2 5 10 15; do

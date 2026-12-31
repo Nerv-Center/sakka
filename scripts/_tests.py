@@ -36,7 +36,8 @@ sakka, with the s3 feature, which the workspace build leaves off: in a run
 without a part, and with --bin-tests other or all. --no-s3 leaves them out of
 such a run and --s3-tests runs only them, for two machines. Codeberg's test-engine
 step runs --no-bin-tests, so Codeberg never compiles those builds; the local
-release check and GitHub run them with --bin-tests other.
+release check and GitHub's Linux jobs run them with --bin-tests other, its
+Windows jobs with --s3-tests.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """

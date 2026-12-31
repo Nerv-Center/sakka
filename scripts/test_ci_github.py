@@ -1,6 +1,7 @@
 """GitHub Actions runs sakka's tests for each pushed branch, on Linux and on Windows."""
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -104,7 +105,7 @@ class GitHubActionsTests(unittest.TestCase):
 
     def run_with_stubs(self, folder: str, script: str, stubs: str = "") -> int:
         """Run a step's script as GitHub does, with Python and cygpath replaced."""
-        stubs += 'python() { echo "$*" >> calls; }\ncygpath() { echo nasm; }\nsleep() { :; }\n'
+        stubs += 'python() { echo "$*" >> calls; }\ncygpath() { echo nasm; }\nsleep() { echo "$1" >> sleeps; }\n'
         script = f"RUNNER_TEMP=. GITHUB_PATH=path NASM_SHA256={hashlib.sha256(b'good').hexdigest()}\n{stubs}{script}"
         return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, capture_output=True).returncode
 
@@ -123,14 +124,22 @@ class GitHubActionsTests(unittest.TestCase):
                 self.assertEqual((passes, passes), ((Path(folder) / "calls").exists(), (Path(folder) / "path").exists()))
 
     def test_a_failed_or_wrong_download_of_nasm_is_tried_again(self):
-        fetch = next(step["run"] for step in self.jobs["fetch-nasm"]["steps"] if "curl" in step.get("run", ""))
+        job = self.jobs["fetch-nasm"]
+        fetch = next(step["run"] for step in job["steps"] if "curl" in step.get("run", ""))
         # curl fails first, then gets a wrong file, then the right one or never.
         for right, passes in ((3, True), (99, False)):
             with self.subTest(right=right), tempfile.TemporaryDirectory() as folder:
-                curl = ('curl() { echo >> tries; n=$(wc -l < tries); [ "$n" -gt 1 ] || return 22\n'
+                curl = ('curl() { echo "$*" >> tries; n=$(wc -l < tries); [ "$n" -gt 1 ] || return 22\n'
                         f'if [ "$n" -ge {right} ]; then printf good > nasm.zip; else printf bad > nasm.zip; fi; }}\n')
                 self.assertEqual(passes, self.run_with_stubs(folder, fetch, curl) == 0)
-                self.assertEqual(3 if passes else 6, len((Path(folder) / "tries").read_text().splitlines()))
+                tries = (Path(folder) / "tries").read_text().splitlines()
+                self.assertEqual(3 if passes else 6, len(tries))
+                # A server that accepts the connection and sends nothing uses
+                # up a try, not the time of the job.
+                limits = [int(seconds) for seconds in re.findall(r"--max-time (\d+)", "\n".join(tries))]
+                self.assertEqual(len(tries), len(limits))
+                waits = [int(seconds) for seconds in (Path(folder) / "sleeps").read_text().split()]
+                self.assertLess(sum(waits) + sum(limits), 60 * int(job["timeout-minutes"]))
 
     def test_windows_runs_the_tests_of_the_web_scripts(self):
         # One of them runs only on Windows: a junction in web/node_modules.
