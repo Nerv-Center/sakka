@@ -51,7 +51,9 @@ fn every_template_puts_a_post_in_the_element_the_theme_clips() {
     assert_eq!(templates, 2, "the post page and the wiki page");
     let css = read(&themes.join("vanilla-base/static/style/post.css"));
     assert!(
-        css.contains("\n.post-body { clip-path: inset(-1.25rem -100vmax -1.25rem -1.25rem); }\n"),
+        css.contains(
+            "\n.post-body, .sakka-post .sakka-prose { clip-path: inset(-1.25rem -100vmax -1.25rem -1.25rem); }\n"
+        ),
         "the theme clips a post to its own area"
     );
 }
