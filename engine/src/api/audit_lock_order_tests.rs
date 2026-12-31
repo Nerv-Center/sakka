@@ -5,11 +5,19 @@
 //! can commit in between and the row must not name the missing account. On
 //! PostgreSQL the row's foreign key also takes a key-share lock on the user's
 //! row; asked for after rows the delete's cascade updates, it deadlocks with
-//! the delete. Each test races the user's request against the delete through
-//! the router, many rounds in both start orders, and fails on a 500 or on a
-//! pair that does not finish. From round to round the second request starts
-//! later, until the first has had the time it takes alone, so the two meet at
-//! every step of the first. They run on either database.
+//! the delete.
+//!
+//! Each test sends the user's request and the delete through the router, many
+//! rounds in both start orders, and fails on a 500 or on a pair that does not
+//! finish. From round to round the second request starts later, until the
+//! first has had the time it takes alone. When the two meet is left to
+//! chance. They run on either database.
+//!
+//! The delete holds the project's lock alone. Only the last steps of an upload
+//! run without that lock, so only the upload can meet the delete inside the
+//! database. The other tests check what each request answers when the other
+//! one comes before it. The fixed order of the locks a media claim takes is
+//! tested in `sakka_db::media::uploads`.
 
 use crate::api::rbac_http_test::{create_test_user, grant_space_role, make_state, seed_space};
 use axum::body::Body;
@@ -156,7 +164,7 @@ impl Race {
 async fn run(label: &str, prepare: impl AsyncFn(&Race, usize, &str, i64, &str) -> Request<Body>) {
     let race = Race::new().await;
     let mut failures = Vec::new();
-    let mut statuses = std::collections::BTreeMap::<u16, usize>::new();
+    let mut statuses = std::collections::BTreeMap::<(&str, u16), usize>::new();
     for (order, own_first) in [("own", true), ("delete", false)] {
         let mut alone = Duration::ZERO;
         for round in ROUNDS..ROUNDS + ALONE {
@@ -183,12 +191,12 @@ async fn run(label: &str, prepare: impl AsyncFn(&Race, usize, &str, i64, &str) -
             let own = prepare(&race, round, order, user, &session).await;
             let delay = alone.mul_f64(round as f64 / (ROUNDS - 1) as f64);
             match race.race(user, own, own_first, delay).await {
-                Ok(status) => *statuses.entry(status.as_u16()).or_default() += 1,
+                Ok(status) => *statuses.entry((order, status.as_u16())).or_default() += 1,
                 Err(failure) => failures.push(format!("{order} first, round {round}: {failure}")),
             }
         }
     }
-    println!("{label}: the user's own request got {statuses:?} (status: pairs)");
+    println!("{label}: the user's own request got {statuses:?} (first, status: pairs)");
     assert!(
         failures.is_empty(),
         "{label}: {} of {} pairs failed:\n{}",
@@ -196,9 +204,18 @@ async fn run(label: &str, prepare: impl AsyncFn(&Race, usize, &str, i64, &str) -
         2 * ROUNDS,
         failures.join("\n")
     );
+    let answered = |first: &str, range: std::ops::Range<u16>| {
+        statuses
+            .keys()
+            .any(|(order, status)| *order == first && range.contains(status))
+    };
     assert!(
-        statuses.keys().any(|status| (200..300).contains(status)),
-        "{label}: the user's own request never succeeded: {statuses:?}"
+        answered("own", 200..300),
+        "{label}: the user's own request never came first: {statuses:?}"
+    );
+    assert!(
+        answered("delete", 400..500),
+        "{label}: the delete never came first: {statuses:?}"
     );
 }
 
@@ -238,8 +255,6 @@ async fn own_media_delete_races_user_delete() {
     .await;
 }
 
-/// The last steps of an upload do not hold the project's lock, which keeps the
-/// other changes to a file and the deletion apart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "slow account-delete race; run with --include-ignored"]
 async fn own_upload_races_user_delete() {
