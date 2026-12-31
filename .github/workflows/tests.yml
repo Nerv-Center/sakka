@@ -1,12 +1,14 @@
-# sakka's Linux tests, for every branch pushed to Codeberg.
+# sakka's tests on Linux and Windows, for every branch pushed to Codeberg.
 #
 # Codeberg pushes a copy of this repository to GitHub, whose runners are free
 # for public repositories. The steps of `just check release` run here through
 # scripts/_ci_step.py, which reads a step's commands and environment from
 # .woodpecker/ and ci/release-check.yml. Left out are the arm64 build, the SBOM
 # and the assembly of the release's image, which no test here reads.
-# check-windows runs the Rust tests and clippy on Windows; no step of the
-# release check does.
+# No step of the release check runs on Windows. Here check-windows runs the Rust
+# tests and clippy there, and test-windows-scripts the tests of the web scripts.
+# Left out on Windows are the PostgreSQL tests, the web and browser tests, which
+# run in a Linux container on a developer's PC too, and the other script tests.
 #
 # main runs everything. Only the hook of `just install hooks` keeps an unchecked
 # main from being pushed, and a clone without it or a merge on Codeberg's web
@@ -27,6 +29,10 @@ permissions:
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # Of nasm-3.02-win64.zip. fetch-nasm and each job that unpacks it check it.
+  NASM_SHA256: 161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7
 
 jobs:
   # Says what the branch changes: `rust` for anything the Rust checks read,
@@ -104,13 +110,42 @@ jobs:
             sleep "$((minutes * 60))"
           done
           python3 scripts/_cargo_snapshot.py prepare
-      # A Windows machine does not find a cache that a Linux container saved.
+      # Every job reads this artifact. The cache only spares the next run the
+      # download: GitHub can remove a cache during a run, and a Windows machine
+      # does not find one that a Linux container saved.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cargo-sources
           path: target/ci-cargo-sources.zip
           if-no-files-found: error
           compression-level: 0
+          retention-days: 1
+
+  # rav1d, the AVIF decoder, assembles part of its code with nasm, which the
+  # Windows machines do not have. A job of its own: without it, the jobs on
+  # Linux still run.
+  fetch-nasm:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: |
+          fetch() {
+            curl -sSfL -o nasm.zip https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip &&
+              echo "$NASM_SHA256 *nasm.zip" | sha256sum -c
+          }
+          for minutes in 1 2 5 10 15; do
+            if fetch; then exit 0; fi
+            echo "Trying again in $minutes minutes"
+            sleep "$((minutes * 60))"
+          done
+          fetch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nasm
+          path: nasm.zip
+          if-no-files-found: error
           retention-days: 1
 
   # The editor's two WASM modules, which the web tests and the frontend use.
@@ -138,11 +173,10 @@ jobs:
       - &trust_checkout
         run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
       - &download_sources
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: target/ci-cargo-sources.zip
-          key: cargo-sources-${{ hashFiles('Cargo.lock', 'scripts/_cargo_snapshot.py') }}
-          fail-on-cache-miss: true
+          name: cargo-sources
+          path: target
       - run: python3 scripts/_ci_step.py ${{ matrix.step }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -237,6 +271,11 @@ jobs:
       # An artifact does not keep the permission to execute a file.
       - run: chmod +x dist/sakka-linux-x86_64
       - run: python3 scripts/_ci_step.py test-browser
+      # Each worker of the tests has a server, which logs into /tmp.
+      - if: ${{ failure() }}
+        run: |
+          mkdir -p web/test-results
+          find /tmp -maxdepth 1 -name 'sakka-e2e-w*.log' -exec cp -t web/test-results {} +
       - if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -312,7 +351,7 @@ jobs:
 
   # Each command builds what it needs on a machine of its own.
   check-windows:
-    needs: [changes, fetch-cargo]
+    needs: [changes, fetch-cargo, fetch-nasm]
     if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
@@ -322,7 +361,8 @@ jobs:
           - _tests.py engine --bin-tests read-access-walk
           - _tests.py engine --bin-tests write-after-cancellation
           - _tests.py engine --bin-tests write-after-revocation
-          - _tests.py engine --bin-tests other
+          - _tests.py engine --bin-tests other --no-s3
+          - _tests.py engine --s3-tests
           - _tests.py no-features
           - _clippy.py
     runs-on: windows-2025
@@ -341,17 +381,15 @@ jobs:
       OPENSSL_STATIC: "1"
     steps:
       - *checkout
+      - *download_sources
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cargo-sources
-          path: target
-      # rav1d, the AVIF decoder, assembles part of its code with nasm.
+          name: nasm
+          path: ${{ runner.temp }}
       - shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          curl -sSfL --retry 5 --retry-all-errors -o nasm.zip \
-            https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip
-          echo "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7 *nasm.zip" | sha256sum -c
+          echo "$NASM_SHA256 *nasm.zip" | sha256sum -c
           python -m zipfile -e nasm.zip .
           cygpath -w "$PWD/nasm-3.02" >> "$GITHUB_PATH"
       - run: rustup component add clippy
@@ -364,6 +402,15 @@ jobs:
         run: python scripts/${{ matrix.command }}
       - if: ${{ !cancelled() }}
         run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
+  test-windows-scripts:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - run: python -W error -m unittest discover -s scripts -p "test_web*.py"
 
   check-postgres:
     needs: [changes, fetch-cargo]

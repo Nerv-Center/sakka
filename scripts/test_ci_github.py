@@ -1,4 +1,5 @@
 """GitHub Actions runs sakka's tests for each pushed branch, on Linux and on Windows."""
+import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,6 +19,8 @@ WORKFLOW = ".github/workflows/tests.yml"
 RUST_JOBS = ("check-rust", "check-postgres")
 # The job that runs the Rust tests and clippy on Windows, without a container.
 WINDOWS_JOB = "check-windows"
+# Also on Windows, without the build tools and the dependencies.
+WINDOWS_SCRIPTS_JOB = "test-windows-scripts"
 CARGO_JOBS = ("build-editor", "build-release", *RUST_JOBS)
 # The jobs that run for every change but one to documentation.
 CODE_JOBS = ("build-editor", "build-web", "build-release", "test-web", "test-browser")
@@ -70,14 +73,16 @@ class GitHubActionsTests(unittest.TestCase):
                     _ci_step.prepare(ROOT, step)
                 ran.append(step)
         self.assertCountEqual([name for name in CHECKS if name not in NOT_HERE], ran)
-        self.assertEqual({"changes", "fetch-cargo", WINDOWS_JOB, *STEP_JOBS}, set(self.jobs))
+        self.assertEqual({"changes", "fetch-cargo", "fetch-nasm", WINDOWS_JOB, WINDOWS_SCRIPTS_JOB, *STEP_JOBS}, set(self.jobs))
 
     def test_windows_runs_every_rust_test_that_needs_no_postgres_and_clippy(self):
         job = self.jobs[WINDOWS_JOB]
         self.assertEqual("false", job["strategy"]["fail-fast"])
         self.assertIn("python scripts/${{ matrix.command }}", [step.get("run") for step in job["steps"]])
-        tests = ["engine --no-bin-tests", *(f"engine --bin-tests {group}" for group in (*BIN_TEST_GROUPS, OTHER_BIN_TESTS)),
-                 "no-features"]
+        # The tests with the s3 feature need two more builds, so the group that
+        # otherwise includes them runs without them.
+        tests = ["engine --no-bin-tests", *(f"engine --bin-tests {group}" for group in BIN_TEST_GROUPS),
+                 f"engine --bin-tests {OTHER_BIN_TESTS} --no-s3", "engine --s3-tests", "no-features"]
         for arguments in tests:
             parse_arguments(arguments.split())
         self.assertCountEqual([*(f"_tests.py {arguments}" for arguments in tests), "_clippy.py"],
@@ -86,17 +91,53 @@ class GitHubActionsTests(unittest.TestCase):
         # to one worker for a CI run elsewhere.
         self.assertGreater(int(job["env"]["RUST_TEST_THREADS"]), 1)
 
-    def test_windows_gets_the_dependencies_the_fetch_job_has(self):
-        # A Windows machine does not find a cache that a Linux container saved.
-        upload = next(step for step in self.jobs["fetch-cargo"]["steps"]
-                      if step.get("uses", "").startswith("actions/upload-artifact@"))
+    def uploaded(self, job: str) -> dict:
+        """The `with` of the one artifact a job always uploads."""
+        upload, = (step for step in self.jobs[job]["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
         self.assertNotIn("if", upload)
-        self.assertEqual((ARCHIVE.as_posix(), "error"), (upload["with"]["path"], upload["with"]["if-no-files-found"]))
+        self.assertEqual("error", upload["with"]["if-no-files-found"])
+        return upload["with"]
+
+    def downloaded(self, job: str) -> dict[str, str]:
+        return {step["with"]["name"]: step["with"]["path"] for step in self.jobs[job]["steps"]
+                if step.get("uses", "").startswith("actions/download-artifact@")}
+
+    def run_with_stubs(self, folder: str, script: str, stubs: str = "") -> int:
+        """Run a step's script as GitHub does, with Python and cygpath replaced."""
+        stubs += 'python() { echo "$*" >> calls; }\ncygpath() { echo nasm; }\nsleep() { :; }\n'
+        script = f"RUNNER_TEMP=. GITHUB_PATH=path NASM_SHA256={hashlib.sha256(b'good').hexdigest()}\n{stubs}{script}"
+        return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, capture_output=True).returncode
+
+    def test_windows_restores_the_dependencies_and_uses_only_the_pinned_nasm(self):
+        self.assertRegex(self.workflow["env"]["NASM_SHA256"], r"^[0-9a-f]{64}$")
         job = self.jobs[WINDOWS_JOB]
-        self.assertEqual(["changes", "fetch-cargo"], job["needs"])
-        download = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/download-artifact@"))
-        self.assertEqual({"name": upload["with"]["name"], "path": ARCHIVE.parent.as_posix()}, download["with"])
+        self.assertEqual(["changes", "fetch-cargo", "fetch-nasm"], job["needs"])
+        self.assertEqual("${{ runner.temp }}", self.downloaded(WINDOWS_JOB)[self.uploaded("fetch-nasm")["name"]])
         self.assertIn("python scripts/_cargo_snapshot.py restore", [step.get("run") for step in job["steps"]])
+        unpack = next(step for step in job["steps"] if "nasm" in step.get("run", ""))
+        self.assertEqual("bash", unpack["shell"])
+        for content, passes in ((b"good", True), (b"bad", False)):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "nasm.zip").write_bytes(content)
+                self.assertEqual(passes, self.run_with_stubs(folder, unpack["run"]) == 0)
+                self.assertEqual((passes, passes), ((Path(folder) / "calls").exists(), (Path(folder) / "path").exists()))
+
+    def test_a_failed_or_wrong_download_of_nasm_is_tried_again(self):
+        fetch = next(step["run"] for step in self.jobs["fetch-nasm"]["steps"] if "curl" in step.get("run", ""))
+        # curl fails first, then gets a wrong file, then the right one or never.
+        for right, passes in ((3, True), (99, False)):
+            with self.subTest(right=right), tempfile.TemporaryDirectory() as folder:
+                curl = ('curl() { echo >> tries; n=$(wc -l < tries); [ "$n" -gt 1 ] || return 22\n'
+                        f'if [ "$n" -ge {right} ]; then printf good > nasm.zip; else printf bad > nasm.zip; fi; }}\n')
+                self.assertEqual(passes, self.run_with_stubs(folder, fetch, curl) == 0)
+                self.assertEqual(3 if passes else 6, len((Path(folder) / "tries").read_text().splitlines()))
+
+    def test_windows_runs_the_tests_of_the_web_scripts(self):
+        # One of them runs only on Windows: a junction in web/node_modules.
+        job = self.jobs[WINDOWS_SCRIPTS_JOB]
+        self.assertEqual(self.jobs[WINDOWS_JOB]["runs-on"], job["runs-on"])
+        self.assertIn('python -W error -m unittest discover -s scripts -p "test_web*.py"', [step.get("run") for step in job["steps"]])
+        self.assertIn("sys.platform == 'win32'", (ROOT / "scripts/test_web_cli.py").read_text(encoding="utf-8"))
 
     def test_a_failed_browser_test_leaves_its_report_for_a_few_days(self):
         report = self.release_steps()["test-browser"]["environment"]["PLAYWRIGHT_JSON_OUTPUT_FILE"]
@@ -110,6 +151,20 @@ class GitHubActionsTests(unittest.TestCase):
                 self.assertLessEqual(int(step["with"]["retention-days"]), 5)
                 # The folder of the browser tests' report starts with a dot.
                 self.assertEqual("true", step["with"]["include-hidden-files"])
+
+    def test_a_failed_browser_test_leaves_the_logs_of_its_servers(self):
+        fixture = (ROOT / "web/e2e/fixtures.ts").read_text(encoding="utf-8")
+        self.assertIn("join(tmpdir(), `sakka-e2e-w${workerIndex}.log`)", fixture)
+        copy = self.jobs["test-browser"]["steps"][-2]
+        self.assertEqual("${{ failure() }}", copy["if"])
+        for names in (("sakka-e2e-w0.log", "sakka-e2e-w1.log"), ()):
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "tmp").mkdir()
+                for name in names:
+                    (root / "tmp" / name).write_text("log", encoding="utf-8")
+                subprocess.run(["sh", "-ec", copy["run"].replace("/tmp", "tmp")], cwd=root, check=True, capture_output=True)
+                self.assertEqual(sorted(names), sorted(path.name for path in (root / "web/test-results").iterdir()))
 
     def test_the_steps_that_name_a_database_run_beside_the_server_codeberg_uses(self):
         woodpecker = load(".woodpecker/postgres.yml")
@@ -149,8 +204,9 @@ class GitHubActionsTests(unittest.TestCase):
                             ("test-browser", dict.fromkeys(binaries, "dist"))):
             with self.subTest(job=name):
                 job = self.jobs[name]
-                self.assertEqual(reads, {step["with"]["name"]: step["with"]["path"] for step in job["steps"]
-                                         if step.get("uses", "").startswith("actions/download-artifact@")})
+                downloads = self.downloaded(name)
+                downloads.pop(self.uploaded("fetch-cargo")["name"], None)
+                self.assertEqual(reads, downloads)
                 self.assertLessEqual({built[artifact][0] for artifact in reads}, set(job["needs"]))
         # An artifact does not keep the permission to execute a file.
         runs = [step.get("run") for step in self.jobs["test-browser"]["steps"]]
@@ -181,12 +237,16 @@ class GitHubActionsTests(unittest.TestCase):
         self.assertEqual(ARCHIVE.as_posix(), cache["with"]["path"])
         self.assertIn("'Cargo.lock'", cache["with"]["key"])
         self.assertEqual(f"steps.{cache['id']}.outputs.cache-hit != 'true'", self.fetch_step()["if"])
-        for name in CARGO_JOBS:
+        # The cache only spares the next run the download. A job reads the
+        # artifact: GitHub can remove a cache during a run, and a Windows
+        # machine does not find one that a Linux container saved.
+        upload = self.uploaded("fetch-cargo")
+        self.assertEqual(ARCHIVE.as_posix(), upload["path"])
+        for name in (*CARGO_JOBS, WINDOWS_JOB):
             with self.subTest(job=name):
-                steps = self.jobs[name]["steps"]
                 self.assertEqual(["changes", "fetch-cargo"], self.jobs[name]["needs"][:2])
-                download = next(step for step in steps if step.get("uses", "").startswith("actions/cache/restore@"))
-                self.assertEqual({**cache["with"], "fail-on-cache-miss": "true"}, download["with"])
+                self.assertEqual(ARCHIVE.parent.as_posix(), self.downloaded(name)[upload["name"]])
+        self.assertEqual(1, str(self.jobs).count("actions/cache"))
 
     def fetch_step(self) -> dict:
         return next(step for step in self.jobs["fetch-cargo"]["steps"] if "_cargo_snapshot.py prepare" in step.get("run", ""))
@@ -205,7 +265,7 @@ class GitHubActionsTests(unittest.TestCase):
                 self.assertEqual(6 if expected else failures + 1, len(calls))
 
     def test_a_job_runs_only_for_a_change_to_its_inputs(self):
-        for name in (*RUST_JOBS, WINDOWS_JOB):
+        for name in (*RUST_JOBS, "fetch-nasm", WINDOWS_JOB, WINDOWS_SCRIPTS_JOB):
             self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs[name]["if"])
         for name in ("fetch-cargo", *CODE_JOBS):
             self.assertEqual("needs.changes.outputs.code == 'true'", self.jobs[name]["if"])
