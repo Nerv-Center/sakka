@@ -250,6 +250,85 @@ async fn build_lock_compression_withdrawal() {
     withdrawal("build-compress").await;
 }
 
+#[tokio::test]
+async fn build_lock_reuses_navigation_and_refreshes_on_retry() {
+    let (tmp, pool, actor, first) = fixture().await;
+    let project = tmp.path();
+    let post_template = project.join("themes/vanilla-base/post.html");
+    let original = fs::read_to_string(&post_template).unwrap();
+    let (body, end) = original.rsplit_once("{% endblock %}").unwrap();
+    let marker = "{% for item in recent_posts %}<span>recent:{{ item.title }}</span>{% endfor %}";
+    fs::write(
+        post_template,
+        format!("{body}{marker}{{% endblock %}}{end}"),
+    )
+    .unwrap();
+
+    let archive = project.join("content/news/archive");
+    fs::create_dir(&archive).unwrap();
+    fs::write(
+        archive.join("survivor.typ"),
+        "---\ntitle='Survivor'\ndate='2026-10-28'\n---\nSurvivor body",
+    )
+    .unwrap();
+    legacy(project, &pool, "News").await;
+    publish(project, &pool, &actor, &first).await;
+    let (status, before) = page(project, "legacy").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(before.contains("recent:Captured A"));
+    let state = sakka_db::post_documents::get_document(&pool, &actor.reader(), &first.post_id)
+        .await
+        .unwrap();
+
+    let output = project.join("public");
+    let previous = Snapshot::open(&output).unwrap();
+    let queue = BuildQueue::new(project.into(), output.clone(), pool.clone());
+    let reuse_key = format!("{}:news", project.display());
+    let (mut first_reuse, pass) = install("build-article-reuse", &reuse_key);
+    pass.send(()).unwrap();
+    let (cards, draw) = install("build-cards", &project.to_string_lossy());
+    let build = tokio::spawn({
+        let queue = queue.clone();
+        async move { queue.build().await }
+    });
+    timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
+    let progress = timeout(Duration::from_secs(1), async {
+        let _writer = recovery::acquire(project, &pool).await.unwrap();
+        sakka_db::publications::posts::enqueue_unpublish(
+            &pool,
+            actor.grant(),
+            &first.post_id,
+            state.live_version.unwrap(),
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .await
+        .unwrap();
+    })
+    .await;
+    let (mut retry_reuse, pass) = install("build-article-reuse", &reuse_key);
+    pass.send(()).unwrap();
+    let (retry, render) = install("build-pages", &project.to_string_lossy());
+    draw.send(()).unwrap();
+    if progress.is_ok() {
+        timeout(HANG_LIMIT, retry).await.unwrap().unwrap();
+        assert_eq!(Snapshot::open(&output).unwrap().path(), previous.path());
+        render.send(()).unwrap();
+    } else {
+        drop(render);
+    }
+    timeout(HANG_LIMIT, build).await.unwrap().unwrap().unwrap();
+    progress.expect("withdrawal blocked at build-cards");
+    assert!(first_reuse.try_recv().is_ok());
+    assert!(retry_reuse.try_recv().is_ok());
+    assert_eq!(queue.attempts(), 2);
+    assert_eq!(page(project, "entry").await.0, StatusCode::NOT_FOUND);
+    let (status, after) = page(project, "legacy").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!after.contains("recent:Captured A"));
+    assert!(after.contains("recent:Survivor"));
+    assert_eq!(counts(project), Default::default());
+}
+
 async fn withdrawal(flow: &'static str) {
     let (tmp, pool, actor, first) = fixture().await;
     let project = tmp.path();

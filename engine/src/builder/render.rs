@@ -479,6 +479,25 @@ pub(super) fn render_pages(
         std::fs::write(space_dir.join("feed.xml"), space_feed)?;
 
         // Category pages (paginated)
+        let articles = (!synchronous).then(|| templates.articles_for_space(&graph, sub_id));
+        #[cfg(all(test, feature = "serve"))]
+        let articles = articles.map(|render| {
+            let renders = std::cell::Cell::new(0);
+            move |content_id| -> Result<String> {
+                let html = render(content_id)?;
+                let count = renders.get() + 1;
+                renders.set(count);
+                if count == 2
+                    && let Some(runtime) = runtime
+                {
+                    runtime.block_on(crate::api::auth::credential_race_tests::pause(
+                        "build-article-reuse",
+                        &format!("{}:{}", project_dir.display(), space_data.slug),
+                    ));
+                }
+                Ok(html)
+            }
+        });
         for (cat_id, cat_data) in graph.categories_of(sub_id) {
             let cat_dir = space_dir.join(&cat_data.slug);
             std::fs::create_dir_all(&cat_dir)?;
@@ -521,7 +540,10 @@ pub(super) fn render_pages(
                     space_data.slug, cat_data.slug, content_data.slug
                 );
                 let post_path = format!("{}/{}", cat_path, content_data.slug);
-                let post_html = pages::render_post_page(&templates, &graph, content_id)?;
+                let post_html = match &articles {
+                    Some(render) => render(content_id)?,
+                    None => pages::render_post_page(&templates, &graph, content_id)?,
+                };
                 std::fs::write(
                     post_dir.join("index.html"),
                     bar(&post_html, Some(&edit), None, &post_path),
