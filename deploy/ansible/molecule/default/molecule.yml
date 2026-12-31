@@ -21,7 +21,7 @@ platforms:
     image: quay.io/almalinuxorg/10-init:latest
     pre_build_image: true
     privileged: true
-    systemd: true
+    systemd: "true"
     command: /usr/sbin/init
     capabilities:
       - SYS_ADMIN
