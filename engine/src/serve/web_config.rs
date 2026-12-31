@@ -31,7 +31,8 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(150);
 const CONNECTION_LIMIT: usize = 4096;
 /// How long a shutdown waits for open connections before it drops them. Longer
 /// than the [`ROUTE_TIMEOUT`] in which every request ends from then on, so its
-/// answer is still sent. An event stream never ends by itself.
+/// answer is still sent. A slow download does not end by itself. Containers get
+/// 40 seconds to stop, in the README and in `sakka.container.j2`.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// The shared limit leaves room for uploads and work on stored files, which

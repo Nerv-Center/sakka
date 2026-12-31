@@ -36,6 +36,22 @@ async fn emit_broadcasts_job_state_to_subscribers() {
     assert_eq!(ev.progress, 100);
 }
 
+#[tokio::test]
+async fn an_event_stream_ends_when_the_server_stops() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let session = create_session(&state.pool, "admin", sakka_db::users::Role::Admin).await;
+    let stream = crate::api::router(state.clone())
+        .oneshot(get_req("/admin/baitai/events", Some(&session)))
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), StatusCode::OK);
+    state.upload_stop.send_replace(true);
+    let limit = std::time::Duration::from_secs(10);
+    let rest = tokio::time::timeout(limit, axum::body::to_bytes(stream.into_body(), 1 << 16)).await;
+    assert!(rest.is_ok(), "still open {limit:?} after the stop");
+}
+
 /// Create a user + session and return the raw session token.
 async fn create_session(
     pool: &sakka_db::Pool,

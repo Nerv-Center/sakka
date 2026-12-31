@@ -196,8 +196,8 @@ pub struct AppState {
     /// Bounds the media uploads of people, held from the first byte of the
     /// body to the end of the request.
     pub(crate) upload_slots: Arc<UploadSlots>,
-    /// True once the server shuts down, which ends uploads still sending and
-    /// limits how long requests for work on stored files wait for an answer.
+    /// True once the server shuts down, which ends event streams and uploads
+    /// still sending, and limits how long requests for work on stored files wait for an answer.
     pub(crate) upload_stop: tokio::sync::watch::Sender<bool>,
     /// The files being renamed. No post that names one is queued for publication.
     pub(crate) media_renames: Arc<crate::media_renames::MediaRenames>,
