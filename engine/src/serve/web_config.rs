@@ -28,7 +28,7 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(150);
 /// How many connections may be open, event streams and WebSockets included.
 /// Behind a proxy every response that a reader is still loading holds one, and
 /// at the limit all other readers wait.
-const CONNECTION_LIMIT: usize = 4096;
+pub(super) const CONNECTION_LIMIT: usize = 4096;
 /// How long a shutdown waits for open connections before it drops them. Longer
 /// than the [`ROUTE_TIMEOUT`] in which every request ends from then on, so its
 /// answer is still sent. A slow download does not end by itself. Containers get

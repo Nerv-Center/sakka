@@ -70,6 +70,8 @@ mod bootstrap;
 mod cors;
 mod handlers;
 pub(crate) mod media_sources;
+#[cfg(target_os = "linux")]
+mod open_files;
 mod policy;
 mod preview_slots;
 mod state;

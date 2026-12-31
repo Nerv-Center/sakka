@@ -156,6 +156,8 @@ pub fn run(
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+    #[cfg(target_os = "linux")]
+    super::open_files::raise_limit();
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
