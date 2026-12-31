@@ -6,6 +6,7 @@ mod listing_storages;
 mod listing_usage;
 mod refused_visibility;
 mod revocation;
+pub(super) mod taken_over;
 mod usage_access;
 mod usage_drafts;
 mod usage_scan;

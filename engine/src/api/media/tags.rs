@@ -441,6 +441,8 @@ async fn set_media_tags_owned(
     )
     .await?;
     claim.storage_confirmed();
+    #[cfg(test)]
+    crate::api::auth::credential_race_tests::pause("media-tags-final", &auth_user.username).await;
     let (mut tx, _) = claim.begin_naming(Some(auth_user.id)).await?;
     let rejection = super::operations::refusal(
         sakka_db::media::uploads::authorize_mutation(
