@@ -1,10 +1,10 @@
 import { expect, runSqlite, test, type Page, workerServer } from './fixtures'
-import { apiFetch, deleteMedia, png } from './_helpers'
+import { apiFetch, chooseMediaFiles, deleteMedia, png } from './_helpers'
 
 async function upload(page: Page, filename: string) {
   await page.getByRole('button', { name: 'Upload' }).click()
   const response = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
-  await page.locator('input[type=file]').setInputFiles({ name: filename, mimeType: 'image/png', buffer: png(4, 4) })
+  await chooseMediaFiles(page, { name: filename, mimeType: 'image/png', buffer: png(4, 4) })
   expect((await response).ok()).toBe(true)
   await page.reload()
   await page.locator('.media-card', { hasText: filename }).click()

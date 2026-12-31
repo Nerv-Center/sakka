@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures'
-import { deleteMedia, png } from './_helpers'
+import { chooseMediaFiles, deleteMedia, png } from './_helpers'
 
 /** Upload a file via the hidden input and wait for it to appear in the grid. */
 async function uploadFile(page: Page, name: string) {
@@ -9,9 +9,8 @@ async function uploadFile(page: Page, name: string) {
     await page.getByRole('button', { name: 'Upload' }).click()
     await expect(uploadPanel).toBeVisible()
   }
-  const fileInput = page.locator('input[type="file"]')
   const uploadResponse = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
-  await fileInput.setInputFiles({ name, mimeType: 'image/png', buffer: png(4, 4) })
+  await chooseMediaFiles(page, { name, mimeType: 'image/png', buffer: png(4, 4) })
   const resp = await uploadResponse
   if (!resp.ok()) {
     const body = await resp.text().catch(() => '')
