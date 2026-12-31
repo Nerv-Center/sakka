@@ -19,8 +19,8 @@ class RunnerTests(unittest.TestCase):
         with patch('_check_release.run_pipeline', return_value=7) as runner:
             self.assertEqual(7, run_woodpecker(['woodpecker', 'exec'], Path('source'), pipeline, {}))
         command, _, log, deadline, _ = runner.call_args.args
-        self.assertEqual(['--timeout', '3h', str(pipeline)], command[-3:])
-        self.assertEqual(3 * 3600 + 30, deadline)
+        self.assertEqual(['--timeout', '4h', str(pipeline)], command[-3:])
+        self.assertEqual(4 * 3600 + 30, deadline)
         self.assertEqual(Path('evidence/pipeline.log'), log)
 
     def test_exit_status_and_timeout_are_not_success(self):

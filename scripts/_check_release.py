@@ -89,8 +89,8 @@ def run_pipeline(command: list[str], cwd: Path, log: Path, timeout: float, env=N
 
 
 def run_woodpecker(command: list[str], source: Path, pipeline: Path, env: dict[str, str]) -> int:
-    # The full local check can reach two hours during the first release build.
-    hours = 3
+    # Under two hours on an idle machine, over three when other builds share it.
+    hours = 4
     # Give Woodpecker time to stop its containers before terminating the process group.
     return run_pipeline([*command, '--timeout', f'{hours}h', str(pipeline)], source,
                         pipeline.parent / 'pipeline.log', hours * 3600 + 30, env)
