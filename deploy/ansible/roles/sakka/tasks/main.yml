@@ -101,9 +101,34 @@
   ansible.builtin.set_fact:
     sakka_should_generate_token: >-
       {{
-        (sakka_regenerate_api_token or (not sakka_secrets_stat.stat.exists))
+        (sakka_regenerate_api_token | bool or (not sakka_secrets_stat.stat.exists))
         and (not sakka_skip_runtime | default(false))
       }}
+
+# Before the unit is written: only a Sakka that was already installed is stopped
+# and started again for a new token.
+- name: Look for the unit of an installed Sakka
+  ansible.builtin.stat:
+    path: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
+  register: sakka_unit_stat
+
+- name: Render sakka.container Quadlet
+  ansible.builtin.template:
+    src: sakka.container.j2
+    dest: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - sakka systemd reload
+    - sakka restart
+
+# Quadlet generates the .service unit on daemon-reload. Force the
+# reload now so the next task can `start` the freshly-generated unit
+# without waiting for the handler to fire at end-of-play.
+- name: Force systemd to materialise Quadlet-generated units
+  ansible.builtin.systemd:
+    daemon_reload: true
 
 # Run `sakka token generate` inside a one-shot container. The binary
 # loads sakka.toml, generates a 48-char alphanumeric token, hashes it
@@ -114,11 +139,6 @@
 # The container gives the site to its own user, so a running Sakka would lose
 # access to it. Sakka also reads the hash only when it starts, and would keep
 # accepting the old token.
-- name: Look for the unit of an installed Sakka
-  ansible.builtin.stat:
-    path: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
-  register: sakka_unit_stat
-
 - name: Generate api_token
   when: sakka_should_generate_token
   block:
@@ -139,46 +159,30 @@
           token generate
       register: sakka_token_generate
       changed_when: true
+
+    # Before Sakka starts again: if the start fails, the run stops there, and
+    # nothing else has the token.
+    - name: Surface the raw api_token to the operator (visible exactly once)
+      when: not ansible_check_mode
+      ansible.builtin.debug:
+        msg: |-
+          ───────────────────────────────────────────────────────────────────
+          Sakka api_token for {{ inventory_hostname }} ({{ sakka_instance }}):
+
+          {{ (sakka_token_generate.stdout_lines | select('match', '^  [A-Za-z0-9]{48}$') | first | trim) }}
+
+          Save this NOW — sakka stored only the argon2id hash; the raw value
+          cannot be recovered. Send it as `Authorization: Bearer <token>`.
+          It works only for requests from inside the container. Automation
+          from outside needs an administrator's API token, made after
+          signing in with a second factor.
+          ───────────────────────────────────────────────────────────────────
   always:
     - name: Start Sakka again
       when: sakka_unit_stat.stat.exists
       ansible.builtin.systemd:
         name: "sakka-{{ sakka_instance }}.service"
         state: started
-
-- name: Surface the raw api_token to the operator (visible exactly once)
-  when: sakka_should_generate_token
-  ansible.builtin.debug:
-    msg: |-
-      ───────────────────────────────────────────────────────────────────
-      Sakka api_token for {{ inventory_hostname }} ({{ sakka_instance }}):
-
-      {{ (sakka_token_generate.stdout_lines | select('match', '^  [A-Za-z0-9]{48}$') | first | trim) }}
-
-      Save this NOW — sakka stored only the argon2id hash; the raw value
-      cannot be recovered. Send it as `Authorization: Bearer <token>`.
-      It works only for requests from inside the container. Automation
-      from outside needs an administrator's API token, made after
-      signing in with a second factor.
-      ───────────────────────────────────────────────────────────────────
-
-- name: Render sakka.container Quadlet
-  ansible.builtin.template:
-    src: sakka.container.j2
-    dest: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
-    owner: root
-    group: root
-    mode: "0644"
-  notify:
-    - sakka systemd reload
-    - sakka restart
-
-# Quadlet generates the .service unit on daemon-reload. Force the
-# reload now so the next task can `start` the freshly-generated unit
-# without waiting for the handler to fire at end-of-play.
-- name: Force systemd to materialise Quadlet-generated units
-  ansible.builtin.systemd:
-    daemon_reload: true
 
 - name: Ensure sakka service is started and enabled
   ansible.builtin.systemd:

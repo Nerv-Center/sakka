@@ -23,8 +23,9 @@ sakka_container_ids: "2147483647:2147483648"
 # By default a fresh deploy generates a new api_token (the "ignite key")
 # and emits the raw value to ansible's stdout exactly once. Subsequent
 # applies leave the existing hash alone — flip this to true to force
-# rotation (the next apply stops Sakka for a moment and emits a new raw
-# token; the old one stops working).
+# rotation. The next apply then emits a new raw token, and the old one stops
+# working. The site is down meanwhile: up to 40 seconds for open requests, and
+# the time Podman needs to change the owner of all the site's files.
 sakka_regenerate_api_token: false
 
 # Optional sakka.toml overrides — defaults match the scaffold.
