@@ -7,7 +7,7 @@ import unittest
 import yaml
 
 import _ci_step
-from _cargo_snapshot import ARCHIVE
+from _cargo_snapshot import ARCHIVE, FETCH_MINUTES
 from _ci_pipeline import CHECKS, RELEASE_CHECK_PATH
 from _editor_syntax import PARSER, POST_FILE
 from _tests import BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
@@ -191,18 +191,9 @@ class GitHubActionsTests(unittest.TestCase):
     def fetch_step(self) -> dict:
         return next(step for step in self.jobs["fetch-cargo"]["steps"] if "_cargo_snapshot.py prepare" in step.get("run", ""))
 
-    def test_a_failed_fetch_is_tried_again(self):
-        command = self.fetch_step()["run"]
-        for failures, expected in ((0, 0), (2, 0), (99, 1)):
-            with self.subTest(failures=failures), tempfile.TemporaryDirectory() as folder:
-                # python3 fails the given number of times; sleep returns at once.
-                stubs = ('python3() { echo "$*" >> calls; [ "$(wc -l < calls)" -gt ' + str(failures) + ' ]; }\n'
-                         'sleep() { :; }\n')
-                result = subprocess.run(["sh", "-ec", stubs + command], cwd=folder, capture_output=True)
-                calls = (Path(folder) / "calls").read_text(encoding="utf-8").splitlines()
-                self.assertEqual(expected, result.returncode)
-                self.assertEqual({"scripts/_cargo_snapshot.py prepare"}, set(calls))
-                self.assertEqual(6 if expected else failures + 1, len(calls))
+    def test_the_fetch_has_time_for_all_its_attempts(self):
+        self.assertEqual("python3 scripts/_cargo_snapshot.py prepare", self.fetch_step()["run"])
+        self.assertLess(FETCH_MINUTES + 15, int(self.jobs["fetch-cargo"]["timeout-minutes"]))
 
     def test_a_job_runs_only_for_a_change_to_its_inputs(self):
         for name in (*RUST_JOBS, WINDOWS_JOB):
