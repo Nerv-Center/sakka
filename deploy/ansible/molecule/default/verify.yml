@@ -32,6 +32,21 @@
         cmd: "grep -Fx 'trusted_proxies = [\"{{ sakka_network_gateway }}\"]' {{ sakka_state_dir }}/site/sakka.toml"
       changed_when: false
 
+    # With root as the owner Sakka could not write until its next restart.
+    - name: Read the owners of the site
+      ansible.builtin.stat:
+        path: "{{ sakka_state_dir }}/site{{ item }}"
+      loop: ["", /sakka.toml]
+      register: site_files
+
+    - name: Assert the site still belongs to the container's user
+      ansible.builtin.assert:
+        that: item.stat.uid == 12345
+        fail_msg: "{{ item.stat.path }} belongs to {{ item.stat.uid }}"
+      loop: "{{ site_files.results }}"
+      loop_control:
+        label: "{{ item.stat.path }}"
+
     - name: Podman has user IDs for UserNS=auto
       ansible.builtin.command:
         argv: [grep, -c, "^containers:", "{{ item }}"]

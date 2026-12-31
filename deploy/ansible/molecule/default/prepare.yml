@@ -1,0 +1,21 @@
+---
+- name: Prepare — a site that a container has already used
+  hosts: all
+  # See note in converge.yml — molecule's podman connection is already root.
+  tasks:
+    # The unit's volume option `U` gives the site to the container's user.
+    - name: Site folder that belongs to the container's user
+      ansible.builtin.file:
+        path: /var/lib/sakka/default/site
+        state: directory
+        owner: "12345"
+        group: "12345"
+        mode: "0755"
+
+    - name: Settings file that belongs to the container's user
+      ansible.builtin.copy:
+        dest: /var/lib/sakka/default/site/sakka.toml
+        content: ""
+        owner: "12345"
+        group: "12345"
+        mode: "0644"
