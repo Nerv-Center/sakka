@@ -8,7 +8,8 @@ written once.
     python3 scripts/_ci_step.py check-clippy
 
 Like Woodpecker, it runs the commands in one shell at the repository root and
-stops at the first that fails. The step sees the event of a release, `tag`. Its
+stops at the first that fails. The step sees the event of a release, `tag`, and
+CI=woodpecker, which tells scripts/_web.py that it is in the image already. Its
 image, its services and the steps it depends on are left to the caller. A step
 that uses a secret, a plugin, Woodpecker's ${...} substitution or another of
 Woodpecker's CI_ variables is refused.
@@ -63,7 +64,7 @@ def prepare(root: Path, name: str) -> tuple[str, dict[str, str]]:
     if unset:
         raise ValueError(f"{name} uses variables that only Woodpecker sets: {', '.join(sorted(unset))}")
     script = "\n".join(f"echo {shlex.quote('+ ' + command)}\n{command}" for command in commands)
-    return script, {"CI_PIPELINE_EVENT": "tag", **environment}
+    return script, {"CI": "woodpecker", "CI_PIPELINE_EVENT": "tag", **environment}
 
 
 def run(root: Path, name: str) -> int:
