@@ -103,7 +103,10 @@ export function useBaitaiQueue() {
     if (reconcileTimer !== null && reconcileCadence === cadence) return
     stopReconcile()
     reconcileCadence = cadence
-    reconcileTimer = setInterval(() => { void refresh() }, cadence)
+    reconcileTimer = setInterval(() => {
+      void refresh()
+      startEvents()
+    }, cadence)
   }
 
   /** Coalesce rapid status-change events into a single list refetch. */
@@ -137,8 +140,10 @@ export function useBaitaiQueue() {
       try { applyEvent(JSON.parse(e.data as string) as BaitaiEvent) } catch { /* ignore malformed */ }
     }
     es.onerror = () => {
-      // The browser auto-reconnects; until it does, reconcile slowly so the
-      // queue doesn't go stale.
+      // The browser opens a lost connection again, but gives up when the server
+      // answers with an error, as a proxy does while Sakka restarts. The next
+      // reconcile then opens a new one.
+      if (es?.readyState === EventSource.CLOSED) es = null
       connected.value = false
       startReconcile()
     }
