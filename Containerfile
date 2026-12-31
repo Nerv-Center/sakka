@@ -17,7 +17,7 @@
 #   mkdir -p dist && cp target/release/sakka dist/sakka-linux-x86_64
 #   just tinymist --output dist/tinymist-sakka-linux-x86_64
 #   podman build --build-arg MEDIA_TOOLS=true -t sakka .
-#   podman run -v ./mysite:/site:Z -p 4444:4444 sakka
+#   podman run --stop-timeout 40 -v ./mysite:/site:Z -p 4444:4444 sakka
 #
 # Local multi-arch build (requires buildx + QEMU emulation set up):
 #

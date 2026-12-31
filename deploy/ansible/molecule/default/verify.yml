@@ -83,6 +83,11 @@
           - "'Requires=sakka-network.service' in quadlet_units.stdout"
         fail_msg: "{{ quadlet_units.stdout }}"
 
+    - name: Assert open requests get time to finish when the container stops
+      ansible.builtin.assert:
+        that: quadlet_units.stdout is search('--stop-timeout[ =]40 ')
+        fail_msg: "{{ quadlet_units.stdout }}"
+
     - name: Caddyfile validates against caddy itself
       ansible.builtin.command:
         cmd: caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
