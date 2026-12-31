@@ -86,6 +86,11 @@ fn theme_files() -> [(String, String); 3] {
 /// have: its valid request is not found there either.
 const NOT_RESTORED: &str = "/build/{id}";
 
+/// The route that counts the posts of a category and refuses when its folder
+/// holds anything else. The written files are such, so its valid request has
+/// to be refused for them.
+const COUNTS_POSTS: &str = "/spaces/{space}/categories/{slug}/deletion/count";
+
 /// What the hostile names point at.
 struct Targets {
     folders: Vec<PathBuf>,
@@ -200,6 +205,15 @@ fn shows_contents(reply: &Reply) -> bool {
     let mut headers = reply.headers.values().map(|value| value.as_bytes());
     reply.text().contains(CONTENTS)
         || headers.any(|value| String::from_utf8_lossy(value).contains(CONTENTS))
+}
+
+/// Whether `reply` to the valid request of `route` shows that the request
+/// reached its files, beside the written ones.
+fn is_answered(route: &str, reply: &Reply) -> bool {
+    if route == COUNTS_POSTS {
+        return reply.status == StatusCode::CONFLICT && reply.text().contains("non-post files");
+    }
+    reply.status.is_success()
 }
 
 /// What is wrong with `reply` to a hostile name, given the reply to the
@@ -329,7 +343,7 @@ async fn walk(shard: usize) -> (Vec<String>, Vec<String>) {
             continue;
         }
         match get(&world, actor, &request.uri, site).await {
-            Ok(valid) if valid.status.is_success() => {}
+            Ok(valid) if is_answered(fixture.route, &valid) => {}
             Ok(valid) => failed.push(format!(
                 "GET {} valid request: answered {}",
                 request.route, valid.status
