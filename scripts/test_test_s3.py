@@ -43,6 +43,14 @@ class TestS3Runs(unittest.TestCase):
         self.assertEqual(self.run_tests(101)[0], 101)
         self.assertEqual(self.run_tests(0, 101)[0], 101)
 
+    def test_the_s3_options_apply_only_to_an_engine_run_that_has_such_tests(self):
+        for arguments in ("postgres --s3-tests", "no-features --s3-tests", "all --no-s3", "engine --s3-tests --no-s3",
+                          "postgres --bin-tests other --no-s3", "engine --bin-tests read-access-walk --no-s3",
+                          "engine --no-bin-tests --no-s3"):
+            with self.subTest(arguments=arguments), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stopped:
+                _tests.parse_arguments(arguments.split())
+            self.assertEqual(stopped.exception.code, 2)
+
     def test_every_engine_test_that_needs_the_feature_is_in_the_module_that_is_run(self):
         # `cfg!(...)` is a value in code every build has, not a test left out.
         needs_s3 = re.compile(r'#\[cfg\([^\]]*feature = "s3"')

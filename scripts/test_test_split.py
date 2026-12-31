@@ -211,6 +211,15 @@ class TestSplit(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertCountEqual(binaries, runs)
 
+    def test_the_s3_tests_run_apart_from_the_group_that_includes_them(self):
+        # GitHub runs both parts on Windows, each on a machine of its own.
+        for arguments, tests in ((("--bin-tests", "other", "--no-s3"), ["binary", "binary isolated", "read access walk isolated"]),
+                                 (("--s3-tests",), ["media", "media s3", "server s3"])):
+            with self.subTest(arguments=arguments):
+                result, ran = self.run_part(*arguments)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertCountEqual(ran, tests)
+
     def test_a_group_that_selects_no_test_stops_the_run(self):
         # A renamed module moves its tests to the other group, which still runs
         # them; the empty step would pass without this check.
