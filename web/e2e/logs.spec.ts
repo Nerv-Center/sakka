@@ -55,7 +55,9 @@ test.describe('Unified Logs page', () => {
       error_log: null,
       created_at: Math.floor(Date.now() / 1000) - 120,
       claimed_at: null,
-      completed_at: Math.floor(Date.now() / 1000) - 60,
+      // The newest time, so the row is on the first page of 50 whatever the
+      // other specs of this worker have just logged.
+      completed_at: Math.floor(Date.now() / 1000),
     }])
 
     // Firewall: reason 'reputation' maps to 'error' and carries the move-to-allowlist action.
