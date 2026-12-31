@@ -5,14 +5,16 @@
 //!
 //! Each test gives two admins access to the private post, makes one link as
 //! the admin that is about to lose access and one as the other, and asserts
-//! that only the first stops opening the post.
+//! that only the first stops opening the post. A link made with the instance
+//! token belongs to no account, so it outlives every one of them.
 
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
 use serde_json::json;
 
 use super::share_link::{open, share_path};
 use super::{CATEGORY, POST, SPACE, seed_private_post};
-use crate::api::admission_attacks::{Harness, LOCAL, request, session_for};
+use crate::api::admission_attacks::{GLOBAL_TOKEN, Harness, LOCAL, request, session_for};
 use sakka_db::users::Role;
 
 struct Links {
@@ -24,13 +26,30 @@ struct Links {
 /// Make a link for the private post as `user`.
 async fn make_link(h: &Harness, user: i64) -> String {
     let session = session_for(h.pool(), user).await;
-    let make = request(
+    send_for_link(h, link_request(Some(&session))).await
+}
+
+/// Make a link for the private post with the instance token.
+async fn make_link_with_instance_token(h: &Harness) -> String {
+    let mut make = link_request(None);
+    make.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {GLOBAL_TOKEN}").parse().unwrap(),
+    );
+    send_for_link(h, make).await
+}
+
+fn link_request(session: Option<&str>) -> Request<Body> {
+    request(
         Method::POST,
         &share_path(),
         LOCAL,
-        Some(&session),
+        session,
         Some(json!({"ttl_hours": 24})),
-    );
+    )
+}
+
+async fn send_for_link(h: &Harness, make: Request<Body>) -> String {
     let reply = h.send(make).await;
     assert_eq!(
         reply.status,
@@ -149,6 +168,52 @@ async fn deleting_an_account_ends_its_share_links() {
     .await;
     assert_ended(&h, &links.of_maker, "after its account was deleted").await;
     assert_other_opens(&h, &links).await;
+}
+
+async fn set_visibility(h: &Harness, from: &str, to: &str) {
+    let changed = sqlx::query(sakka_db::sq(
+        "UPDATE posts SET visibility = $1 WHERE space = $2 AND category = $3 AND slug = $4",
+    ))
+    .bind(to)
+    .bind(SPACE)
+    .bind(CATEGORY)
+    .bind(POST)
+    .execute(h.pool())
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    let folder = h.state.project_dir.join("content").join(SPACE);
+    let file = folder.join(CATEGORY).join(format!("{POST}.typ"));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let (from, to) = (
+        format!("visibility = \"{from}\""),
+        format!("visibility = \"{to}\""),
+    );
+    assert!(text.contains(&from), "{text}");
+    std::fs::write(&file, text.replace(&from, &to)).unwrap();
+}
+
+/// The instance token can share only a post it can read, and it can hold no
+/// access to a private one. Its link matters once the post turns private.
+#[tokio::test]
+async fn a_share_link_made_with_the_instance_token_outlives_an_account() {
+    let h = Harness::new().await;
+    let links = two_links(&h).await;
+    set_visibility(&h, "private", "public").await;
+    let of_token = make_link_with_instance_token(&h).await;
+    set_visibility(&h, "public", "private").await;
+    let post = of_token.split_once('?').expect("link with a token").0;
+    assert_eq!(open(&h, post).await.status, StatusCode::NOT_FOUND);
+    assert_opens(&h, &of_token, "the instance token").await;
+    let account = format!("/admin/users/{}", links.maker);
+
+    let access = format!("{account}/access");
+    change_as_operator(&h, Method::PATCH, &access, Some(json!({"disabled": true}))).await;
+    assert_opens(&h, &of_token, "the instance token").await;
+
+    change_as_operator(&h, Method::DELETE, &account, None).await;
+    assert_ended(&h, &links.of_maker, "after its account was deleted").await;
+    assert_opens(&h, &of_token, "the instance token").await;
 }
 
 /// Links made before the server stored who made them carry no maker. They
