@@ -1,24 +1,28 @@
-//! HMAC-signed stateless share tokens for private post access.
+//! HMAC-signed share tokens for private post access.
 //!
-//! A share token encodes a post path, a per-post nonce, and an expiry
-//! timestamp, signed with the server secret via HMAC-SHA256. No database
-//! row is required to validate a token — the server recomputes the HMAC.
+//! A share token encodes a post path, a per-post nonce, the id of the stored
+//! link and an expiry timestamp, signed with the server secret via
+//! HMAC-SHA256.
 //!
 //! ## Revocation
 //!
 //! Rotating a post's `share_nonce` in the database invalidates all
-//! outstanding tokens for that post. During validation the caller must
-//! compare the returned `SharePayload::nonce` against the current DB
-//! nonce and return `Err(ShareTokenError::NonceRevoked)` if they differ.
-//! This module does not perform that check itself (it has no DB access).
+//! outstanding tokens for that post, and deleting a stored link invalidates
+//! its token. After validation the caller must compare the returned
+//! `SharePayload::nonce` with the current DB nonce and look up
+//! `SharePayload::link_id`. This module does neither (it has no DB access).
 //!
 //! ## Wire format
 //!
 //! ```text
-//! payload   = "{post_path}|{nonce}|{expires_ts}"   (UTF-8)
+//! payload   = "{post_path}|{nonce}|link:{link_id}|{expires_ts}"   (UTF-8)
 //! wire      = payload_bytes ++ 0x7C ++ hmac_sha256_32_bytes
 //! token     = base58(wire)
 //! ```
+//!
+//! Tokens made before links were stored have no `link:` part and stay valid
+//! until they expire. A nonce holds letters and digits only, so a part that
+//! starts with `link:` is never one.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -35,6 +39,9 @@ pub struct SharePayload {
     /// Per-post nonce stored in the database. If this differs from the
     /// current DB value the token has been revoked.
     pub nonce: String,
+    /// The stored link this token belongs to. `None` for a token made before
+    /// links were stored.
+    pub link_id: Option<String>,
     /// Unix timestamp at which the token expires.
     pub expires_at: u64,
 }
@@ -50,9 +57,6 @@ pub enum ShareTokenError {
     BadSignature,
     /// Token is past its `expires_at` timestamp.
     Expired,
-    /// Nonce in the token no longer matches the post's current DB nonce.
-    /// This variant is returned by callers, not by this module's logic.
-    NonceRevoked,
     /// Token decoded and signature verified but the payload text is invalid.
     MalformedPayload,
 }
@@ -64,7 +68,6 @@ impl std::fmt::Display for ShareTokenError {
             Self::TooShort => write!(f, "token too short"),
             Self::BadSignature => write!(f, "token signature invalid"),
             Self::Expired => write!(f, "token expired"),
-            Self::NonceRevoked => write!(f, "token nonce revoked"),
             Self::MalformedPayload => write!(f, "token payload malformed"),
         }
     }
@@ -74,7 +77,12 @@ impl std::error::Error for ShareTokenError {}
 
 // ── Public functions ──────────────────────────────────────────────────────────
 
-/// Create a signed share token encoding `post_path`, `nonce`, and `expires_at`.
+/// Marks the link id in a token's payload.
+const LINK_PREFIX: &str = "link:";
+
+/// Create a signed share token encoding `post_path`, `nonce`, the stored
+/// link's id and `expires_at`. Without `link_id` the token has the form used
+/// before links were stored.
 ///
 /// The returned string is safe to embed in URLs (base58 alphabet has no
 /// `+`, `/`, or `=` characters).
@@ -82,9 +90,13 @@ pub fn create_share_token(
     server_secret: &[u8],
     post_path: &str,
     nonce: &str,
+    link_id: Option<&str>,
     expires_at: u64,
 ) -> String {
-    let payload = format!("{post_path}|{nonce}|{expires_at}");
+    let payload = match link_id {
+        Some(id) => format!("{post_path}|{nonce}|{LINK_PREFIX}{id}|{expires_at}"),
+        None => format!("{post_path}|{nonce}|{expires_at}"),
+    };
     let payload_bytes = payload.as_bytes();
 
     let mut mac = HmacSha256::new_from_slice(server_secret).expect("HMAC accepts any key length");
@@ -112,8 +124,8 @@ pub fn create_share_token(
 ///    `now == expires_at` is still valid)
 ///
 /// The caller is responsible for checking `SharePayload::nonce` against
-/// the post's current DB nonce and returning [`ShareTokenError::NonceRevoked`]
-/// if they differ.
+/// the post's current DB nonce and that `SharePayload::link_id` is still
+/// stored.
 pub fn validate_share_token(
     server_secret: &[u8],
     token: &str,
@@ -144,15 +156,27 @@ pub fn validate_share_token(
     mac.verify_slice(signature_bytes)
         .map_err(|_| ShareTokenError::BadSignature)?;
 
-    // 5. Parse payload: "{post_path}|{nonce}|{expires_ts}"
-    //    Use rsplitn so post_path may itself contain '|' (future-proofing).
+    // 5. Parse payload: "{post_path}|{nonce}|link:{link_id}|{expires_ts}",
+    //    or without the link part. Split from the right, so post_path may
+    //    itself contain '|' (future-proofing).
     let payload_str =
         std::str::from_utf8(payload_bytes).map_err(|_| ShareTokenError::MalformedPayload)?;
 
-    let mut parts = payload_str.rsplitn(3, '|');
-    let expires_str = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
-    let nonce = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
-    let post_path = parts.next().ok_or(ShareTokenError::MalformedPayload)?;
+    let (rest, expires_str) = payload_str
+        .rsplit_once('|')
+        .ok_or(ShareTokenError::MalformedPayload)?;
+    let (rest, last) = rest
+        .rsplit_once('|')
+        .ok_or(ShareTokenError::MalformedPayload)?;
+    let (post_path, nonce, link_id) = match last.strip_prefix(LINK_PREFIX) {
+        Some(id) => {
+            let (post_path, nonce) = rest
+                .rsplit_once('|')
+                .ok_or(ShareTokenError::MalformedPayload)?;
+            (post_path, nonce, Some(id.to_owned()))
+        }
+        None => (rest, last, None),
+    };
 
     let expires_at = expires_str
         .parse::<u64>()
@@ -166,6 +190,7 @@ pub fn validate_share_token(
     Ok(SharePayload {
         post_path: post_path.to_owned(),
         nonce: nonce.to_owned(),
+        link_id,
         expires_at,
     })
 }
@@ -181,17 +206,35 @@ mod tests {
     // 1. Full round-trip: create → validate → check all fields.
     #[test]
     fn roundtrip_create_and_validate() {
-        let token = create_share_token(SECRET, "space/cat/slug", "abc123", 9999);
+        let token = create_share_token(SECRET, "space/cat/slug", "abc123", None, 9999);
         let payload = validate_share_token(SECRET, &token, 1000).unwrap();
         assert_eq!(payload.post_path, "space/cat/slug");
         assert_eq!(payload.nonce, "abc123");
         assert_eq!(payload.expires_at, 9999);
     }
 
+    #[test]
+    fn a_link_id_is_carried_beside_the_nonce() {
+        let token = create_share_token(SECRET, "space/cat/slug", "abc123", Some("id7"), 9999);
+        let payload = validate_share_token(SECRET, &token, 1000).unwrap();
+        assert_eq!(payload.post_path, "space/cat/slug");
+        assert_eq!(payload.nonce, "abc123");
+        assert_eq!(payload.link_id.as_deref(), Some("id7"));
+        assert_eq!(payload.expires_at, 9999);
+    }
+
+    #[test]
+    fn a_token_without_a_link_id_names_none() {
+        let token = create_share_token(SECRET, "space/cat/slug", "abc123", None, 9999);
+        let payload = validate_share_token(SECRET, &token, 1000).unwrap();
+        assert_eq!(payload.nonce, "abc123");
+        assert_eq!(payload.link_id, None);
+    }
+
     // 2. Expired: expires_at=1000, validate at now=2000 → Expired.
     #[test]
     fn expired_token_is_rejected() {
-        let token = create_share_token(SECRET, "a/b/c", "nonce1", 1000);
+        let token = create_share_token(SECRET, "a/b/c", "nonce1", None, 1000);
         let err = validate_share_token(SECRET, &token, 2000).unwrap_err();
         assert_eq!(err, ShareTokenError::Expired);
     }
@@ -199,7 +242,7 @@ mod tests {
     // 3. Wrong secret → BadSignature.
     #[test]
     fn wrong_secret_is_rejected() {
-        let token = create_share_token(SECRET, "a/b/c", "nonce1", 9999);
+        let token = create_share_token(SECRET, "a/b/c", "nonce1", None, 9999);
         let other_secret = b"different-secret-32bytes!!!!!!!!";
         let err = validate_share_token(other_secret, &token, 1000).unwrap_err();
         assert_eq!(err, ShareTokenError::BadSignature);
@@ -208,7 +251,7 @@ mod tests {
     // 4. Tampered token → signature verification fails.
     #[test]
     fn tampered_token_is_rejected() {
-        let token = create_share_token(SECRET, "a/b/c", "nonce1", 9999);
+        let token = create_share_token(SECRET, "a/b/c", "nonce1", None, 9999);
         // Flip a character near the middle of the base58 string.
         let mut chars: Vec<char> = token.chars().collect();
         let mid = chars.len() / 2;
@@ -244,30 +287,30 @@ mod tests {
     // 7. Different post paths → different tokens.
     #[test]
     fn different_posts_produce_different_tokens() {
-        let t1 = create_share_token(SECRET, "space/cat/post-a", "nonce1", 9999);
-        let t2 = create_share_token(SECRET, "space/cat/post-b", "nonce1", 9999);
+        let t1 = create_share_token(SECRET, "space/cat/post-a", "nonce1", None, 9999);
+        let t2 = create_share_token(SECRET, "space/cat/post-b", "nonce1", None, 9999);
         assert_ne!(t1, t2);
     }
 
     // 8. Different nonces → different tokens.
     #[test]
     fn different_nonces_produce_different_tokens() {
-        let t1 = create_share_token(SECRET, "space/cat/slug", "nonce-old", 9999);
-        let t2 = create_share_token(SECRET, "space/cat/slug", "nonce-new", 9999);
+        let t1 = create_share_token(SECRET, "space/cat/slug", "nonce-old", None, 9999);
+        let t2 = create_share_token(SECRET, "space/cat/slug", "nonce-new", None, 9999);
         assert_ne!(t1, t2);
     }
 
     // 9. now == expires_at → still valid.
     #[test]
     fn token_valid_at_exact_expiry_boundary() {
-        let token = create_share_token(SECRET, "a/b/c", "n", 5000);
+        let token = create_share_token(SECRET, "a/b/c", "n", None, 5000);
         assert!(validate_share_token(SECRET, &token, 5000).is_ok());
     }
 
     // 10. now == expires_at + 1 → Expired.
     #[test]
     fn token_invalid_one_second_after_expiry() {
-        let token = create_share_token(SECRET, "a/b/c", "n", 5000);
+        let token = create_share_token(SECRET, "a/b/c", "n", None, 5000);
         let err = validate_share_token(SECRET, &token, 5001).unwrap_err();
         assert_eq!(err, ShareTokenError::Expired);
     }

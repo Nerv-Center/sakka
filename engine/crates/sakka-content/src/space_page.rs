@@ -40,6 +40,10 @@ impl SpacePageDraft {
             valid_identifier(space) && valid_identifier(&self.slug),
             "Use a single page URL segment"
         );
+        ensure!(
+            !crate::identifier::is_device_name(&self.slug),
+            crate::identifier::RESERVED_NAME
+        );
         crate::navigation::routes::output_file(&format!("/blogs/{space}/{}/", self.slug))?;
         ensure!(
             !self.title.trim().is_empty()

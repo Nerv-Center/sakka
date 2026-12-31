@@ -127,6 +127,7 @@ pub(crate) async fn restore_bundle(
     .await
     .map_err(|_| unavailable())?
     .map_err(store::DocumentError::from)?;
+    require_new_cover(&state, &user, &space, None, &document).await?;
     Ok(PrivateJson(
         store::create_document_audited(
             &state.pool,

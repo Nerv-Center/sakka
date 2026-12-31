@@ -1,5 +1,5 @@
 //! Attacks on the client address a trusted proxy reports in
-//! `X-Forwarded-For`, and on limits counted per client address.
+//! `X-Forwarded-For`.
 
 use super::*;
 use axum::http::HeaderValue;
@@ -123,38 +123,5 @@ async fn a_client_its_proxy_cannot_name_does_not_choose_its_network_zone() {
             reply.body
         );
         assert_eq!(h.sessions_of(id).await, 0);
-    }
-}
-
-/// One host usually controls a whole IPv6 /64, so each of its addresses must
-/// not get its own allowance of instance token checks.
-#[tokio::test]
-async fn instance_token_checks_are_counted_per_ipv6_network() {
-    let h = Harness::with(|state| {
-        state.auth_rate_limiter =
-            mamori::rate_limit::RateLimiter::new(1, std::time::Duration::from_secs(3600));
-    })
-    .await;
-    // The token is right, so a check that ran ends at the MFA rule.
-    for (client, checked) in [
-        ("[2001:db8:1:2::1]", true),
-        ("[2001:db8:1:2:ffff::2]", false),
-        ("[2001:db8:1:3::1]", true),
-    ] {
-        let reply = h
-            .send(bearer_request(
-                Method::GET,
-                "/admin/users",
-                client,
-                GLOBAL_TOKEN,
-            ))
-            .await;
-        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{client}");
-        assert_eq!(
-            reply.body.contains("MFA is required"),
-            checked,
-            "{client}: {}",
-            reply.body
-        );
     }
 }

@@ -102,6 +102,7 @@ pub mod post_contributors;
 pub mod post_documents;
 pub mod post_exports;
 pub mod post_schedules;
+pub mod post_share_links;
 pub mod post_shares;
 #[cfg(test)]
 #[cfg(feature = "postgres")]

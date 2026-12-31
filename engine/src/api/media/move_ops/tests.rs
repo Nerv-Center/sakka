@@ -3,6 +3,7 @@
 use super::*;
 
 mod audit;
+mod deleted_owner;
 mod destination_name;
 mod left_request;
 mod migrate_access;

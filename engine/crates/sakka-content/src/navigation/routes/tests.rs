@@ -22,6 +22,30 @@ fn conflicting_pages_and_files_are_rejected_independently_of_write_order() {
     assert!(reverse.insert("/blogs/game/feed.xml", "feed").is_err());
 }
 #[test]
+fn a_page_cannot_take_the_address_of_a_file_the_build_writes() {
+    for slug in [
+        "index.html",
+        "404.html",
+        "feed.xml",
+        "sitemap.xml",
+        "search-index.json",
+        "og-image.png",
+        "index.html.br",
+        "sitemap.xml.gz",
+        "Index.HTML",
+    ] {
+        let mut routes = PublicRouteRegistry::with_site_files().unwrap();
+        assert!(
+            routes.insert(&format!("/{slug}/"), "page").is_err(),
+            "{slug}"
+        );
+    }
+    let mut routes = PublicRouteRegistry::with_site_files().unwrap();
+    for slug in ["about", "404", "index", "v1.0"] {
+        routes.insert(&format!("/{slug}/"), "page").unwrap();
+    }
+}
+#[test]
 fn traversal_aliases_and_nonlocal_paths_are_rejected() {
     for path in [
         "https://host.test/",

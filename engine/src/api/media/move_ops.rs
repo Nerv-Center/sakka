@@ -91,9 +91,7 @@ pub async fn move_file(
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
     if body.from == body.to {
-        return Err(ApiError::bad_request(
-            "Source and destination are the same".to_string(),
-        ));
+        return Err(ApiError::bad_request("Source and destination are the same"));
     }
     super::validation::require_allowed_extension(&body.to)?;
     super::validation::require_storable_name(&body.to)?;
@@ -182,7 +180,7 @@ async fn move_file_owned(
         Err(error) => {
             super::operations::rename_failed(media_backend.as_ref(), claim, &body.to, &error)
                 .await?;
-            return Err(error.into());
+            return Err(super::operations::rename_error(error));
         }
     };
     #[cfg(test)]
@@ -441,6 +439,7 @@ async fn bulk_move_owned(
             Ok(()) => require_destination_write(&state, &auth_user, &new_name).await,
             Err(error) => Err(error),
         }
+        .and_then(|()| super::validation::require_storable_name(&new_name))
         .and_then(|()| being_published::check(&kept, filename, &mut rebuild));
         if let Err(error) = allowed {
             or_put_back(claim.finish_unchanged().await, &mut renamed).await?;
@@ -532,11 +531,12 @@ async fn bulk_move_owned(
                         .await;
                 or_put_back(ended, &mut renamed).await?;
                 stopped.note(&backend_name, !sakka_media::is_unanswered(&e));
-                failed.push(BulkDeleteFailure::new(
-                    filename.clone(),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    e.to_string(),
-                ));
+                let status = if sakka_media::is_missing(&e) {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                };
+                failed.push(BulkDeleteFailure::new(filename, status, e.to_string()));
             }
         }
     }
@@ -1115,11 +1115,10 @@ async fn migrate_owned(
         )
         .await;
 
-        // Update DB to point to new backend, after rechecking the caller where
-        // the migration commits. The claim stays held until the source copy
-        // is gone, so it is released after the commit, not in it.
+        // Record the new storage, after rechecking the caller. The claim stays
+        // held until the source copy is gone: it is released after the commit.
         let metadata_result: anyhow::Result<Result<sakka_db::WriteTransaction, ApiError>> = async {
-            let mut tx = claim.transaction().await?;
+            let (mut tx, _) = claim.begin_naming(auth_user.account_id()).await?;
             let authority = sakka_db::media::uploads::authorize_mutation(
                 &mut tx,
                 actor,
@@ -1130,6 +1129,7 @@ async fn migrate_owned(
             if let Some(error) = super::operations::refusal(authority) {
                 return Ok(Err(error));
             }
+            claim.verify(&mut tx).await?;
             sakka_db::media::upsert(
                 &mut **tx,
                 &sakka_db::media::MediaRow {

@@ -6,11 +6,23 @@ fn rss_date(iso_date: &str) -> String {
         .unwrap_or_else(|| iso_date.to_string())
 }
 
+/// `s` as XML text or an attribute value in double quotes. Characters XML 1.0
+/// forbids are left out: no reference can carry them either, and one makes the
+/// whole document unreadable.
 pub(super) fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            '\0'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}' => {}
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 struct FeedItem<'a> {
@@ -185,8 +197,12 @@ mod tests {
         }
 
         #[test]
-        fn xml_escape_never_panics(s in "\\PC*") {
-            let _ = xml_escape(&s);
+        fn xml_escape_keeps_only_characters_xml_allows(s in "[\\x00-\\x22\\x7E-\\x9F\\u{FFF0}-\\u{FFFF}a-z]{0,40}") {
+            let allowed = |c: char| {
+                matches!(c, '\t' | '\n' | '\r')
+                    || (c >= ' ' && !matches!(c, '\u{FFFE}' | '\u{FFFF}'))
+            };
+            prop_assert!(xml_escape(&s).chars().all(allowed), "{:?}", s);
         }
 
         #[test]

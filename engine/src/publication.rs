@@ -583,6 +583,7 @@ pub async fn serve(output: PathBuf, request: axum::extract::Request) -> axum::re
     use tokio_stream::StreamExt;
     use tower::ServiceExt;
     use tower_http::services::{ServeDir, ServeFile};
+    use tower_http::set_status::SetStatus;
 
     const THEMES_MANIFEST_LIMIT: u64 = 64 * 1024;
 
@@ -624,14 +625,28 @@ pub async fn serve(output: PathBuf, request: axum::extract::Request) -> axum::re
         Ok(None) => {}
         Err(()) => return axum::http::StatusCode::NOT_FOUND.into_response(),
     }
-    let service = ServeDir::new(snapshot.path())
+    let missing = SetStatus::new(
+        ServeFile::new(snapshot.path().join("404.html")),
+        axum::http::StatusCode::NOT_FOUND,
+    );
+    let served = ServeDir::new(snapshot.path())
         .precompressed_br()
         .precompressed_gzip()
-        .not_found_service(ServeFile::new(snapshot.path().join("404.html")));
-    let response = service
-        .oneshot(request)
-        .await
-        .expect("ServeDir has an infallible service error");
+        .fallback(missing.clone())
+        .try_call(request)
+        .await;
+    let response = match served {
+        Ok(response) => response,
+        // No file has an address longer than the file system stores.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidFilename => missing
+            .oneshot(axum::extract::Request::new(Body::empty()))
+            .await
+            .expect("ServeFile has an infallible service error"),
+        Err(error) => {
+            tracing::error!("Published file unavailable: {error}");
+            return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
     response.map(|body| {
         Body::from_stream(Body::new(body).into_data_stream().map(move |chunk| {
             let _keep_generation_alive = &snapshot;

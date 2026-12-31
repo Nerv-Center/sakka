@@ -226,7 +226,7 @@ async fn set_metadata_owned(
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause("media-metadata-final", &auth_user.username)
         .await;
-    let mut tx = sakka_db::begin_write(&state.pool).await?;
+    let (mut tx, _) = claim.begin_naming(Some(auth_user.id)).await?;
     let rejection = super::operations::refusal(
         sakka_db::media::uploads::authorize_mutation(
             &mut tx,

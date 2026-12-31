@@ -1,7 +1,7 @@
 mod catalog;
 mod files;
 pub use catalog::{ThemeInfo, create, delete, list};
-use files::{collect_files_recursive, resolve_theme_file};
+use files::{collect_files_recursive, require_installed, resolve_theme_file};
 
 pub(crate) mod appearance;
 pub mod fonts;
@@ -179,6 +179,7 @@ pub async fn put_card(
 
         let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
             .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
+        require_installed(&state, &name).await?;
 
         let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
@@ -273,6 +274,7 @@ pub async fn delete_card(
             return Err(ApiError::forbidden("The built-in theme is read-only"));
         }
         use sakka_content::render::card_blocks::remove_block;
+        require_installed(&state, &name).await?;
         let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
         let toml = tokio::fs::read_to_string(&toml_path)
             .await
@@ -540,6 +542,7 @@ pub async fn put_section(
 
         let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
             .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
+        require_installed(&state, &name).await?;
 
         let mut writer =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
@@ -614,6 +617,7 @@ pub async fn delete_section(
             return Err(ApiError::forbidden("The built-in theme is read-only"));
         }
         use sakka_content::render::card_blocks::remove_block;
+        require_installed(&state, &name).await?;
         let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
         let toml = tokio::fs::read_to_string(&toml_path)
             .await
@@ -774,10 +778,8 @@ pub async fn list_files(
     Path(name): Path<String>,
 ) -> Result<Json<Vec<ThemeFile>>, ApiError> {
     validate_slug(&name)?;
+    require_installed(&state, &name).await?;
     let theme_dir = state.project_dir.join("themes").join(&name);
-    if !theme_dir.exists() {
-        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
-    }
 
     let files = tokio::task::spawn_blocking(move || {
         let mut files = Vec::new();
@@ -819,8 +821,16 @@ pub async fn update_file(
         if name == sakka_db::theme_assignments::BUILTIN_THEME {
             return Err(ApiError::forbidden("The built-in theme is read-only"));
         }
+        require_installed(&state, &name).await?;
 
         let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
+        if !resolved.exists() {
+            let new = file_path
+                .rsplit(files::SEPARATORS)
+                .next()
+                .unwrap_or_default();
+            crate::api::validate_new_file_name(new)?;
+        }
         let mut authority =
             super::settings_scoped::begin_current_admin_write(&state, &auth_user, &headers, true)
                 .await?;

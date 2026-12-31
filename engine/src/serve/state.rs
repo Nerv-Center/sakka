@@ -175,13 +175,9 @@ pub struct AppState {
     /// Sakka's externally-reachable base URL (from `config.base_url`), used to
     /// mint absolute media-cap URLs when submitting to a remote hub.
     pub public_base_url: String,
-    /// Inner CPU-exhaustion guard for the API-token verify path.
-    /// Per-IP, 10 attempts / 15 min. Kept as a programmatic check (not a
-    /// middleware layer) because the limit only applies inside the
-    /// `auth_middleware` slow path, after the fast-path session cache has
-    /// missed. Outer per-route rate limits are tower_governor layers
-    /// configured in `api::router`.
-    pub auth_rate_limiter: RateLimiter,
+    /// SHA-256 digest of the instance API token, once a request has presented
+    /// it. Later requests with that token skip the Argon2 check.
+    pub instance_token_digest: std::sync::OnceLock<String>,
     /// Per-username exponential backoff for failed login attempts.
     /// Slows brute-force regardless of source IP (complements per-IP rate limiter).
     pub login_backoff: Arc<LoginBackoff>,
@@ -455,7 +451,7 @@ pub(crate) fn test_app_state_over(
         baitai_admin_key: None,
         hub_log_jobs: Arc::default(),
         public_base_url: "http://localhost".to_string(),
-        auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+        instance_token_digest: std::sync::OnceLock::new(),
         login_backoff: Arc::new(LoginBackoff::new(
             Duration::from_secs(60),
             Duration::from_secs(1800),

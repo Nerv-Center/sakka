@@ -564,8 +564,9 @@ pub async fn move_block_to_allow(
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-/// Validate that a string is a valid IP address or CIDR range.
-fn validate_ip_or_cidr(s: &str) -> Result<()> {
+/// Check that a string is an IP address or a CIDR range. The error names what
+/// is wrong with it. Every rule write checks this too.
+pub fn validate_ip_or_cidr(s: &str) -> Result<()> {
     if s.contains('/') {
         let parts: Vec<&str> = s.splitn(2, '/').collect();
         if parts.len() != 2 {

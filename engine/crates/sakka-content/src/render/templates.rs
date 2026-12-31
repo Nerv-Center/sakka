@@ -113,6 +113,15 @@ impl TemplateEngine {
                 crate::navigation::tags::url_segment(&value)
             },
         );
+        // `url('{{ value | css_url }}')`: `value` as an address inside a CSS
+        // `url()`. Autoescape does not protect it there: the browser decodes
+        // `&#39;` in a `style` attribute before it reads the CSS.
+        tera.register_filter(
+            "css_url",
+            |value: String, _: tera::Kwargs, _: &tera::State| {
+                super::library_media::encode_url_delimiters(&value).into_owned()
+            },
+        );
         // `{{ value | tojson }}`: `value` as JSON, for a value inside a
         // `<script>` element. `<`, `>`, `&` and `'` are written as `\u003c`,
         // `\u003e`, `\u0026` and `\u0027`, so no value can end the element,

@@ -291,6 +291,55 @@ async fn serves_compressed_assets_and_404_without_exposing_store() {
 
 #[cfg(feature = "serve")]
 #[tokio::test]
+async fn an_address_too_long_for_a_file_gets_the_404_page() {
+    use axum::http::{Request, StatusCode, header};
+    let tmp = tempfile::tempdir().unwrap();
+    let build = BuildGeneration::begin(tmp.path()).unwrap();
+    std::fs::write(build.path().join("index.html"), "hello").unwrap();
+    std::fs::write(build.path().join("404.html"), "missing").unwrap();
+    let kept = "w".repeat(240);
+    let longest = "l".repeat(255);
+    for name in [&kept, &longest] {
+        std::fs::write(build.path().join(name), "a long name").unwrap();
+    }
+    let folder = "f".repeat(150);
+    std::fs::create_dir(build.path().join(&folder)).unwrap();
+    std::fs::write(build.path().join(&folder).join(&folder), "a long name").unwrap();
+    build.publish().unwrap();
+    let get_as = async |uri: String, encoding: &str| {
+        let request = Request::builder()
+            .uri(uri)
+            .header(header::ACCEPT_ENCODING, encoding)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = serve(tmp.path().to_owned(), request).await;
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    };
+    let get = async |uri: String| get_as(uri, "br").await;
+    let missing = (StatusCode::NOT_FOUND, "missing".to_owned());
+    for uri in [
+        format!("/blogs/{}/feed.xml", "w".repeat(300)),
+        // The compressed copy has the longer name.
+        format!("/{}", "w".repeat(254)),
+        format!("/{}", "%C3%A9".repeat(150)),
+        // Each part can be a name, but the whole is longer than a path.
+        format!("/{}", "w".repeat(200)).repeat(30),
+    ] {
+        assert_eq!(get(uri.clone()).await, missing, "{uri}");
+    }
+    let found = (StatusCode::OK, "a long name".to_owned());
+    assert_eq!(get(format!("/{kept}")).await, found);
+    assert_eq!(get(format!("/{}", "%77".repeat(240))).await, found);
+    assert_eq!(get(format!("/{folder}%2F{folder}")).await, found);
+    assert_eq!(get_as(format!("/{longest}"), "identity").await, found);
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
 async fn old_publication_cannot_serve_unassigned_theme_assets() {
     use axum::http::{Request, StatusCode};
     let tmp = tempfile::tempdir().unwrap();

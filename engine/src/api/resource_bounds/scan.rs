@@ -32,8 +32,12 @@ const BOUNDED: &[Bounded] = &[
     },
     Bounded {
         call: "ParserInput::new",
-        allowed_in: &["crates/sakka-css/src/nesting.rs"],
-        bound: "the limit walk itself stops at each limit",
+        allowed_in: &[
+            "crates/sakka-content/src/compiler/sanitize/inline_style.rs",
+            "crates/sakka-css/src/nesting.rs",
+        ],
+        bound: "the inline style filter reads each value once and refuses one nested past \
+                MAX_VALUE_NESTING; the limit walk stops at each limit",
     },
     Bounded {
         call: "roxmltree::",

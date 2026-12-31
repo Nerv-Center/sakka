@@ -73,9 +73,12 @@ pub(crate) struct PostFacts<'a> {
 }
 
 /// A share token whose signature, expiry and post path passed. Its nonce is
-/// compared with the post's current one only after the post is found.
+/// compared with the post's current one, and its link looked up, only after
+/// the post is found.
 pub(crate) struct ShareClaim {
     nonce: String,
+    /// `None` for a token made before links were stored.
+    link_id: Option<String>,
 }
 
 impl ShareClaim {
@@ -102,7 +105,27 @@ impl ShareClaim {
         }
         Ok(ShareClaim {
             nonce: payload.nonce,
+            link_id: payload.link_id,
         })
+    }
+
+    /// Whether the token still opens the post `facts` describes: the post's
+    /// links were not revoked, and neither was this link.
+    async fn is_current(&self, state: &AppState, facts: &PostFacts<'_>) -> Result<bool, ApiError> {
+        let nonce = sakka_db::post_access::get_share_nonce(
+            &state.pool,
+            facts.space,
+            facts.category,
+            facts.slug,
+        )
+        .await?;
+        if nonce.as_ref() != Some(&self.nonce) {
+            return Ok(false);
+        }
+        match &self.link_id {
+            Some(id) => Ok(sakka_db::post_share_links::is_active(&state.pool, id).await?),
+            None => Ok(true),
+        }
     }
 }
 
@@ -137,14 +160,7 @@ pub(crate) async fn access_to(
         if author {
             Some(PostAccess::Author)
         } else if let Some(claim) = claim
-            && sakka_db::post_access::get_share_nonce(
-                &state.pool,
-                facts.space,
-                facts.category,
-                facts.slug,
-            )
-            .await?
-            .is_some_and(|nonce| nonce == claim.nonce)
+            && claim.is_current(state, facts).await?
         {
             Some(PostAccess::ShareToken)
         } else if let Some(user) = user

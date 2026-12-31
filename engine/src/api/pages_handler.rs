@@ -7,6 +7,7 @@ use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use sakka_content::navigation::routes::{PublicRouteRegistry, output_file};
 use serde::{Deserialize, Serialize};
 
 use super::ApiError;
@@ -84,8 +85,6 @@ const RESERVED_SLUGS: &[&str] = &[
     "auth",
     "health",
     "robots.txt",
-    "sitemap.xml",
-    "feed.xml",
     "404",
     "blogs",
     "wikis",
@@ -93,21 +92,32 @@ const RESERVED_SLUGS: &[&str] = &[
     "static",
 ];
 
+/// The longest page address, in bytes: the site build makes a folder of it.
+const LONGEST_SLUG: usize = 255;
+
+/// Refuse an address the site build could not write a page to, one that is
+/// reserved or is a file of the build, and one in use. Unlike the address of a
+/// post, a page's may hold any letter.
 async fn validate_slug(
     pool: &sakka_db::Pool,
     slug: &str,
     existing_slug: Option<&str>,
 ) -> Result<(), ApiError> {
+    if sakka_content::identifier::is_device_name(slug) {
+        return Err(ApiError::bad_request(
+            sakka_content::identifier::RESERVED_NAME,
+        ));
+    }
+    let path = format!("/{slug}/");
     if slug.is_empty()
         || slug.contains('/')
-        || slug.contains('\\')
-        || slug.contains('\0')
-        || slug == "."
-        || slug == ".."
+        || slug.len() > LONGEST_SLUG
+        || output_file(&path).is_err()
     {
         return Err(ApiError::bad_request("Invalid page slug"));
     }
-    if RESERVED_SLUGS.contains(&slug) {
+    let mut site_files = PublicRouteRegistry::with_site_files()?;
+    if RESERVED_SLUGS.contains(&slug) || site_files.insert(&path, "page").is_err() {
         return Err(ApiError::bad_request(format!(
             "The path '/{slug}' is reserved by the system"
         )));

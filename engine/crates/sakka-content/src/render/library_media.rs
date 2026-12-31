@@ -12,6 +12,7 @@ mod addresses;
 mod markup;
 
 pub use addresses::MediaAddresses;
+pub(crate) use addresses::encode_url_delimiters;
 use addresses::{Corrector, Lookup};
 use markup::{Edit, StartTag, apply_edits, comment_length, decode, parse_start_tag};
 

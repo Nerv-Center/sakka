@@ -39,10 +39,11 @@ use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
 
+use sakka_content::identifier::is_windows_alias;
 use sakka_content::render::manifest::ThemeManifest;
 
 use crate::api::auth::AuthUser;
-use crate::api::{ApiError, validate_slug};
+use crate::api::{ApiError, validate_new_file_name, validate_slug};
 use crate::serve::AppState;
 
 use super::ThemeInfo;
@@ -300,6 +301,19 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<InstalledTheme,
             )));
         }
 
+        // Windows opens a device or another entry under some names, and a
+        // stream of another file under a name with a colon. A theme package is
+        // copied between systems, so it is refused on every host.
+        if raw_name
+            .split(['/', '\\'])
+            .any(|name| name != "." && (is_windows_alias(name) || name.contains(':')))
+        {
+            return Err(ImportError::BadArchive(format!(
+                "Rename '{raw_name}' in the archive. The name is reserved, contains a colon, \
+                 or ends in a dot or space."
+            )));
+        }
+
         // Zip-slip gate #1: `enclosed_name` normalizes the (now known-relative)
         // entry to a path that stays within the root — defense in depth behind
         // gate #0. `None` still means a name it cannot make safe at all.
@@ -513,10 +527,8 @@ pub async fn export(
 ) -> Result<impl IntoResponse, ApiError> {
     validate_slug(&name)?;
 
+    super::files::require_installed(&state, &name).await?;
     let theme_dir = state.project_dir.join("themes").join(&name);
-    if !theme_dir.exists() {
-        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
-    }
 
     let mut settings = sakka_db::theme_configs::get_all(&state.pool, &name).await?;
     settings.retain(|(scope, _, _)| settings::is_theme_wide(scope));
@@ -608,7 +620,7 @@ pub async fn import(
     let upload_name = upload_name.unwrap_or_default();
 
     let slug = slug_from_filename(&upload_name);
-    validate_slug(&slug)?;
+    validate_new_file_name(&slug)?;
 
     crate::api::mutation::run(state.clone(), move |operation| async move {
         let mut authority = crate::api::settings_scoped::begin_current_admin_write(
@@ -669,8 +681,8 @@ pub async fn import(
 
 /// Derive a theme slug from an uploaded filename: drop a trailing `.zip`
 /// (case-insensitively), strip any directory components a misbehaving client
-/// might include, then slugify. `validate_slug` is the real gate at the call
-/// site; this only normalizes.
+/// might include, then slugify. `validate_new_file_name` is the real gate at
+/// the call site; this only normalizes.
 fn slug_from_filename(filename: &str) -> String {
     // Defensive: some clients send a full path as the filename.
     let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);

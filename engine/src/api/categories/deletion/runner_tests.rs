@@ -393,6 +393,40 @@ async fn losing_write_access_between_batches_stops_the_delete() {
 }
 
 #[tokio::test]
+async fn disabling_the_account_between_batches_stops_the_delete() {
+    let tmp = TempDir::new().unwrap();
+    let (state, owner, token) = setup_without_entry(&tmp, 7).await;
+    let (_, admin) =
+        create_test_user(&state.pool, "access-admin", sakka_db::users::Role::Admin).await;
+    delete_category(&state, &token, "articles").await;
+    let mut request = json_request(
+        "PATCH",
+        &format!("/admin/users/{owner}/access"),
+        &admin,
+        serde_json::json!({"disabled": true}),
+    );
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+            [127, 0, 0, 1],
+            40000,
+        ))));
+    let answer = crate::api::router(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert!(answer.status().is_success(), "{}", answer.status());
+
+    let now = sakka_content::dates::now_seconds();
+    assert!(run_once(&state, now).await.unwrap());
+    let stopped = job(&state, "articles").await;
+    assert_eq!(stopped.state, "stopped");
+    assert_eq!(stopped.stop_reason.as_deref(), Some("lost_access"));
+    assert_eq!(stopped.stop_detail.as_deref(), Some("owner"));
+    assert_eq!(files(&content_dir(&state, "news", "general")).len(), 2);
+}
+
+#[tokio::test]
 async fn a_deleted_account_stops_the_delete_with_its_name() {
     let tmp = TempDir::new().unwrap();
     let (state, owner, token) = setup_without_entry(&tmp, 7).await;

@@ -67,8 +67,8 @@
         <li class="np-item sakka-hero-index-item">
           <a class="np-row" href="{{ item.link }}"><span class="np-title">{{ item.title }}</span><span class="np-meta">{{ item.date }}</span></a>
           <div class="np-reveal"><div class="np-marquee">
-            <span class="np-tick">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
-            <span class="np-tick" aria-hidden="true">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
+            <span class="np-tick">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover | css_url }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
+            <span class="np-tick" aria-hidden="true">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover | css_url }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
           </div></div>
         </li>
       {%- if loop.last %}</ul></aside>{% endif %}

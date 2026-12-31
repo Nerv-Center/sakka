@@ -13,9 +13,6 @@ use axum::http::HeaderMap;
 use axum::response::Json;
 use serde::{Deserialize, Serialize};
 
-use axum::response::sse::{Event, KeepAlive, Sse};
-use tokio_stream::{Stream, StreamExt as _, wrappers::BroadcastStream};
-
 use crate::api::ApiError;
 use crate::api::auth::AuthUser;
 use crate::api::pagination::clamp_limit;
@@ -99,6 +96,8 @@ fn source_is_current(
             .unwrap_or(row.uploaded_at <= job_created_at)
 }
 
+mod events;
+pub use events::events;
 mod queue;
 pub use queue::list_jobs;
 pub(crate) use queue::{HubView, VisibleCache, job_view, proxied_views, source_visible};
@@ -458,22 +457,6 @@ fn capability_hashes(
             Ok(super::auth::sha256_hex(token))
         })
         .collect()
-}
-
-/// `GET /api/admin/baitai/events` — Server-Sent Events stream of baitai job-state
-/// changes for the live admin queue (instance-admin–gated). Each message is a
-/// JSON `BaitaiEvent`; the client patches a row's `progress` in place, or
-/// refetches the enriched list when a job's status changes or a new job appears.
-/// Lagged events (a very slow client) are skipped — the next reconcile fills the
-/// gap.
-pub async fn events(
-    State(state): State<Arc<AppState>>,
-) -> Result<Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>>, ApiError> {
-    let stream = BroadcastStream::new(state.baitai_events.subscribe()).filter_map(|res| {
-        res.ok()
-            .map(|ev| Ok(Event::default().json_data(ev).unwrap_or_default()))
-    });
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 
 /// Push a job-state change to connected admin SSE clients. A send error just

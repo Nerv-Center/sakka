@@ -535,6 +535,12 @@ pub fn effective_default_theme(default_theme: Option<&str>) -> &str {
     }
 }
 
+/// A stored `default_theme` setting that can name a theme folder. One stored
+/// before writes checked theme names can be a path, which counts as unset.
+pub fn stored_default_theme(setting: Option<&str>) -> Option<&str> {
+    setting.filter(|theme| crate::identifier::is_file_name(theme))
+}
+
 /// The homepage theme: a non-empty `homepage_theme`, else `default_theme`.
 pub fn effective_home_theme<'a>(
     homepage_theme: Option<&'a str>,
@@ -745,6 +751,24 @@ impl SecretsConfig {
     }
 }
 
+/// The error for a `.secrets.toml` that is not valid TOML. It names the line
+/// but leaves out the parser's message, which quotes that line and so can
+/// quote a secret.
+fn unparseable_secrets(path: &Path, content: &str, error: &toml::de::Error) -> anyhow::Error {
+    let line = error.span().map(|span| {
+        let end = span.start.min(content.len());
+        content.as_bytes()[..end]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count()
+            + 1
+    });
+    match line {
+        Some(line) => anyhow::anyhow!("Failed to parse {} at line {line}", path.display()),
+        None => anyhow::anyhow!("Failed to parse {}", path.display()),
+    }
+}
+
 /// `url` without one trailing slash. Every consumer of `base_url` appends
 /// `/path` to it, so a stored trailing slash would double in each link.
 pub fn trim_base_url(url: &str) -> &str {
@@ -753,6 +777,7 @@ pub fn trim_base_url(url: &str) -> &str {
 
 impl SiteConfig {
     /// Load config from `sakka.toml`, overlaying secrets from `.secrets.toml`.
+    /// A `.secrets.toml` that exists but cannot be read or parsed is an error.
     /// A `base_url` stored with a trailing slash is read without it (see
     /// [`trim_base_url`]).
     pub fn load(project_dir: &Path) -> Result<Self> {
@@ -762,12 +787,23 @@ impl SiteConfig {
         let mut config: SiteConfig = toml::from_str(&content)?;
         config.base_url = trim_base_url(&config.base_url).to_string();
 
-        // Overlay secrets from .secrets.toml (if it exists)
+        // Overlay secrets from .secrets.toml. A missing file means no secrets.
+        // A file that cannot be read or parsed is an error: a config loaded
+        // without its secrets would drop them at the next save.
         let secrets_path = project_dir.join(".secrets.toml");
-        if let Ok(secrets_content) = std::fs::read_to_string(&secrets_path)
-            && let Ok(secrets) = toml::from_str::<SecretsConfig>(&secrets_content)
-        {
-            secrets.apply_to(&mut config);
+        match std::fs::read_to_string(&secrets_path) {
+            Ok(secrets_content) => {
+                let secrets =
+                    toml::from_str::<SecretsConfig>(&secrets_content).map_err(|error| {
+                        unparseable_secrets(&secrets_path, &secrets_content, &error)
+                    })?;
+                secrets.apply_to(&mut config);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("Failed to read {}", secrets_path.display()));
+            }
         }
 
         Ok(config)
@@ -829,8 +865,8 @@ impl SiteConfig {
         if let Some(v) = &o.description {
             self.description = Some(v.clone());
         }
-        if let Some(v) = &o.default_theme {
-            self.default_theme = Some(v.clone());
+        if let Some(v) = stored_default_theme(o.default_theme.as_deref()) {
+            self.default_theme = Some(v.to_owned());
         }
         if let Some(v) = &o.locale {
             self.locale = Some(v.clone());

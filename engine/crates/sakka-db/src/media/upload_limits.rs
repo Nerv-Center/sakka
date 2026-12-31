@@ -59,9 +59,9 @@ pub struct LimitRefusal {
     pub file_bytes: u64,
 }
 
-// Only `reserve_claimed` takes this key, after the claim's own row lock. A
-// holder locks only its own claim row and its own new media row, so no cycle
-// can form.
+// Only `reserve_claimed` takes this key, after the accounts of the claim and
+// the claim's own row. A holder locks only its own claim row and its own new
+// media row after that, so no cycle can form.
 #[cfg(feature = "postgres")]
 const UPLOAD_LIMIT_LOCK_KEY: i64 = 7_318_404_211;
 

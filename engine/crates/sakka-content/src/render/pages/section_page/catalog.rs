@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::page_document::{FeaturedPosts, SectionBand};
+use crate::render::library_media::encode_url_delimiters;
 use crate::render::pages::home::resolve_section_style;
 use serde_json::{Value, json};
 
@@ -90,7 +91,7 @@ pub(super) fn band_css(css: &mut String, root: &str, band: &SectionBand) {
     if !band.background_image.is_empty() {
         rules.push_str(&format!(
             "background-image:url('{}');background-size:cover;background-position:center;",
-            normalize_media_src(&band.background_image)
+            encode_url_delimiters(&normalize_media_src(&band.background_image))
         ));
     }
     if band.sticky {

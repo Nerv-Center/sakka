@@ -287,6 +287,7 @@ async fn clear_invitation(
         Some(_) => "issuer = 'user' AND invited_by = $5",
         None => "issuer = 'global-token' AND invited_by IS NULL",
     };
+    let accepted_identity = crate::invitations::ACCEPTED_IDENTITY;
     let claim_sql = format!(
         "UPDATE invitations
          SET use_count = use_count + 1,
@@ -298,6 +299,7 @@ async fn clear_invitation(
            AND use_count < max_uses
            AND expires_at > $3
            AND role = $4
+           AND {accepted_identity}
            AND {issuer_matches}
          RETURNING *"
     );

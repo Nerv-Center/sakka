@@ -24,8 +24,18 @@ const VALID_ROLES: &[&str] = &["admin", "user"];
 /// Valid scope types.
 const VALID_SCOPES: &[&str] = &["site", "space", "category", "post"];
 
-/// Valid identity types.
-const VALID_IDENTITY_TYPES: &[&str] = &["email", "oauth", "euid"];
+/// Refuse an invitation bound to an identity registration cannot check. A
+/// new account proves no provider identity, so only an email address binds.
+fn check_identity(payload: &CreateInvitation) -> Result<(), ApiError> {
+    match payload.identity_type.as_deref() {
+        None => Ok(()),
+        Some("email") if payload.identity_value.is_some() => Ok(()),
+        Some("email") => Err(ApiError::bad_request("Enter the recipient's email.")),
+        Some(_) => Err(ApiError::bad_request(
+            "An invitation can be sent as a link or to an email address.",
+        )),
+    }
+}
 
 /// Theme metadata — single source of truth for all effect themes.
 /// id: technical key stored in DB, used by sakka-effects
@@ -294,19 +304,7 @@ pub async fn create(
         ));
     }
 
-    // Validate identity type
-    if let Some(ref id_type) = payload.identity_type {
-        if !VALID_IDENTITY_TYPES.contains(&id_type.as_str()) {
-            return Err(ApiError::bad_request(
-                "Choose Email or Provider:ID for the recipient.",
-            ));
-        }
-        if payload.identity_value.is_none() {
-            return Err(ApiError::bad_request(
-                "Enter the recipient's email or provider ID.",
-            ));
-        }
-    }
+    check_identity(&payload)?;
 
     // Validate theme
     if let Some(ref theme) = payload.theme
@@ -384,19 +382,7 @@ pub async fn create_for_space(
         )));
     }
 
-    // Validate identity type (same rules as the instance endpoint).
-    if let Some(ref id_type) = payload.identity_type {
-        if !VALID_IDENTITY_TYPES.contains(&id_type.as_str()) {
-            return Err(ApiError::bad_request(
-                "Choose Email or Provider:ID for the recipient.",
-            ));
-        }
-        if payload.identity_value.is_none() {
-            return Err(ApiError::bad_request(
-                "Enter the recipient's email or provider ID.",
-            ));
-        }
-    }
+    check_identity(&payload)?;
 
     // Validate theme.
     if let Some(ref theme) = payload.theme

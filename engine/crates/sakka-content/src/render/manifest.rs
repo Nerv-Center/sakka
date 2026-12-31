@@ -544,7 +544,27 @@ impl ThemeManifest {
         let manifest: ThemeManifest = toml::from_str(&text)
             .with_context(|| format!("parsing theme manifest {}", toml_path.display()))?;
         manifest.menu_slots()?;
+        manifest.check_paths()?;
         Ok(Some(manifest))
+    }
+
+    /// `tokens` names a file inside the theme folder and `inherits` names a
+    /// folder beside it, so a manifest cannot point a read anywhere else.
+    fn check_paths(&self) -> Result<()> {
+        use crate::identifier::is_file_name;
+        if let Some(tokens) = &self.tokens {
+            anyhow::ensure!(
+                tokens.split('/').all(is_file_name),
+                "tokens must name a file inside the theme folder, not '{tokens}'"
+            );
+        }
+        if let Some(parent) = &self.inherits {
+            anyhow::ensure!(
+                is_file_name(parent),
+                "inherits must be the name of a theme, not '{parent}'"
+            );
+        }
+        Ok(())
     }
 
     /// The DTCG token filename for this theme (the `tokens` field, or

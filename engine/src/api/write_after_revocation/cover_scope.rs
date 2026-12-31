@@ -10,7 +10,8 @@ use crate::api::rbac_http_test::{create_test_user, grant_space_role};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
-use sakka_content::content::source_envelope::SourceEnvelope;
+use sakka_content::content::source_envelope::{DocumentDraft, SourceEnvelope};
+use sakka_db::post_documents::{CreateDocumentRequest, SaveMode};
 use sakka_db::users::Role;
 use tower::ServiceExt;
 
@@ -411,17 +412,27 @@ async fn a_space_cover_from_a_space_without_a_role_stays_off_the_card() {
     }
 }
 
-/// A managed post's cover from a space its author holds no role in never
-/// reaches the post's public card.
+/// A managed post cannot take a cover from a space its author holds no role
+/// in, and such a cover stored before saves checked it never reaches the
+/// post's public card.
 #[tokio::test]
 async fn a_post_document_cover_from_a_space_without_a_role_stays_off_the_card() {
     let world = World::build().await;
     world.install_default_theme(DEFAULT_THEME);
-    let author = public_only(&world, "waw-public-document-author", "author").await;
+    let pool = &world.state.pool;
+    let (id, author) = create_test_user(pool, "waw-public-document-author", Role::User).await;
+    grant_space_role(pool, id, PUBLIC_SPACE, "author").await;
     seed_images(&world, &author).await;
 
-    publish_document(&world, &author, "document-public", PUBLIC_IMAGE).await;
-    publish_document(&world, &author, "document-private", PRIVATE_IMAGE).await;
+    let (status, body) = create_document(&world, &author, "document-refused", PRIVATE_IMAGE).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let (status, body) = create_document(&world, &author, "document-public", PUBLIC_IMAGE).await;
+    assert!(status.is_success(), "create document: {status} {body}");
+    let public = body["postId"].as_str().expect("document post id");
+    let private = store_document(&world, id, "document-private", PRIVATE_IMAGE).await;
+    publish_document(&world, &author, public).await;
+    publish_document(&world, &author, &private).await;
     wait_for_builds(&world).await;
 
     let page = |slug: &str| format!("blogs/{PUBLIC_SPACE}/{CATEGORY}/{slug}");
@@ -546,17 +557,25 @@ async fn set_space_cover(
     .await
 }
 
-async fn publish_document(world: &World, session: &str, slug: &str, cover: &str) {
+/// The managed post `slug` with `cover`.
+fn document(slug: &str, cover: &str) -> DocumentDraft {
     let source = format!(
         "---\ntitle = \"{slug}\"\ndate = \"2026-10-27\"\ncover = \"{cover}\"\n---\nBody.\n"
     );
-    let document = serde_json::to_value(
-        SourceEnvelope::parse(source)
-            .expect("document source")
-            .draft(),
-    )
-    .expect("draft JSON");
-    let (status, body) = send_json(
+    SourceEnvelope::parse(source)
+        .expect("document source")
+        .draft()
+}
+
+/// Create the managed post `slug` in the public space as `session`, with
+/// `cover`.
+async fn create_document(
+    world: &World,
+    session: &str,
+    slug: &str,
+    cover: &str,
+) -> (StatusCode, serde_json::Value) {
+    send_json(
         &world.app,
         session,
         "POST",
@@ -566,15 +585,34 @@ async fn publish_document(world: &World, session: &str, slug: &str, cover: &str)
             "draftSessionId": uuid::Uuid::new_v4().to_string(),
             "category": CATEGORY,
             "slug": slug,
-            "document": document,
+            "document": document(slug, cover),
         })),
     )
-    .await;
-    assert!(
-        status.is_success(),
-        "create document {slug}: {status} {body}"
-    );
-    let post_id = body["postId"].as_str().expect("document post id");
+    .await
+}
+
+/// Store the managed post `slug` of `user_id` with `cover`, past the route's
+/// check of the cover; its id.
+async fn store_document(world: &World, user_id: i64, slug: &str, cover: &str) -> String {
+    let writer = sakka_db::test_support::writer(&world.state.pool, user_id).await;
+    let request = CreateDocumentRequest {
+        mode: SaveMode::default(),
+        space: PUBLIC_SPACE.to_owned(),
+        category: CATEGORY.to_owned(),
+        slug: Some(slug.to_owned()),
+        title_slug: None,
+        request_id: uuid::Uuid::new_v4().to_string(),
+        draft_session_id: uuid::Uuid::new_v4().to_string(),
+        document: document(slug, cover),
+    };
+    sakka_db::post_documents::create_document(&world.state.pool, writer.grant(), request)
+        .await
+        .expect("stored document")
+        .post_id
+}
+
+/// Publish the first revision of the managed post `post_id` as `session`.
+async fn publish_document(world: &World, session: &str, post_id: &str) {
     let (status, body) = send_json(
         &world.app,
         session,
@@ -588,7 +626,7 @@ async fn publish_document(world: &World, session: &str, slug: &str, cover: &str)
     .await;
     assert!(
         status.is_success(),
-        "publish document {slug}: {status} {body}"
+        "publish document {post_id}: {status} {body}"
     );
 }
 

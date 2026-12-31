@@ -34,6 +34,18 @@ pub struct PreviewRequest {
     pub test_scripts: bool,
 }
 
+/// Why the public route a preview names cannot be shown with the draft.
+#[derive(Debug)]
+struct RouteRefused(&'static str);
+
+impl std::fmt::Display for RouteRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for RouteRefused {}
+
 pub async fn preview(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
@@ -113,12 +125,12 @@ pub async fn preview(
                 SidebarPreviewRoute::Page { slug } => {
                     anyhow::ensure!(
                         targets.contains(&SidebarTarget::Page { slug: slug.clone() }),
-                        "Choose an assigned page"
+                        RouteRefused("Choose an assigned page")
                     );
                     let page = pages
                         .iter()
                         .find(|p| p.slug == slug && p.mode == "sections")
-                        .ok_or_else(|| anyhow::anyhow!("Public page not found"))?;
+                        .ok_or(RouteRefused("Public page not found"))?;
                     let document: PageDocument = serde_json::from_str(&page.body)?;
                     let theme = document
                         .theme
@@ -152,13 +164,13 @@ pub async fn preview(
                 SidebarPreviewRoute::Archive { slug } => {
                     anyhow::ensure!(
                         targets.contains(&SidebarTarget::Space { slug: slug.clone() }),
-                        "Choose an assigned space"
+                        RouteRefused("Choose an assigned space")
                     );
                     let (id, space) = graph
                         .public_spaces()
                         .into_iter()
                         .find(|(_, s)| s.slug == slug)
-                        .ok_or_else(|| anyhow::anyhow!("Public space not found"))?;
+                        .ok_or(RouteRefused("Public space not found"))?;
                     let theme = space
                         .config
                         .theme
@@ -185,13 +197,13 @@ pub async fn preview(
                                     == path)
                                 .then_some(id)
                         })
-                        .ok_or_else(|| anyhow::anyhow!("Public article not found"))?;
+                        .ok_or(RouteRefused("Public article not found"))?;
                     let (_, space) = graph.parent_space_of_content(id);
                     anyhow::ensure!(
                         targets.contains(&SidebarTarget::Space {
                             slug: space.slug.clone()
                         }),
-                        "Choose an article from an assigned space"
+                        RouteRefused("Choose an article from an assigned space")
                     );
                     let theme = space
                         .config
@@ -243,7 +255,10 @@ pub async fn preview(
         .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
         .map_err(|error| match error.downcast::<CompileError>() {
             Ok(error) => crate::api::build_handler::compiler_error(error),
-            Err(error) => ApiError::from(error),
+            Err(error) => match error.downcast::<RouteRefused>() {
+                Ok(refused) => ApiError::bad_request(refused),
+                Err(error) => ApiError::from(error),
+            },
         })?;
     let token = crate::api::preview_handler::store_section_preview_render(
         &state,

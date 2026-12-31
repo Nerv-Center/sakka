@@ -145,7 +145,7 @@ impl<'a> Corrector<'a> {
     /// The length of the prefix to replace in `url` and its replacement.
     fn correction(&self, url: &str, lookup: &mut Lookup<'_, '_>) -> Option<(usize, Cow<'a, str>)> {
         let file = self.find(url, lookup)?;
-        Some((file.prefix, encode_prefix(file.target?)))
+        Some((file.prefix, encode_url_delimiters(file.target?)))
     }
 
     /// The corrected form of `url`, or `None` when it is right already or is
@@ -393,9 +393,9 @@ fn percent_decode(name: &str) -> Option<Cow<'_, str>> {
     String::from_utf8(output).ok().map(Cow::Owned)
 }
 
-/// `prefix` with the characters percent-encoded that would end a CSS `url()`,
-/// a `srcset` entry or an unquoted attribute.
-fn encode_prefix(prefix: &str) -> Cow<'_, str> {
+/// `url` with the characters percent-encoded that would end a CSS `url()`, a
+/// `srcset` entry or an unquoted attribute.
+pub(crate) fn encode_url_delimiters(url: &str) -> Cow<'_, str> {
     let unsafe_character = |character: char| {
         character.is_ascii_control()
             || matches!(
@@ -403,11 +403,11 @@ fn encode_prefix(prefix: &str) -> Cow<'_, str> {
                 ' ' | '"' | '\'' | '(' | ')' | '<' | '>' | '\\' | '`'
             )
     };
-    if !prefix.contains(unsafe_character) {
-        return Cow::Borrowed(prefix);
+    if !url.contains(unsafe_character) {
+        return Cow::Borrowed(url);
     }
-    let mut output = String::with_capacity(prefix.len());
-    for character in prefix.chars() {
+    let mut output = String::with_capacity(url.len());
+    for character in url.chars() {
         if unsafe_character(character) {
             output.push_str(&format!("%{:02X}", character as u32));
         } else {

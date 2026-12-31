@@ -8,7 +8,7 @@ use crate::serve::AppState;
 use sakka_db::category_deletions::{self, phase, reason};
 use sakka_db::post_documents::{DocumentError, PostLocation};
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,20 +231,6 @@ fn destination<'a>(
     }
 }
 
-fn destination_path(
-    general: &Path,
-    target_dir: Option<&Path>,
-    selected: bool,
-    slug: &str,
-) -> PathBuf {
-    let directory = if selected {
-        target_dir.unwrap_or(general)
-    } else {
-        general
-    };
-    directory.join(format!("{slug}.typ"))
-}
-
 pub(crate) async fn run(
     state: &AppState,
     operation: &Operation,
@@ -375,23 +361,11 @@ pub(crate) async fn run(
     ) {
         return Err(StepError::Stop(reason));
     }
-    check_destinations(
-        &file_slugs,
-        &selected,
-        target_dir.as_deref().unwrap_or(&general),
-        &general,
-    )
-    .map_err(StepError::Stop)?;
-    for slug in &taken_fileless {
-        let destination_path = destination_path(
-            &general,
-            target_dir.as_deref(),
-            selected.contains(slug),
-            slug,
-        );
-        if destination_path.exists() {
-            return Err(StepError::Stop(StopReason::AddressInUse(slug.clone())));
-        }
+    let target_folder = target_dir.as_deref().unwrap_or(&general);
+    for slugs in [&file_slugs, &taken_fileless] {
+        check_destinations(slugs, &selected, target_folder, &general)
+            .await
+            .map_err(StepError::Stop)?;
     }
 
     let mut moved_to_general = 0;

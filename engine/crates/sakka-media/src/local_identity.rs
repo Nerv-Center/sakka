@@ -72,3 +72,11 @@ pub(crate) fn validate_blocking(root: &Path, filename: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// Whether `error`, from [`validate`], says that the file system has no file of
+/// the name because it cannot store one, such as a name that is too long.
+pub(crate) fn is_unstorable(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::InvalidFilename)
+}

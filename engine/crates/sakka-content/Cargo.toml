@@ -35,6 +35,9 @@ fontdb       = "0.23"
 image        = { workspace = true, features = ["png", "jpeg", "webp"] }
 regex        = { workspace = true }
 ammonia      = "~4.1.11"
+# Reads inline styles for the sanitizer. ammonia and sakka-css use the same
+# version.
+cssparser    = "0.37"
 schemars     = { workspace = true }
 # Makes slugs from titles and names, as the engine does.
 slug         = "0.1"

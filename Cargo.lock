@@ -5922,6 +5922,7 @@ dependencies = [
  "ammonia",
  "anyhow",
  "criterion",
+ "cssparser",
  "fontdb",
  "image",
  "jiff",
