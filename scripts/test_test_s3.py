@@ -3,12 +3,20 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import _tests
 
-ENGINE_SOURCES = _tests.REPO_ROOT / "engine" / "src"
+
+def sources_with_the_feature(engine: Path) -> list[str]:
+    """The files of sakka's code and tests that have an item only a build with the s3 feature compiles."""
+    # `cfg!(...)` is a value in code every build has, not a test left out.
+    needs_s3 = re.compile(r'#!?\[cfg\([^\]]*feature = "s3"')
+    return sorted(path.relative_to(engine).as_posix() for folder in ("src", "tests")
+                  for path in (engine / folder).rglob("*.rs") if needs_s3.search(path.read_text(encoding="utf-8")))
 
 
 class TestS3Runs(unittest.TestCase):
@@ -43,14 +51,31 @@ class TestS3Runs(unittest.TestCase):
         self.assertEqual(self.run_tests(101)[0], 101)
         self.assertEqual(self.run_tests(0, 101)[0], 101)
 
+    def test_the_s3_options_apply_only_to_an_engine_run_that_has_such_tests(self):
+        for arguments in ("postgres --s3-tests", "no-features --s3-tests", "all --no-s3", "engine --s3-tests --no-s3",
+                          "postgres --bin-tests other --no-s3", "engine --bin-tests read-access-walk --no-s3",
+                          "engine --no-bin-tests --no-s3"):
+            with self.subTest(arguments=arguments), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stopped:
+                _tests.parse_arguments(arguments.split())
+            self.assertEqual(stopped.exception.code, 2)
+
     def test_every_engine_test_that_needs_the_feature_is_in_the_module_that_is_run(self):
-        # `cfg!(...)` is a value in code every build has, not a test left out.
-        needs_s3 = re.compile(r'#\[cfg\([^\]]*feature = "s3"')
-        sources = [path.relative_to(ENGINE_SOURCES) for path in ENGINE_SOURCES.rglob("*.rs")
-                   if needs_s3.search(path.read_text(encoding="utf-8"))]
+        sources = sources_with_the_feature(_tests.REPO_ROOT / "engine")
         self.assertTrue(sources)
-        folder = _tests.ENGINE_S3_FILTER.replace("::", "/")
-        self.assertEqual([path.as_posix() for path in sources if not path.as_posix().startswith(folder)], [])
+        folder = "src/" + _tests.ENGINE_S3_FILTER.replace("::", "/")
+        self.assertEqual([path for path in sources if not path.startswith(folder)], [])
+
+    def test_a_test_that_needs_the_feature_is_found_wherever_it_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, content in (("src/item.rs", '#[cfg(feature = "s3")]\nmod s3;\n'),
+                                  ("src/file.rs", '//! S3.\n#![cfg(all(test, feature = "s3"))]\n'),
+                                  ("tests/cli/storages.rs", '#[cfg(feature = "s3")]\n#[test]\nfn s3() {}\n'),
+                                  ("src/value.rs", 'const S3: bool = cfg!(feature = "s3");\n')):
+                path = Path(folder, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            self.assertEqual(sources_with_the_feature(Path(folder)),
+                             ["src/file.rs", "src/item.rs", "tests/cli/storages.rs"])
 
 
 if __name__ == "__main__":

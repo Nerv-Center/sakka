@@ -33,9 +33,11 @@ own target directory.
 
 The engine scope also runs the tests of S3 storages, in sakka-media and in
 sakka, with the s3 feature, which the workspace build leaves off: in a run
-without a part, and with --bin-tests other or all. Codeberg's test-engine
+without a part, and with --bin-tests other or all. --no-s3 leaves them out of
+such a run and --s3-tests runs only them, for two machines. Codeberg's test-engine
 step runs --no-bin-tests, so Codeberg never compiles those builds; the local
-release check and GitHub run them with --bin-tests other.
+release check and GitHub's Linux jobs run them with --bin-tests other, its
+Windows jobs with --s3-tests.
 
 Exit code 1 if any scope failed, 0 if everything passed.
 """
@@ -272,7 +274,7 @@ def run_media_s3_tests(threads: int) -> int:
 
 def runs_media_s3(part: str, group: str) -> bool:
     """Whether an engine run of `part` and bin-test `group` includes the tests with the s3 feature."""
-    return part == "all" or (part == "bins" and group in MEDIA_S3_GROUPS)
+    return part in ("all", "s3") or (part == "bins" and group in MEDIA_S3_GROUPS)
 
 
 def check_test_role(url: str) -> str | None:
@@ -321,7 +323,11 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
                       help="run only the unit tests of binary targets, all of them or one GROUP "
                            "(in the engine scope, all and other also run the tests that need the s3 feature): "
                            + ", ".join((*BIN_TEST_GROUPS, OTHER_BIN_TESTS)))
+    part.add_argument("--s3-tests", dest="part", action="store_const", const="s3",
+                      help="engine: run only the tests that need the s3 feature")
     parser.set_defaults(part="all")
+    parser.add_argument("--no-s3", dest="s3", action="store_false",
+                        help="engine: leave out the tests that need the s3 feature")
     parser.add_argument("--no-timing", dest="timing", action="store_false",
                         help="editor-browser: leave out the tests tagged @timing")
     args = parser.parse_args(argv)
@@ -330,8 +336,13 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         args.part = "bins"
     if args.part == "database" and scope != "postgres":
         parser.error("--database-tests applies to the postgres scope")
+    if args.part == "s3" and scope != "engine":
+        parser.error("--s3-tests applies to the engine scope")
     if args.part != "all" and scope not in ("engine", "postgres"):
         parser.error("--no-bin-tests and --bin-tests apply to the engine and postgres scopes")
+    if not args.s3 and (scope != "engine" or args.part == "s3"
+                        or not runs_media_s3(args.part, args.bin_group or ALL_BIN_TESTS)):
+        parser.error("--no-s3 applies to an engine run that includes the tests with the s3 feature")
     if not args.timing and scope != "editor-browser":
         parser.error("--no-timing applies to the editor-browser scope")
     return args
@@ -359,8 +370,9 @@ def main() -> None:
     if scope in ("all", "engine"):
         threads = select_workers()
         group = args.bin_group or ALL_BIN_TESTS
-        if run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part, group) != 0 \
-                or (runs_media_s3(args.part, group) and run_media_s3_tests(threads) != 0):
+        if (args.part != "s3"
+                and run_engine_tests(threads, ENGINE_PROBE, ENGINE, ENGINE_OTHER_TESTS, args.part, group) != 0) \
+                or (args.s3 and runs_media_s3(args.part, group) and run_media_s3_tests(threads) != 0):
             failed.append("engine")
         else:
             print("Rust tests passed.")
