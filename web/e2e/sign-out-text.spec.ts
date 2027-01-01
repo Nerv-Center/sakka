@@ -35,6 +35,8 @@ test('signing out removes the unsaved text of a note from the browser', async ({
     await page.route('**/api/spaces/*/*/posts/**', route => route.request().method() === 'GET' ? route.fallback() : route.abort())
     await page.goto(`/_kanri/write/${NOTES}/general/draft`)
     await expect(page.getByTestId('notehead-title')).toContainText('Draft', { timeout: 15_000 })
+    // The preview keeps a copy of its own, but only while it is open.
+    await page.getByTestId('left-rail-preview').click()
     await page.locator('.cm-content').click()
     await page.keyboard.insertText('Only in this browser.')
     await expect.poll(() => stored(page), { timeout: 15_000 }).toMatch(/sakka:draft:.*Only in this browser\./)
