@@ -144,6 +144,25 @@ async fn save_loop(
     }
 }
 
+/// Waits until `saves` holds one of every post from index `from` on. The tests
+/// expect these saves, and under load the first ones can take longer than the
+/// batches of a delete.
+async fn wait_for_a_save_of_each(
+    saves: &Mutex<Vec<Save>>,
+    from: usize,
+    posts: &[String],
+    writer: &tokio::task::JoinHandle<()>,
+) {
+    while !posts.iter().all(|post| {
+        saves.lock().unwrap()[from..]
+            .iter()
+            .any(|save| save.post == *post)
+    }) {
+        assert!(!writer.is_finished(), "the author stopped saving");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 async fn print_saves(saves: Arc<Mutex<Vec<Save>>>) {
     let mut printed = 0;
     loop {
@@ -313,17 +332,11 @@ async fn crash_child() {
         Arc::new(AtomicBool::new(false)),
     ));
     let printer = tokio::spawn(print_saves(saves.clone()));
-    // The parent expects a save of every post, and under load the first ones
-    // can take longer than the batches before the exit.
-    while !posts
-        .iter()
-        .all(|post| saves.lock().unwrap().iter().any(|save| save.post == *post))
-    {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_a_save_of_each(&saves, 0, &posts, &writer).await;
     let runner = tokio::spawn(drive(state.clone(), pause(), Duration::from_secs(2)));
     loop {
         tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!writer.is_finished(), "the author stopped saving");
         if job(&state, "articles").await.state != "running" {
             writer.abort();
             printer.abort();
@@ -575,7 +588,6 @@ async fn delete_through_a_crash(n: usize, per_batch: usize, time: Duration, when
     );
     let saves = Arc::new(Mutex::new(parsed));
     let before_saves = saves.lock().unwrap().len();
-    let runner = tokio::spawn(drive(resumed.clone(), pause(), Duration::from_secs(2)));
     let stop = Arc::new(AtomicBool::new(false));
     let writer = tokio::spawn(save_loop(
         resumed.clone(),
@@ -585,6 +597,8 @@ async fn delete_through_a_crash(n: usize, per_batch: usize, time: Duration, when
         saves.clone(),
         stop.clone(),
     ));
+    wait_for_a_save_of_each(&saves, before_saves, &post_ids, &writer).await;
+    let runner = tokio::spawn(drive(resumed.clone(), pause(), Duration::from_secs(2)));
     let deadline = Instant::now() + Duration::from_secs(30 * 60);
     loop {
         let current = job(&resumed, "articles").await;
@@ -592,6 +606,7 @@ async fn delete_through_a_crash(n: usize, per_batch: usize, time: Duration, when
             break;
         }
         assert!(Instant::now() < deadline, "category delete did not finish");
+        assert!(!writer.is_finished(), "the author stopped saving");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     // The loop ends between saves, so every stored title has its answer.
