@@ -9,10 +9,14 @@
 use super::restore::Pools;
 use super::world::World;
 use crate::api::captured_worlds::BUILD_IDLE_WAIT;
+use crate::project_lock::{LOCK_POLL, STORE};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::OnceCell;
 
 /// Columns left out of every dump, as `(table, column)`. An entry belongs
@@ -224,9 +228,12 @@ impl Snapshot {
             .await,
         );
         let project = state.project_dir.clone();
-        let files = tokio::task::spawn_blocking(move || dump_files(&project, scope))
-            .await
-            .expect("file snapshot task");
+        let files = tokio::task::spawn_blocking(move || {
+            dump_files(&project, scope, BUILD_IDLE_WAIT, std::thread::sleep)
+        })
+        .await
+        .expect("file snapshot task")
+        .expect("acquire the shared project writer lock for the file snapshot");
         Self {
             tables,
             files,
@@ -536,7 +543,42 @@ async fn sequence_positions(pool: &sakka_db::Pool) -> Vec<String> {
     positions
 }
 
-fn dump_files(project: &Path, scope: Scope) -> BTreeMap<String, String> {
+fn lock_for_file_snapshot(
+    project: &Path,
+    wait: Duration,
+    mut pause: impl FnMut(Duration),
+) -> io::Result<Option<File>> {
+    let file = match File::open(project.join(STORE).join("writer.lock")) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let started = Instant::now();
+    loop {
+        match fs2::FileExt::try_lock_shared(&file) {
+            Ok(()) => return Ok(Some(file)),
+            Err(error) => {
+                let remaining = wait.saturating_sub(started.elapsed());
+                if error.raw_os_error() != fs2::lock_contended_error().raw_os_error()
+                    || remaining.is_zero()
+                {
+                    return Err(error);
+                }
+                pause(LOCK_POLL.min(remaining));
+            }
+        }
+    }
+}
+
+fn dump_files(
+    project: &Path,
+    scope: Scope,
+    lock_wait: Duration,
+    pause: impl FnMut(Duration),
+) -> io::Result<BTreeMap<String, String>> {
+    // Queued Git can still hold the writer lock after builds go idle. On Windows,
+    // its exclusive lock also prevents reading writer.lock for the snapshot.
+    let _writer_lock = lock_for_file_snapshot(project, lock_wait, pause)?;
     let mut files = BTreeMap::new();
     for entry in walkdir::WalkDir::new(project).sort_by_file_name() {
         let entry = entry.expect("walk project directory");
@@ -567,7 +609,55 @@ fn dump_files(project: &Path, scope: Scope) -> BTreeMap<String, String> {
             .collect();
         files.insert(relative, digest);
     }
-    files
+    Ok(files)
+}
+
+#[test]
+fn file_snapshot_respects_the_writer_lock_and_compares_its_contents() {
+    let project = tempfile::tempdir().unwrap();
+    let project = project.path();
+    let relative = ".sakka-mutations/writer.lock";
+    let lock_path = project.join(relative);
+    let dump = || {
+        dump_files(project, Scope::Compared, Duration::ZERO, |_| {
+            panic!("a zero wait budget must not pause")
+        })
+    };
+
+    assert!(dump().unwrap().is_empty());
+    assert!(!project.join(".sakka-mutations").exists());
+
+    std::fs::create_dir(lock_path.parent().unwrap()).unwrap();
+    std::fs::write(&lock_path, b"before").unwrap();
+    let writer = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .unwrap();
+    fs2::FileExt::try_lock_exclusive(&writer).unwrap();
+    let blocked = dump().unwrap_err();
+    assert_eq!(
+        blocked.raw_os_error(),
+        fs2::lock_contended_error().raw_os_error()
+    );
+    let mut pauses = 0;
+    let retried = dump_files(project, Scope::Compared, BUILD_IDLE_WAIT, |_| {
+        pauses += 1;
+        assert_eq!(pauses, 1);
+        fs2::FileExt::unlock(&writer).unwrap();
+    })
+    .unwrap();
+    assert_eq!(pauses, 1);
+
+    fs2::FileExt::try_lock_shared(&writer).unwrap();
+    let before = dump().unwrap();
+    assert_eq!(retried, before);
+    fs2::FileExt::unlock(&writer).unwrap();
+    drop(writer);
+
+    std::fs::write(&lock_path, b"after").unwrap();
+    let after = dump().unwrap();
+    assert_ne!(before[relative], after[relative]);
 }
 
 #[test]
