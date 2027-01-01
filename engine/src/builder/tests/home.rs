@@ -162,7 +162,7 @@ fn the_home_script_file_follows_allow_custom_js() {
             tmp.path(),
             &out,
             false,
-            &Default::default(),
+            sakka_content::config::SiteConfig::load(tmp.path()).unwrap(),
             "",
             &home,
             &[],
@@ -174,6 +174,7 @@ fn the_home_script_file_follows_allow_custom_js() {
             Default::default(),
             None,
             &snippets,
+            None,
             None,
         )
         .unwrap();

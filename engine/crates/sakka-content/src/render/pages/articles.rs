@@ -1,9 +1,180 @@
 //! Blog and wiki article rendering, including navigation and public metadata.
 //! Shared collection projections remain in the parent module.
+use std::{cell::OnceCell, cmp::Reverse};
+
 use crate::content::post_visibility::PostVisibility;
 use crate::render::pages::*;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+thread_local! {
+    static SPACE_NAVIGATION_PREPARATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl TemplateEngine {
+    /// Render articles from one graph and space with these templates.
+    ///
+    /// Create a callable for each space on each render attempt. The space and
+    /// content IDs must come from `graph`. The first blog render fixes the
+    /// eligible navigation for the callable. Native wiki pages skip preparation.
+    pub fn articles_for_space<'a>(
+        &'a self,
+        graph: &'a ContentGraph,
+        space: SpaceId,
+    ) -> impl Fn(ContentId) -> Result<String> + 'a {
+        let navigation = OnceCell::new();
+        move |content| {
+            anyhow::ensure!(
+                graph.parent_space_of_content(content).0 == space,
+                "Article {content:?} does not belong to space {space:?}"
+            );
+            if has_wiki_template(self, graph, space) {
+                return render_wiki_page(self, graph, content);
+            }
+            let prepared = navigation.get_or_init(|| SpaceNavigation::new(graph, space));
+            render_blog_post_page(self, graph, content, Some(prepared))
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Neighbors {
+    older: Option<ContentId>,
+    newer: Option<ContentId>,
+}
+
+impl Neighbors {
+    fn at(entries: &[ContentId], position: usize) -> Self {
+        Self {
+            older: entries.get(position + 1).copied(),
+            newer: position
+                .checked_sub(1)
+                .and_then(|index| entries.get(index))
+                .copied(),
+        }
+    }
+
+    fn for_content(entries: &[ContentId], content: ContentId) -> Self {
+        entries
+            .iter()
+            .position(|id| *id == content)
+            .map(|position| Self::at(entries, position))
+            .unwrap_or_default()
+    }
+}
+
+struct SpaceNavigation {
+    category_counts: HashMap<CategoryId, usize>,
+    category_neighbors: HashMap<ContentId, Neighbors>,
+    space_neighbors: HashMap<ContentId, Neighbors>,
+    recent_post_ids: Vec<ContentId>,
+}
+
+impl SpaceNavigation {
+    fn new(graph: &ContentGraph, space: SpaceId) -> Self {
+        #[cfg(test)]
+        SPACE_NAVIGATION_PREPARATIONS.set(SPACE_NAVIGATION_PREPARATIONS.get() + 1);
+
+        let mut category_counts = HashMap::new();
+        let mut category_neighbors = HashMap::new();
+        let mut space_entries = Vec::new();
+        for (category, _) in graph.categories_of(space) {
+            let contents = graph.contents_of(category);
+            let listed_count = contents
+                .iter()
+                .filter(|(_, data)| data.frontmatter.visibility.is_listed())
+                .count();
+            category_counts.insert(category, listed_count);
+            let entries: Vec<_> = contents.into_iter().filter_map(eligible_id).collect();
+            category_neighbors.extend(neighbors_by_id(&entries));
+            space_entries.extend(entries);
+        }
+        sort_by_publication_date(graph, &mut space_entries);
+        let space_neighbors = neighbors_by_id(&space_entries).collect();
+        // Keep one extra post to fill the gap when the current article is skipped.
+        let recent_post_ids = post_ids(graph, &space_entries).take(6).collect();
+        Self {
+            category_counts,
+            category_neighbors,
+            space_neighbors,
+            recent_post_ids,
+        }
+    }
+}
+
+fn eligible_id((id, data): (ContentId, &ContentData)) -> Option<ContentId> {
+    public_navigation_entry(data).then_some(id)
+}
+
+fn post_ids<'a>(
+    graph: &'a ContentGraph,
+    entries: &'a [ContentId],
+) -> impl Iterator<Item = ContentId> + 'a {
+    entries
+        .iter()
+        .copied()
+        .filter(|id| graph.content(*id).frontmatter.content_type == "post")
+}
+
+fn sort_by_publication_date(graph: &ContentGraph, entries: &mut [ContentId]) {
+    entries.sort_by_cached_key(|id| {
+        Reverse(crate::publication_date::sort_key(
+            &graph.content(*id).frontmatter.date,
+        ))
+    });
+}
+
+fn neighbors_by_id(entries: &[ContentId]) -> impl Iterator<Item = (ContentId, Neighbors)> + '_ {
+    entries
+        .iter()
+        .enumerate()
+        .map(|(position, &id)| (id, Neighbors::at(entries, position)))
+}
+
+fn insert_article_navigation(
+    ctx: &mut Context,
+    graph: &ContentGraph,
+    content: ContentId,
+    category: Neighbors,
+    space: Neighbors,
+    post_ids: impl Iterator<Item = ContentId>,
+) {
+    for (field, id) in [
+        ("prev_post", category.older),
+        ("next_post", category.newer),
+        (
+            "prev_post_space",
+            space.older.filter(|_| category.older.is_none()),
+        ),
+        (
+            "next_post_space",
+            space.newer.filter(|_| category.newer.is_none()),
+        ),
+    ] {
+        if let Some(id) = id {
+            ctx.insert(
+                field,
+                &PostLink {
+                    title: graph.content(id).frontmatter.title.clone(),
+                    url: graph.url_path(id, &graph.config().base_url),
+                },
+            );
+        }
+    }
+
+    let recent_posts: Vec<_> = post_ids
+        .filter(|id| *id != content)
+        .take(5)
+        .map(|id| post_card(graph, id))
+        .collect();
+    ctx.insert("recent_posts", &recent_posts);
+}
+
+fn has_wiki_template(engine: &TemplateEngine, graph: &ContentGraph, space: SpaceId) -> bool {
+    graph.space(space).config.space_type == "wiki"
+        && engine.has_template(theme_for_space(graph, space), "wiki_page.html")
+}
 
 pub fn render_post_page(
     engine: &TemplateEngine,
@@ -11,18 +182,17 @@ pub fn render_post_page(
     content: ContentId,
 ) -> Result<String> {
     let (sub_id, _) = graph.parent_space_of_content(content);
-    let space_type = graph.space(sub_id).config.space_type.clone();
-    if space_type == "wiki" && engine.has_template(theme_for_space(graph, sub_id), "wiki_page.html")
-    {
+    if has_wiki_template(engine, graph, sub_id) {
         return render_wiki_page(engine, graph, content);
     }
-    render_blog_post_page(engine, graph, content)
+    render_blog_post_page(engine, graph, content, None)
 }
 
 fn render_blog_post_page(
     engine: &TemplateEngine,
     graph: &ContentGraph,
     content: ContentId,
+    prepared: Option<&SpaceNavigation>,
 ) -> Result<String> {
     let (sub_id, _) = graph.parent_space_of_content(content);
     let theme = theme_for_space(graph, sub_id);
@@ -55,86 +225,64 @@ fn render_blog_post_page(
             name: cat_data.config.name.clone(),
             slug: cat_data.slug.clone(),
             description: cat_data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_category(cat_id),
+            post_count: prepared.map_or_else(
+                || graph.post_count_for_category(cat_id),
+                |navigation| {
+                    navigation
+                        .category_counts
+                        .get(&cat_id)
+                        .copied()
+                        .unwrap_or_default()
+                },
+            ),
         },
     );
     ctx.insert("post", &post_view_from_content(graph, content));
 
-    // Prev/next post navigation (by date within the same category)
-    let siblings: Vec<_> = graph
-        .contents_of(cat_id)
-        .into_iter()
-        .filter(|(_, data)| public_navigation_entry(data))
-        .collect();
-    let mut has_cat_prev = false;
-    let mut has_cat_next = false;
-    if let Some(pos) = siblings.iter().position(|(cid, _)| *cid == content) {
-        // contents_of returns date-descending, so "next" = newer (pos-1), "prev" = older (pos+1)
-        if pos + 1 < siblings.len() {
-            has_cat_prev = true;
-            let (prev_id, prev_data) = &siblings[pos + 1];
-            ctx.insert(
-                "prev_post",
-                &PostLink {
-                    title: prev_data.frontmatter.title.clone(),
-                    url: graph.url_path(*prev_id, &graph.config().base_url),
-                },
-            );
-        }
-        if pos > 0 {
-            has_cat_next = true;
-            let (next_id, next_data) = &siblings[pos - 1];
-            ctx.insert(
-                "next_post",
-                &PostLink {
-                    title: next_data.frontmatter.title.clone(),
-                    url: graph.url_path(*next_id, &graph.config().base_url),
-                },
-            );
-        }
-    }
-
-    let mut space_posts: Vec<(ContentId, &ContentData)> = graph
-        .categories_of(sub_id)
-        .iter()
-        .flat_map(|(cid, _)| graph.contents_of(*cid))
-        .filter(|(_, d)| public_navigation_entry(d))
-        .collect();
-    space_posts.sort_by_cached_key(|(_, data)| {
-        std::cmp::Reverse(crate::publication_date::sort_key(&data.frontmatter.date))
-    });
-    let recent_posts: Vec<_> = space_posts
-        .iter()
-        .filter(|(id, data)| *id != content && data.frontmatter.content_type == "post")
-        .take(5)
-        .map(|(id, _)| post_card(graph, *id))
-        .collect();
-    ctx.insert("recent_posts", &recent_posts);
-
-    // Space-level prev/next — fills in when category nav has no link in that direction
-    if (!has_cat_prev || !has_cat_next)
-        && let Some(pos) = space_posts.iter().position(|(cid, _)| *cid == content)
-    {
-        if !has_cat_prev && pos + 1 < space_posts.len() {
-            let (prev_id, prev_data) = &space_posts[pos + 1];
-            ctx.insert(
-                "prev_post_space",
-                &PostLink {
-                    title: prev_data.frontmatter.title.clone(),
-                    url: graph.url_path(*prev_id, &graph.config().base_url),
-                },
-            );
-        }
-        if !has_cat_next && pos > 0 {
-            let (next_id, next_data) = &space_posts[pos - 1];
-            ctx.insert(
-                "next_post_space",
-                &PostLink {
-                    title: next_data.frontmatter.title.clone(),
-                    url: graph.url_path(*next_id, &graph.config().base_url),
-                },
-            );
-        }
+    if let Some(navigation) = prepared {
+        insert_article_navigation(
+            &mut ctx,
+            graph,
+            content,
+            navigation
+                .category_neighbors
+                .get(&content)
+                .copied()
+                .unwrap_or_default(),
+            navigation
+                .space_neighbors
+                .get(&content)
+                .copied()
+                .unwrap_or_default(),
+            navigation.recent_post_ids.iter().copied(),
+        );
+    } else {
+        let siblings: Vec<_> = graph
+            .contents_of(cat_id)
+            .into_iter()
+            .filter_map(eligible_id)
+            .collect();
+        let category = Neighbors::for_content(&siblings, content);
+        let mut space_entries: Vec<_> = graph
+            .categories_of(sub_id)
+            .into_iter()
+            .flat_map(|(id, _)| graph.contents_of(id))
+            .filter_map(eligible_id)
+            .collect();
+        sort_by_publication_date(graph, &mut space_entries);
+        let space = if category.older.is_none() || category.newer.is_none() {
+            Neighbors::for_content(&space_entries, content)
+        } else {
+            Neighbors::default()
+        };
+        insert_article_navigation(
+            &mut ctx,
+            graph,
+            content,
+            category,
+            space,
+            post_ids(graph, &space_entries),
+        );
     }
 
     // Admin bar: edit path for this post

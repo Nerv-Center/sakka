@@ -82,9 +82,164 @@ pub async fn guard(pool: &Pool, expected: i64) -> anyhow::Result<crate::WriteTra
     Ok(tx)
 }
 
+/// Which committed changes may follow a captured build input.
+#[derive(Clone, Copy, Debug)]
+pub enum Policy {
+    /// Require the same revision and addition count at activation.
+    Exact,
+    /// Permit later revisions proved to contain only new public file posts.
+    AllowAdditions,
+}
+
+#[derive(Clone, Copy, Debug, sqlx::FromRow)]
+struct State {
+    revision: i64,
+    public_post_additions: i64,
+    privacy_revision: i64,
+    published_revision: i64,
+}
+
+impl State {
+    async fn read(pool: &Pool) -> Result<Self, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT revision, public_post_additions, privacy_revision, published_revision \
+             FROM public_build_state WHERE id=1",
+        )
+        .fetch_one(pool)
+        .await
+    }
+
+    fn validate(self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.revision >= 0
+                && (0..=self.revision).contains(&self.public_post_additions)
+                && (0..=self.revision).contains(&self.privacy_revision)
+                // The publication gate stores -1 until the first activation.
+                && (-1..=self.revision).contains(&self.published_revision),
+            "Invalid public build revision state"
+        );
+        Ok(())
+    }
+}
+
+/// Input revision and addition count read together before loading public inputs.
+#[derive(Clone, Copy, Debug)]
+pub struct Capture {
+    state: State,
+    policy: Policy,
+}
+
+impl Capture {
+    /// Require unchanged inputs when later checking this same capture.
+    pub fn strict(self) -> Self {
+        Self {
+            policy: Policy::Exact,
+            ..self
+        }
+    }
+
+    fn check(self, actual: State) -> anyhow::Result<()> {
+        actual.validate()?;
+        let captured = self.state;
+        if !(captured.privacy_revision..=captured.revision).contains(&actual.privacy_revision)
+            || !(captured.published_revision..=captured.revision)
+                .contains(&actual.published_revision)
+        {
+            return Err(PublicInputChanged.into());
+        }
+
+        let revisions = actual.revision.checked_sub(captured.revision);
+        let additions = actual
+            .public_post_additions
+            .checked_sub(captured.public_post_additions);
+        match (self.policy, revisions, additions) {
+            (_, Some(0), Some(0)) => Ok(()),
+            (Policy::AllowAdditions, Some(revisions), Some(additions))
+                if revisions > 0 && revisions == additions =>
+            {
+                Ok(())
+            }
+            _ => Err(PublicInputChanged.into()),
+        }
+    }
+}
+
+/// Capture the counters in one database read before starting a build attempt.
+pub async fn capture(pool: &Pool, policy: Policy) -> anyhow::Result<Capture> {
+    let state = State::read(pool).await?;
+    state.validate()?;
+    Ok(Capture { state, policy })
+}
+
+/// Check whether rendering may continue. Activation still requires a write guard.
+pub async fn check_capture(pool: &Pool, capture: Capture) -> anyhow::Result<()> {
+    capture.check(State::read(pool).await?)
+}
+
+/// Revision proof obtained by locking the public state in the activation transaction.
+#[derive(Debug)]
+pub struct LockedCapture {
+    revision: i64,
+    actual: State,
+}
+
+impl LockedCapture {
+    /// Whether successful activation leaves new public posts for a later build.
+    pub fn needs_follow_up(&self) -> bool {
+        self.actual.revision > self.revision
+    }
+}
+
+/// Lock the content write queue and public revision row before checking activation.
+pub async fn guard_capture(
+    pool: &Pool,
+    capture: Capture,
+) -> anyhow::Result<(crate::WriteTransaction, LockedCapture)> {
+    let mut tx = content_references::begin_write(pool).await?;
+    let actual = sqlx::query_as(
+        "UPDATE public_build_state SET revision=revision WHERE id=1 \
+         RETURNING revision, public_post_additions, privacy_revision, published_revision",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    capture.check(actual)?;
+    let locked = LockedCapture {
+        revision: capture.state.revision,
+        actual,
+    };
+    Ok((tx, locked))
+}
+
+/// Record the captured revision in the same transaction that locked the proof.
+pub async fn mark_captured_in(
+    tx: &mut sqlx::Transaction<'_, Db>,
+    locked: LockedCapture,
+) -> Result<(), sqlx::Error> {
+    let changed = sqlx::query(crate::sq(
+        "UPDATE public_build_state SET published_revision=$1 \
+         WHERE id=1 AND revision=$2 AND public_post_additions=$3 \
+           AND privacy_revision BETWEEN $4 AND $1 AND published_revision BETWEEN $5 AND $1",
+    ))
+    .bind(locked.revision)
+    .bind(locked.actual.revision)
+    .bind(locked.actual.public_post_additions)
+    .bind(locked.actual.privacy_revision)
+    .bind(locked.actual.published_revision)
+    .execute(&mut **tx)
+    .await?;
+    if changed.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(sqlx::Error::RowNotFound)
+    }
+}
+
 pub fn public_input_changed(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| cause.is::<PublicInputChanged>())
 }
+
+#[cfg(test)]
+mod addition_tests;
 
 #[cfg(test)]
 mod tests {

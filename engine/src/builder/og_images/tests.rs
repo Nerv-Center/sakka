@@ -266,7 +266,7 @@ impl CardSite {
         std::fs::create_dir_all(output)?;
         generate_og_images(
             &self.graph,
-            &self.themes,
+            &CardColors::capture(&self.graph, &self.themes),
             &self.project,
             output,
             cards,
@@ -316,6 +316,75 @@ impl CardSite {
             );
         }
     }
+}
+
+#[test]
+fn build_lock_card_palette() {
+    fn style(site: &CardSite, name: &str, bg: &str) {
+        let dir = site.themes.join(name).join("static");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("style.css"),
+            format!(":root {{\n    --bg: {bg};\n}}\n"),
+        )
+        .unwrap();
+    }
+    fn themed_site(default: &str) -> CardSite {
+        let mut site = card_site(&[], &[], None);
+        style(&site, "paper", "#ffddee");
+        style(&site, "ink", "#223344");
+        let mut config = site.graph.config().clone();
+        config.default_theme = Some(default.to_owned());
+        site.graph =
+            ContentGraph::load(&site.project.join("content"), config, false, None).unwrap();
+        site
+    }
+    let cards = CompilerService::standalone_cards();
+    let paper = themed_site("paper");
+    let ink = themed_site("ink");
+    paper.build(&cards).unwrap();
+    ink.build(&cards).unwrap();
+    let expected_site = std::fs::read(paper.output.join("og-image.png")).unwrap();
+    let expected_default = std::fs::read(paper.space_card()).unwrap();
+    let expected_space = std::fs::read(ink.space_card()).unwrap();
+    assert!(expected_space != expected_default);
+
+    let mut site = themed_site("paper");
+    site.add_space("fallback", "public");
+    for (slug, theme) in [("journal", "ink"), ("fallback", "broken")] {
+        std::fs::write(
+            site.project.join(format!("content/{slug}/_space.toml")),
+            format!("name = 'Journal'\nspace_type = 'blog'\ntheme = '{theme}'\n"),
+        )
+        .unwrap();
+    }
+    site.reload();
+    site.graph.clear_unavailable_themes(&["broken".into()]);
+    let colors = CardColors::capture(&site.graph, &site.themes);
+    style(&site, "paper", "#ddffaa");
+    style(&site, "ink", "#112266");
+    generate_og_images(
+        &site.graph,
+        &colors,
+        &site.project,
+        &site.output,
+        &cards,
+        &crate::media_read::NoMediaRows,
+        &HashMap::new(),
+    )
+    .unwrap();
+    let read = |file: &str| std::fs::read(site.output.join(file)).unwrap();
+    let site_card = read("og-image.png");
+    let space_card = read("blogs/journal/og-image.png");
+    let fallback_card = read("blogs/fallback/og-image.png");
+    assert!(site_card == expected_site);
+    assert!(space_card == expected_space);
+    assert!(fallback_card == expected_default);
+
+    site.build(&cards).unwrap();
+    assert!(read("og-image.png") != site_card);
+    assert!(read("blogs/journal/og-image.png") != space_card);
+    assert!(read("blogs/fallback/og-image.png") != fallback_card);
 }
 
 #[test]
@@ -452,7 +521,14 @@ fn a_site_card_that_cannot_be_drawn_fails_the_build() {
 }
 
 #[test]
-fn a_crashing_card_worker_fails_the_build_naming_the_post() {
+fn build_lock_card_read_and_worker_failures() {
+    struct FailedRead;
+    impl LoadMediaRows for FailedRead {
+        fn load(&self, _: &[String], _: &[String]) -> Result<crate::media_read::LoadedRows> {
+            anyhow::bail!("cover rows unavailable")
+        }
+    }
+
     let site = card_site(&[("crashed", None)], &[], None);
     let cards = CompilerService::fixture_limited(
         probe_path(),
@@ -460,7 +536,12 @@ fn a_crashing_card_worker_fails_the_build_naming_the_post() {
         crate::compiler_process::ProcessLimits::RASTER,
         std::time::Duration::from_secs(10),
     );
+    let read = site
+        .build_with_rows(&cards, &FailedRead)
+        .unwrap_err()
+        .to_string();
     let error = site.build(&cards).unwrap_err().to_string();
+    assert_eq!(read, "cover rows unavailable");
     assert!(error.contains("social card for post '"), "{error}");
     assert!(error.contains("crashed"), "{error}");
 }

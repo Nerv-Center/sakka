@@ -27,6 +27,7 @@ use tempfile::TempDir;
 
 mod assets;
 mod base_url;
+mod build_lock;
 mod cache_retention;
 mod content;
 mod home;

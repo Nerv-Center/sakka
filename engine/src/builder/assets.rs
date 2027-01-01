@@ -718,11 +718,28 @@ pub(super) fn theme_token_css(themes_dir: &Path, theme_name: &str) -> Result<Opt
     }
 }
 
+/// Authored og-image files historically replace drawn cards. Stage their
+/// captured bytes beside the destination so the filesystem resolves casing
+/// and no source path is reopened after rendering.
+#[derive(Default)]
+pub(super) struct CardOverrides(Vec<(tempfile::TempPath, std::path::PathBuf)>);
+
+#[cfg(feature = "serve")]
+impl CardOverrides {
+    pub(super) fn apply(self) -> Result<()> {
+        for (captured, destination) in self.0 {
+            captured.persist(destination)?;
+        }
+        Ok(())
+    }
+}
+
 /// Copy root assets and included-space assets without changing their URL paths.
 pub(super) fn copy_content_assets(
     content_dir: &Path,
     output_dir: &Path,
     included_spaces: &std::collections::HashSet<&str>,
+    mut deferred: Option<&mut CardOverrides>,
 ) -> Result<()> {
     if !content_dir.exists() {
         return Ok(());
@@ -759,6 +776,14 @@ pub(super) fn copy_content_assets(
         let dest = output_dir.join(relative);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
+            if name.eq_ignore_ascii_case("og-image.png")
+                && let Some(overrides) = deferred.as_deref_mut()
+            {
+                let captured = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
+                std::fs::copy(path, &captured)?;
+                overrides.0.push((captured, dest));
+                continue;
+            }
         }
         std::fs::copy(path, dest)?;
     }

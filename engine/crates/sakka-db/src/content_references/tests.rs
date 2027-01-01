@@ -550,6 +550,49 @@ async fn ending_a_publication_waits_for_a_long_writer() {
     .unwrap();
 }
 
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn activating_a_captured_build_waits_in_the_write_queue() {
+    use crate::build_revision::{Policy, capture, guard_capture, mark_captured_in};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::test_support::concurrent_pool(dir.path()).await;
+    let impatient = impatient_pool(&pool).await;
+    let captured = capture(&pool, Policy::AllowAdditions).await.unwrap();
+    let writer = crate::begin_write(&pool).await.unwrap();
+    let activation = guard_capture(&impatient, captured);
+    tokio::pin!(activation);
+
+    // Outlast the second pool's SQLite busy timeout. A queued activation
+    // stays pending instead of failing with "database is locked".
+    assert!(
+        tokio::time::timeout(Duration::from_millis(400), &mut activation)
+            .await
+            .is_err()
+    );
+    writer.commit().await.unwrap();
+    let (mut tx, locked) = tokio::time::timeout(crate::test_support::HANG_LIMIT, activation)
+        .await
+        .unwrap()
+        .unwrap();
+    // The guard must also retain its place until activation commits.
+    let next = crate::begin_write(&impatient);
+    tokio::pin!(next);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(400), &mut next)
+            .await
+            .is_err()
+    );
+    mark_captured_in(&mut tx, locked).await.unwrap();
+    tx.commit().await.unwrap();
+    let writer = tokio::time::timeout(crate::test_support::HANG_LIMIT, next)
+        .await
+        .unwrap()
+        .unwrap();
+    writer.rollback().await.unwrap();
+}
+
 /// The publication is unknown, so `start` reports that it is not queued.
 #[cfg(feature = "sqlite")]
 #[tokio::test]

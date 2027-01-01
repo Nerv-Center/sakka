@@ -1,16 +1,23 @@
 //! Loads database build settings and enriches rendered output asynchronously.
 
 mod components;
+mod config;
 mod media;
+mod stages;
+mod themes;
 pub(super) use components::append_component_vars;
+use themes::ThemeInputs;
+#[cfg(test)]
+pub(super) use themes::{resolve_space_theme, resolve_structure_by_theme};
 
 use crate::builder::BuildReport;
 use crate::builder::PageData;
 use crate::builder::ThemeExclusion;
 use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
+use crate::builder::enrichment::config::BuildConfig;
 use crate::builder::pipeline;
-use crate::builder::render::render_with_portals;
+use crate::builder::render::{PageInputs, compilation, render_pages};
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
@@ -18,6 +25,12 @@ use sakka_content::render::library_media::MediaAddresses;
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
+
+#[derive(Debug)]
+pub(super) struct Completed {
+    pub(super) report: BuildReport,
+    pub(super) needs_follow_up: bool,
+}
 
 #[derive(Debug)]
 pub(super) struct ActivatedBuildError(anyhow::Error);
@@ -33,93 +46,6 @@ impl std::fmt::Display for ActivatedBuildError {
 }
 impl std::error::Error for ActivatedBuildError {}
 
-/// Resolve one scope's effective theme from `theme_assignments`, falling
-/// back to `default_theme` when the assigned slug has no directory under
-/// `themes/` (e.g. the theme was deleted after being assigned) — and, from
-/// that EFFECTIVE theme, its default card style (`[components.cards]
-/// image_style`, DB override wins over the theme's own manifest).
-///
-/// Extracted out of `build_async`'s preload loop so both halves of what a
-/// dangling assignment breaks are independently testable. The directory
-/// check is what stops the space's theme from being a bare dangling slug at
-/// all — `TemplateEngine::load_lenient` would also catch it one layer later
-/// via its own exclusion mechanism, so a regression here doesn't fail the
-/// build or even change which template renders. But `theme_card_default` has
-/// no such backstop: a regression here silently drops the space's card style
-/// with no error, no warning, and no test failure unless something asserts
-/// on it directly — which is exactly what this function exists to let a test
-/// do without standing up a full `build_async` + rendered-HTML round trip.
-///
-/// Returns `(effective theme, that theme's default card style, an exclusion
-/// notice if the assignment was dangling)`.
-pub(super) async fn resolve_space_theme(
-    pool: &sakka_db::Pool,
-    themes_dir: &Path,
-    scope: &str,
-    default_theme: &str,
-    card_default_by_theme: &mut std::collections::HashMap<String, Option<String>>,
-) -> Result<(Option<String>, Option<String>, Option<ThemeExclusion>)> {
-    let assigned = sakka_db::theme_assignments::get(pool, scope)
-        .await?
-        .unwrap_or_else(|| default_theme.to_string());
-    let assigned_exists = crate::site_themes::theme_exists(themes_dir, &assigned).await;
-    let (space_theme, notice) = match assigned {
-        slug if assigned_exists => (Some(slug), None),
-        slug => {
-            let reason = format!(
-                "theme assignment for scope '{scope}' points to missing theme '{slug}'; falling back to default theme '{default_theme}'"
-            );
-            tracing::warn!("{reason}");
-            let notice = ThemeExclusion {
-                theme: slug.clone(),
-                reason,
-            };
-            (Some(default_theme.to_string()), Some(notice))
-        }
-    };
-
-    // The effective theme's default card style — the theme-default card
-    // structure: the DB cards config, else the theme's manifest
-    // [components.cards] declaration.
-    let eff_theme = space_theme
-        .clone()
-        .unwrap_or_else(|| "vanilla-base".to_string());
-    let theme_card_default = match card_default_by_theme.get(&eff_theme) {
-        Some(v) => v.clone(),
-        None => {
-            let stored = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
-                .await?
-                .and_then(|cfg| {
-                    cfg.get("image_style")
-                        .and_then(|s| s.as_str())
-                        .map(String::from)
-                });
-            let v = match stored {
-                Some(style) => Some(style),
-                None => {
-                    let theme_dir = themes_dir.join(&eff_theme);
-                    tokio::task::spawn_blocking(move || {
-                        sakka_content::render::manifest::ThemeManifest::load(&theme_dir)
-                    })
-                    .await?
-                    .ok()
-                    .flatten()
-                    .and_then(|m| {
-                        m.components
-                            .get("cards")
-                            .and_then(|c| c.get("image_style"))
-                            .cloned()
-                    })
-                }
-            };
-            card_default_by_theme.insert(eff_theme, v.clone());
-            v
-        }
-    };
-
-    Ok((space_theme, theme_card_default, notice))
-}
-
 pub(super) async fn build_in_generation(
     project_dir: PathBuf,
     generation: BuildGeneration,
@@ -127,12 +53,11 @@ pub(super) async fn build_in_generation(
     pool: sakka_db::Pool,
     local_media_backends: Option<std::collections::HashSet<String>>,
     input: Option<sakka_db::publications::Input>,
-) -> Result<BuildReport> {
-    let sources = std::sync::Arc::new(
-        crate::mutation_store::recovery::read(&project_dir, &pool)
-            .await
-            .map_err(crate::builder::publications::mutation_error)?,
-    );
+    policy: sakka_db::build_revision::Policy,
+) -> Result<Completed> {
+    let sources = crate::mutation_store::recovery::read(&project_dir, &pool)
+        .await
+        .map_err(crate::builder::publications::mutation_error)?;
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "build-source-capture",
@@ -142,7 +67,7 @@ pub(super) async fn build_in_generation(
     // Initialize persistent defaults before capturing public inputs. The reads
     // below must still invalidate the build if another writer changes them.
     prepare_build_settings(&pool).await?;
-    let public_revision = sakka_db::build_revision::read(&pool).await?;
+    let capture = sakka_db::build_revision::capture(&pool, policy).await?;
     let output_dir = generation.path().to_path_buf();
     let mut post_override = None;
     let mut post_removal = None;
@@ -218,7 +143,40 @@ pub(super) async fn build_in_generation(
     }
     let snippets: Vec<sakka_content::page_document::ManagedSnippet> =
         serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
-    let config = crate::site_config::load(&project_dir).await?;
+    let (
+        generation,
+        sources,
+        BuildConfig {
+            site: mut config,
+            #[cfg(feature = "analytics")]
+            analytics_snippet,
+        },
+    ) = tokio::task::spawn_blocking({
+        let project_dir = project_dir.clone();
+        move || {
+            #[cfg(test)]
+            tokio::runtime::Handle::current().block_on(
+                crate::api::auth::credential_race_tests::pause(
+                    "build-config-worker",
+                    &project_dir.to_string_lossy(),
+                ),
+            );
+            let config = BuildConfig::load(&project_dir)?;
+            Ok::<_, anyhow::Error>((generation, sources, config))
+        }
+    })
+    .await??;
+    let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
+    // Custom nav links are instance data.
+    if let Some(json) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await?
+        && !json.is_empty()
+        && json != "[]"
+        && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json)
+    {
+        overrides.nav_links = Some(links);
+    }
+    config.apply_overrides(&overrides);
+    let allow_custom_js = config.security.allow_custom_js;
     // The server passes the list it computed at boot from the configuration
     // its media backends were created from; other callers take it from the
     // configuration this build loads.
@@ -228,19 +186,42 @@ pub(super) async fn build_in_generation(
         crate::builder::shared_sidebars(
             sidebar_snapshots,
             snippets.clone(),
-            config.security.allow_custom_js,
+            allow_custom_js,
             false,
             None,
         )
         .await?,
     );
     let minify = true;
-    let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    // The site and homepage themes, from the same sakka.toml and overrides
-    // the render uses.
-    let site = crate::site_themes::SiteThemes::from(&config, &overrides)
-        .with_rendered_homepage(&project_dir.join("themes"))
-        .await;
+    let themes_dir = project_dir.join("themes");
+    let mut site = crate::site_themes::SiteThemes {
+        default: config.theme().to_owned(),
+        homepage: config.home_theme().to_owned(),
+    };
+    let space_rows = sakka_db::spaces::list(&pool).await?;
+    let assignments: HashMap<_, _> = sakka_db::theme_assignments::get_all(&pool)
+        .await?
+        .into_iter()
+        .collect();
+    let mut selected =
+        std::collections::HashSet::from([site.default.clone(), site.homepage.clone()]);
+    selected.extend(
+        space_rows
+            .iter()
+            .filter_map(|row| assignments.get(&format!("space.{}", row.slug)).cloned()),
+    );
+    let (generation, sources, mut themes) = tokio::task::spawn_blocking({
+        let dir = themes_dir.clone();
+        move || {
+            let mut themes = ThemeInputs::read(&dir)?;
+            themes.select(&dir, selected);
+            Ok::<_, anyhow::Error>((generation, sources, themes))
+        }
+    })
+    .await??;
+    if !themes.available(&site.homepage) {
+        site.homepage = site.default.clone();
+    }
     let spoiler_labels_json = build_spoiler_labels_json(&pool, &site.default).await?;
     // The home is the published home Portal, or this operation's revision.
     // Until startup has moved the legacy setting, convert it in memory.
@@ -270,15 +251,6 @@ pub(super) async fn build_in_generation(
     } else {
         None
     };
-    // Custom nav links — instance data (settings), not theme data.
-    if let Some(json) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await?
-        && !json.is_empty()
-        && json != "[]"
-        && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json)
-    {
-        overrides.nav_links = Some(links);
-    }
-
     // Standalone pages
     let standalone_pages: Vec<PageData> = {
         let mut rows = sakka_db::pages::list_full(&pool).await?;
@@ -315,9 +287,8 @@ pub(super) async fn build_in_generation(
     // Resolve each on-disk theme's structural-variant values (manifest defaults
     // ⊕ its `"structure"` default-scope override) so per-scope structure
     // overrides reach the rendered site as `<body data-<key>="<value>">`.
-    let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await?;
+    let structure_by_theme = themes.structures(&pool).await?;
 
-    let themes_dir = project_dir.join("themes");
     // A dangling space assignment (below) falls back onto the exact theme
     // the build uses as its anchor.
     let default_theme = site.default.clone();
@@ -334,13 +305,8 @@ pub(super) async fn build_in_generation(
         use sakka_content::content::graph::PreloadedConfig;
         use sakka_content::content::space::SpaceConfig;
 
-        let space_rows = sakka_db::spaces::list(&pool).await?;
         let mut spaces = std::collections::HashMap::new();
         let mut categories = std::collections::HashMap::new();
-        // theme -> its cards `image_style` (the theme-default card style),
-        // cached so N spaces on one theme cost one config lookup.
-        let mut card_default_by_theme: std::collections::HashMap<String, Option<String>> =
-            std::collections::HashMap::new();
         let covers: Vec<String> = space_rows
             .iter()
             .filter_map(|row| row.cover.clone())
@@ -369,18 +335,11 @@ pub(super) async fn build_in_generation(
                     .and_then(|cover| library_focal.get(cover).cloned())
             });
 
-            // Resolve theme from theme_assignments (single source of truth),
-            // falling back to the site default when the assignment is
-            // dangling — see `resolve_space_theme`'s own doc comment.
             let scope = format!("space.{}", sr.slug);
-            let (space_theme, theme_card_default, notice) = resolve_space_theme(
-                &pool,
-                &themes_dir,
-                &scope,
-                &default_theme,
-                &mut card_default_by_theme,
-            )
-            .await?;
+            let assigned = assignments.get(&scope).unwrap_or(&default_theme).clone();
+            let (space_theme, theme_card_default, notice) = themes
+                .space(&pool, &scope, assigned, &default_theme)
+                .await?;
             if let Some(notice) = notice {
                 dangling_notices.push(notice);
             }
@@ -441,8 +400,10 @@ pub(super) async fn build_in_generation(
     let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let capture = sources.clone();
+
     let addresses = MediaAddresses::new(&config.base_url, &config.media);
+    let post_build_hooks = config.hooks.post_build.clone();
+    let base_url = config.base_url.clone();
     let cover_rows = crate::media_read::DbMediaRows {
         handle: tokio::runtime::Handle::current(),
         pool: pool.clone(),
@@ -452,86 +413,161 @@ pub(super) async fn build_in_generation(
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
-            let _sources = capture;
-            let result = render_with_portals(
-                &proj_for_build,
-                &out,
-                include_drafts,
-                &overrides,
-                &spoiler_labels_json,
-                &home,
-                &standalone_pages,
-                canary.as_deref(),
-                minify,
-                Some(&preloaded),
-                &video_variants,
-                &cover_rows,
-                shared_sidebars,
-                Some(&portals),
-                &snippets,
-                Some(owned),
-            );
-            let _ = tx.send((generation, result));
+            #[cfg(test)]
+            cover_rows
+                .handle
+                .block_on(crate::api::auth::credential_race_tests::pause(
+                    "build-source-worker",
+                    &proj_for_build.to_string_lossy(),
+                ));
+            let result = (|| -> Result<_> {
+                let loaded = compilation::load(compilation::LoadInputs {
+                    project_dir: &proj_for_build,
+                    output_dir: &out,
+                    include_drafts,
+                    config,
+                    standalone_pages: &standalone_pages,
+                    preloaded: Some(&preloaded),
+                    portals: Some(&portals),
+                    owned: Some(owned),
+                    #[cfg(test)]
+                    runtime: Some(&cover_rows.handle),
+                })?;
+                drop(sources);
+                let compiled = compilation::compile(loaded, &spoiler_labels_json, &video_variants);
+                let page_themes = crate::builder::render::page_themes(&standalone_pages);
+                if let Ok(result) = &compiled {
+                    themes.retain_space_cards(&result.graph);
+                    if let Ok(names) = &page_themes {
+                        themes.include_structures(result.graph.unique_themes(), names);
+                    }
+                }
+                let sources = stages::resume_render(
+                    &cover_rows.handle,
+                    &proj_for_build,
+                    &cover_rows.pool,
+                    capture,
+                    &themes,
+                    compiled.as_ref().ok().map(|result| &result.cache),
+                )?;
+                let compiled = compiled?;
+                let page_themes = page_themes?;
+                let rendered = render_pages(
+                    compiled,
+                    PageInputs {
+                        project_dir: &proj_for_build,
+                        output_dir: &out,
+                        home: &home,
+                        standalone_pages: &standalone_pages,
+                        canary_secret: canary.as_deref(),
+                        minify,
+                        video_variants: &video_variants,
+                        cover_rows: &cover_rows,
+                        shared_sidebars,
+                        portal_snippets: &snippets,
+                        page_themes,
+                        synchronous: false,
+                        #[cfg(test)]
+                        runtime: Some(&cover_rows.handle),
+                    },
+                )?;
+                Ok((sources, rendered))
+            })();
+            let _ = tx.send((generation, cover_rows, result));
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
-    let (generation, result) = rx
+    let (generation, cover_rows, result) = rx
         .await
         .map_err(|_| anyhow::anyhow!("Build thread panicked"))?;
-    let (mut report, owned_exports) = result?;
+    let (
+        sources,
+        crate::builder::render::Rendered {
+            mut report,
+            cards,
+            owned_exports,
+        },
+    ) = result?;
     // Dangling-assignment notices, discovered during preload above, come
     // first — chronologically earlier than any exclusion `build()`'s own
     // `load_lenient` pass finds while actually loading templates.
     report.theme_exclusions.splice(0..0, dangling_notices);
 
-    // Append component CSS vars to output/static/style.css so they override
-    // any hardcoded vars without requiring a template change.
-    append_component_vars(&output_dir, &themes_dir, &pool, &default_theme).await?;
+    // Several passes spawn their own blocking file readers. This task must
+    // retain both locks until those readers finish even if our caller disappears.
+    let (generation, sources, owned_exports, post_inputs, exported_posts, post_plan) =
+        tokio::spawn({
+            let pool = pool.clone();
+            let project_dir = project_dir.clone();
+            async move {
+                // Append component CSS vars to output/static/style.css so they override
+                // any hardcoded vars without requiring a template change.
+                append_component_vars(&output_dir, &themes_dir, &pool, &default_theme).await?;
 
-    // Resolve custom code snippets (CSS + JS) from DB.
-    let config = crate::site_config::load(&project_dir).await?;
-    let (css_block, js_block) =
-        resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
-    if !css_block.is_empty() {
-        append_custom_css(&output_dir, &css_block).await?;
-    }
-    write_custom_js(&output_dir, &js_block).await?;
-    // Component + custom CSS/JS are appended after the build's precompression
-    // pass, so their precompressed variants would otherwise be served stale.
-    refresh_appended_static_variants(&output_dir).await?;
+                // Resolve custom code snippets (CSS + JS) from DB.
+                let (css_block, js_block) = resolve_custom_snippets(&pool, allow_custom_js).await?;
+                if !css_block.is_empty() {
+                    append_custom_css(&output_dir, &css_block).await?;
+                }
+                write_custom_js(&output_dir, &js_block).await?;
+                // Component + custom CSS/JS are appended after the build's precompression
+                // pass, so their precompressed variants would otherwise be served stale.
+                refresh_appended_static_variants(&output_dir).await?;
 
-    // Inject per-scope background effect and decoration layer config into
-    // all HTML pages. The homepage scope follows the homepage theme setting.
-    inject_bg_effect(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
-    inject_deco_layers(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
+                // Inject per-scope background effect and decoration layer config into
+                // all HTML pages. The homepage scope follows the homepage theme setting.
+                inject_bg_effect(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
+                inject_deco_layers(&output_dir, &pool, &themes_dir, &site, &addresses).await?;
 
-    // Inject analytics script into all HTML pages (only if feature enabled).
-    // It reads sakka.toml and rewrites every page, so it runs off the runtime.
-    #[cfg(feature = "analytics")]
-    tokio::task::spawn_blocking({
-        let (project_dir, output_dir) = (project_dir.clone(), output_dir.clone());
-        move || inject_analytics(&project_dir, &output_dir)
-    })
-    .await??;
+                #[cfg(feature = "analytics")]
+                if let Some(snippet) = analytics_snippet {
+                    let output_dir = output_dir.clone();
+                    tokio::task::spawn_blocking(move || inject_analytics(&output_dir, &snippet))
+                        .await??;
+                }
 
-    let export_project = project_dir.clone();
-    let check_exports = owned_exports.clone();
-    tokio::task::spawn_blocking(move || {
-        crate::builder::publications::owned_exports::validate(&export_project, &check_exports)
-    })
-    .await??;
-    let exported_posts = crate::builder::publications::post_exports::exported_ids(
-        &pool,
-        &post_inputs,
-        active_post.as_deref(),
-    )
-    .await?;
-    let post_plan = crate::builder::publications::post_exports::plan(
-        &pool,
-        &project_dir,
-        std::sync::Arc::clone(&post_inputs),
-        &exported_posts,
-    )
-    .await?;
+                let export_project = project_dir.clone();
+                let check_exports = owned_exports.clone();
+                tokio::task::spawn_blocking(move || {
+                    #[cfg(test)]
+                    tokio::runtime::Handle::current().block_on(
+                        crate::api::auth::credential_race_tests::pause(
+                            "build-validation-worker",
+                            &export_project.to_string_lossy(),
+                        ),
+                    );
+                    crate::builder::publications::owned_exports::validate(
+                        &export_project,
+                        &check_exports,
+                    )
+                })
+                .await??;
+                let exported_posts = crate::builder::publications::post_exports::exported_ids(
+                    &pool,
+                    &post_inputs,
+                    active_post.as_deref(),
+                )
+                .await?;
+                let post_plan = crate::builder::publications::post_exports::plan(
+                    &pool,
+                    &project_dir,
+                    std::sync::Arc::clone(&post_inputs),
+                    &exported_posts,
+                )
+                .await?;
+
+                Ok::<_, anyhow::Error>((
+                    generation,
+                    sources,
+                    owned_exports,
+                    post_inputs,
+                    exported_posts,
+                    post_plan,
+                ))
+            }
+        })
+        .await??;
+    drop(sources);
+    let generation = stages::draw_cards(project_dir.clone(), generation, cards, cover_rows).await?;
     let mut receipt_tx = sakka_db::content_references::begin_write(&pool).await?;
     sakka_db::post_exports::record_in(
         &mut receipt_tx,
@@ -543,16 +579,16 @@ pub(super) async fn build_in_generation(
     receipt_tx.commit().await?;
     let post_generation = generation.id().to_owned();
     sakka_db::space_exports::capture(&pool, generation.id(), &owned_exports).await?;
-    let generation = tokio::task::spawn_blocking(move || {
-        pipeline::prepare(&project_dir, &generation, minify)?;
-        Ok::<_, anyhow::Error>((project_dir, generation.prepare_publication()?))
-    })
-    .await??;
-    // Keep the database guard only through the final activation/export step,
-    // after compilation, hooks and compression have finished.
-    // Release shared admission before waiting for exclusive finalization.
-    // The output-generation writer remains owned throughout this transition.
-    drop(sources);
+    let generation = stages::prepare_generation(
+        project_dir,
+        generation,
+        &pool,
+        post_build_hooks,
+        base_url,
+        minify,
+    )
+    .await?;
+    // The generation writer remains owned through exclusive finalization.
     #[cfg(test)]
     crate::api::auth::credential_race_tests::pause(
         "build-before-public-guard",
@@ -569,8 +605,9 @@ pub(super) async fn build_in_generation(
         gate,
         move |operation| async move {
             use crate::builder::publications::{mutation_error, owned_exports, post_exports};
-            let mut guard =
-                sakka_db::build_revision::guard(&finalize_pool, public_revision).await?;
+            let (mut guard, locked) =
+                sakka_db::build_revision::guard_capture(&finalize_pool, capture).await?;
+            let needs_follow_up = locked.needs_follow_up();
             operation
                 .enlist(sakka_db::filesystem_mutations::record(&mut guard, operation.id()).await?)
                 .await
@@ -582,14 +619,17 @@ pub(super) async fn build_in_generation(
             let finalize = async {
                 owned_exports::apply_snapshot(&operation, &project, owned_exports).await?;
                 post_exports::apply_plan(&operation, &project, post_plan).await?;
-                sakka_db::build_revision::mark_published_in(&mut guard, public_revision).await?;
+                sakka_db::build_revision::mark_captured_in(&mut guard, locked).await?;
                 sakka_db::post_exports::finish_in(&mut guard, &post_generation).await?;
                 operation
                     .finish(guard.commit().await)
                     .await
                     .map_err(mutation_error)?;
                 tokio::task::spawn_blocking(move || published.cleanup()).await?;
-                Ok::<_, anyhow::Error>(report)
+                Ok::<_, anyhow::Error>(Completed {
+                    report,
+                    needs_follow_up,
+                })
             }
             .await;
             finalize.map_err(|error| anyhow::Error::new(ActivatedBuildError(error)))
@@ -614,27 +654,9 @@ async fn prepare_build_settings(pool: &sakka_db::Pool) -> Result<()> {
     Ok(())
 }
 
-/// Read `[analytics]` from sakka.toml and inject the script into all HTML files.
+/// Inject the captured analytics snippet into every rendered HTML page.
 #[cfg(feature = "analytics")]
-pub(super) fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
-    // Read the raw TOML to extract the [analytics] section
-    let toml_path = project_dir.join("sakka.toml");
-    let toml_str = std::fs::read_to_string(&toml_path)?;
-
-    #[derive(serde::Deserialize)]
-    struct Partial {
-        analytics: Option<sakka_analytics::AnalyticsConfig>,
-    }
-    let parsed: Partial = toml::from_str(&toml_str).unwrap_or(Partial { analytics: None });
-
-    let Some(config) = parsed.analytics else {
-        return Ok(());
-    };
-    let snippet = config.snippet();
-    if snippet.is_empty() {
-        return Ok(());
-    }
-
+fn inject_analytics(output_dir: &Path, snippet: &str) -> Result<()> {
     // Walk all .html files in output and inject
     for entry in walkdir::WalkDir::new(output_dir) {
         let entry = entry?;
@@ -804,64 +826,6 @@ pub(super) async fn build_spoiler_labels_json(
     }
 
     Ok(default_spoiler_labels_json())
-}
-
-/// Resolve every on-disk theme's structural-variant values for the build.
-///
-/// For each theme directory under `<project_dir>/themes`, the resolved values
-/// are the manifest's [`structure_defaults`](sakka_content::render::manifest::ThemeManifest::structure_defaults)
-/// (each variant's default, absent → `"on"`) overlaid with that theme's
-/// `"structure"` override stored at the `"default"` scope in `theme_configs`.
-/// This mirrors the per-scope resolution the structure endpoint serves to the
-/// editor, baked here so the rendered site reflects the same overrides.
-///
-/// A theme with no declared structure and no override contributes nothing (an
-/// empty map → no `<body>` attributes); a missing or malformed manifest /
-/// override degrades to the defaults rather than aborting the build.
-pub(super) async fn resolve_structure_by_theme(
-    project_dir: &Path,
-    pool: &sakka_db::Pool,
-) -> Result<HashMap<String, std::collections::BTreeMap<String, String>>> {
-    use sakka_content::render::manifest::ThemeManifest;
-
-    let themes_dir = project_dir.join("themes");
-    // The theme folders and their manifests are read off the runtime. A
-    // missing / malformed manifest → no editable surface → no structure.
-    let manifests = tokio::task::spawn_blocking(move || -> Result<Vec<(String, ThemeManifest)>> {
-        let mut manifests = Vec::new();
-        for entry in std::fs::read_dir(&themes_dir)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir()
-                && let Ok(name) = entry.file_name().into_string()
-                && let Ok(Some(manifest)) = ThemeManifest::load(&themes_dir.join(&name))
-            {
-                manifests.push((name, manifest));
-            }
-        }
-        Ok(manifests)
-    })
-    .await??;
-
-    let mut out = HashMap::new();
-    for (theme, manifest) in manifests {
-        let mut values = manifest.structure_defaults();
-
-        // Overlay the site-wide ("default" scope) override; absent / malformed
-        // → keep the manifest defaults.
-        if let Some(v) = sakka_db::theme_configs::get(pool, &theme, "default", "structure").await?
-            && let Ok(delta) =
-                serde_json::from_value::<std::collections::BTreeMap<String, String>>(v)
-        {
-            for (k, val) in delta {
-                values.insert(k, val);
-            }
-        }
-
-        if !values.is_empty() {
-            out.insert(theme, values);
-        }
-    }
-    Ok(out)
 }
 
 /// Layer a theme's manifest component defaults UNDER its DB config: DB keys

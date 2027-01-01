@@ -2,7 +2,7 @@
 //! Drafts become public only after generation activation; interrupted builds do
 //! not alter published snapshots, and pending requests survive process restarts.
 
-use crate::builder::{BuildReport, enrichment::build_in_generation};
+use crate::builder::enrichment::{Completed, build_in_generation};
 use crate::publication::BuildGeneration;
 use anyhow::Result;
 use sakka_db::publications;
@@ -154,6 +154,11 @@ pub(super) async fn prepare(
     Ok(())
 }
 
+pub(super) enum Attempt {
+    Retryable,
+    Final { requested: bool },
+}
+
 /// Build the site and the next queued publication. [`prepare`] ran before.
 pub(super) async fn build(
     project: PathBuf,
@@ -161,8 +166,8 @@ pub(super) async fn build(
     pool: sakka_db::Pool,
     local_media_backends: Option<std::collections::HashSet<String>>,
     succeeded: &mut Vec<publications::SucceededPost>,
-    last_attempt: bool,
-) -> Result<BuildReport> {
+    attempt: Attempt,
+) -> Result<Completed> {
     let writer = generation.keep_writer();
     let activation_probe = generation.activation_probe();
     let generation_id = generation.id().to_owned();
@@ -187,6 +192,11 @@ pub(super) async fn build(
         None => None,
     };
     let build_pool = pool.clone();
+    use sakka_db::build_revision::Policy;
+    let policy = match attempt {
+        Attempt::Final { requested } if requested || op.is_some() => Policy::AllowAdditions,
+        _ => Policy::Exact,
+    };
     let export_project = project.clone();
     // The owner survives requester cancellation and a renderer panic. Retain
     // the writer until the database agrees with the activated filesystem.
@@ -198,6 +208,7 @@ pub(super) async fn build(
             build_pool,
             local_media_backends,
             input,
+            policy,
         )
         .await
     })
@@ -261,7 +272,9 @@ pub(super) async fn build(
                 }
             }
             Err(error) => {
-                if sakka_db::build_revision::public_input_changed(error) && !last_attempt {
+                if sakka_db::build_revision::public_input_changed(error)
+                    && matches!(attempt, Attempt::Retryable)
+                {
                     publications::requeue(&pool, &op.id).await?;
                 } else {
                     tracing::error!(operation = %op.id, "Publication build failed: {error:#}");

@@ -124,6 +124,116 @@ async fn a_concurrent_public_edit_builds_again_and_a_private_draft_does_not() {
     }
 }
 
+#[tokio::test]
+async fn build_lock_card_override() {
+    let tmp = project();
+    let project = tmp.path();
+    let output = project.join("public");
+    let authored = project.join("content/og-image.png");
+    fs::write(&authored, "authored card").unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let queue = crate::builder::BuildQueue::new(project.into(), output.clone(), pool.clone());
+    let (started, draw) =
+        crate::api::auth::credential_race_tests::install("build-cards", &project.to_string_lossy());
+    let build = tokio::spawn(async move { queue.build().await });
+    let limit = sakka_db::test_support::HANG_LIMIT;
+    tokio::time::timeout(limit, started).await.unwrap().unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        let _writer = crate::mutation_store::recovery::acquire(project, &pool)
+            .await
+            .unwrap();
+        fs::write(&authored, "later edit").unwrap();
+    })
+    .await
+    .unwrap();
+    draw.send(()).unwrap();
+    tokio::time::timeout(limit, build)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let site = Snapshot::open(&output).unwrap();
+    assert!(fs::read(site.path().join("og-image.png")).unwrap() == b"authored card");
+}
+
+fn invalid_card_cover(project: &Path) {
+    fs::create_dir(project.join("media")).unwrap();
+    fs::write(
+        project.join("media/wide.png"),
+        crate::compiler_process::tests::support::png_header(20_001, 1),
+    )
+    .unwrap();
+    fs::write(
+        project.join("content/blog/misc/entry.typ"),
+        "---\ntitle='Article'\ndate='2026-01-01'\ncover='wide.png'\n---\n= Cold compile",
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn build_lock_card_failure_releases_server_generation() {
+    use crate::api::auth::credential_race_tests::install;
+    use crate::builder::enrichment::build_in_generation;
+    use crate::mutation_store::gate_observe::counts;
+    use sakka_db::test_support::HANG_LIMIT;
+    use tokio::time::timeout;
+
+    let tmp = project();
+    let project = tmp.path();
+    invalid_card_cover(project);
+    let output = project.join("public");
+    let previous = seed(&output);
+    let pool = sakka_db::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug, name, space_type) VALUES ('blog', 'Blog', 'blog')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let generation = BuildGeneration::begin(&output).unwrap();
+    let owner = std::sync::Arc::downgrade(&generation.keep_writer());
+    let (cards, draw) = install("build-cards", &project.to_string_lossy());
+    let build = tokio::spawn(build_in_generation(
+        project.into(),
+        generation,
+        false,
+        pool,
+        None,
+        None,
+        sakka_db::build_revision::Policy::Exact,
+    ));
+    timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
+    let retained = owner.upgrade().is_some();
+    let paused = counts(project);
+    draw.send(()).unwrap();
+    let error = timeout(HANG_LIMIT, build)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("failed to decode cover image"),
+        "{error}"
+    );
+    assert!(retained);
+    assert_eq!(paused, Default::default());
+    assert!(owner.upgrade().is_none());
+    assert_eq!(counts(project), Default::default());
+    assert_eq!(Snapshot::open(&output).unwrap().path(), previous.path());
+}
+
+#[test]
+fn build_lock_card_failure_precedes_sync_cache_save() {
+    let tmp = project();
+    let project = tmp.path();
+    let output = project.join("public");
+    invalid_card_cover(project);
+    let error = sync_build(project, &output).unwrap_err();
+    assert!(
+        error.to_string().contains("failed to decode cover image"),
+        "{error}"
+    );
+    assert!(!project.join(".sakka-cache").exists());
+}
+
 #[test]
 fn compilation_failure_retains_previous_generation() {
     let tmp = project();
