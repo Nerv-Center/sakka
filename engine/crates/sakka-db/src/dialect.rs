@@ -59,6 +59,11 @@ pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
 /// database file (see [`write_queue`]); the engine opens one content
 /// database.
 ///
+/// The wait has no limit. A task that holds such a transaction must not ask
+/// for a second one, or await a task that does: on SQLite it would wait
+/// forever. Code that also takes the project's write gate takes the gate
+/// first.
+///
 /// PostgreSQL has no such upgrade or single writer and starts an ordinary
 /// transaction without the queue.
 pub async fn begin_write(pool: &crate::Pool) -> Result<WriteTransaction, sqlx::Error> {

@@ -470,9 +470,14 @@ async fn a_writer_waits_for_a_long_content_write() {
     let impatient = impatient_pool(&pool).await;
     tokio::time::timeout(Duration::from_secs(10), async {
         let content = begin_write(&pool).await.unwrap();
-        let writer =
-            tokio::spawn(async move { crate::begin_write(&impatient).await?.commit().await });
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let writer = tokio::spawn(async move {
+            let _ = started_tx.send(());
+            crate::begin_write(&impatient).await?.commit().await
+        });
+        started.await.unwrap();
         tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(!writer.is_finished(), "the writer did not wait");
         content.commit().await.unwrap();
         writer.await.unwrap().unwrap();
     })
@@ -489,10 +494,57 @@ async fn a_content_write_waits_for_a_long_writer() {
     let impatient = impatient_pool(&pool).await;
     tokio::time::timeout(Duration::from_secs(10), async {
         let writer = crate::begin_write(&pool).await.unwrap();
-        let content = tokio::spawn(async move { begin_write(&impatient).await?.commit().await });
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let content = tokio::spawn(async move {
+            let _ = started_tx.send(());
+            begin_write(&impatient).await?.commit().await
+        });
+        started.await.unwrap();
         tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(!content.is_finished(), "the content write did not wait");
         writer.commit().await.unwrap();
         content.await.unwrap().unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// None of the three knows the publication, so the first two change nothing
+/// and the last one reports that it is missing.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn ending_a_publication_waits_for_a_long_writer() {
+    use crate::publications::{requeue, succeed, terminal};
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::test_support::concurrent_pool(dir.path()).await;
+    let impatient = impatient_pool(&pool).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let writer = crate::begin_write(&pool).await.unwrap();
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let ends = tokio::spawn(async move {
+            let _ = started_tx.send(());
+            tokio::join!(
+                requeue(&impatient, "missing"),
+                terminal(&impatient, "missing", "failed", "Build failed"),
+                succeed(&impatient, "missing"),
+            )
+        });
+        started.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(!ends.is_finished(), "no end waited");
+        writer.commit().await.unwrap();
+        let (requeued, ended, succeeded) = ends.await.unwrap();
+        requeued.unwrap();
+        ended.unwrap();
+        let missing = succeeded.unwrap_err();
+        assert!(
+            matches!(
+                missing.downcast_ref::<sqlx::Error>(),
+                Some(sqlx::Error::RowNotFound)
+            ),
+            "{missing:?}"
+        );
     })
     .await
     .unwrap();

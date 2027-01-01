@@ -532,7 +532,7 @@ pub(super) async fn build_in_generation(
         &exported_posts,
     )
     .await?;
-    let mut receipt_tx = pool.begin().await?;
+    let mut receipt_tx = sakka_db::content_references::begin_write(&pool).await?;
     sakka_db::post_exports::record_in(
         &mut receipt_tx,
         generation.id(),
