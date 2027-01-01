@@ -11,7 +11,8 @@
 # role *renders and configures* — packages installed, files in place,
 # unit files present — without trying to pull the sakka image, run a
 # privileged podman-in-podman, or hit Let's Encrypt for a real cert.
-# The runtime-side smoke test belongs against a real host.
+# The runtime-side smoke test belongs against a real host. The scenario
+# `token` covers how the role makes and replaces the API token.
 
 driver:
   name: podman

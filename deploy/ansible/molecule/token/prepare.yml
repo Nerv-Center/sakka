@@ -1,0 +1,20 @@
+---
+- name: Prepare — a server whose podman is a stand-in
+  hosts: all
+  tasks:
+    - name: Podman, for its systemd generator
+      ansible.builtin.dnf:
+        name: podman
+        state: present
+
+    - name: Stand-in for the podman command
+      ansible.builtin.copy:
+        src: files/podman
+        dest: /usr/bin/podman
+        mode: "0755"
+
+    - name: Folder for the stand-in's state
+      ansible.builtin.file:
+        path: /run/test
+        state: directory
+        mode: "0755"

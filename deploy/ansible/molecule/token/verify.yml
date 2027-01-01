@@ -1,0 +1,50 @@
+---
+# Each case applies the role again as an operator would, and reads what the
+# operator sees.
+- name: Verify — an API token is never lost, and Sakka runs with the right one
+  hosts: all
+  tasks:
+    - name: A repeated run keeps the token
+      ansible.builtin.include_tasks: case.yml
+      vars: {exit_code: 0, new_token: false, sakka: active}
+
+    - name: The text false keeps the token
+      ansible.builtin.include_tasks: case.yml
+      vars: {arguments: [-e, sakka_regenerate_api_token=false], exit_code: 0, new_token: false, sakka: active}
+
+    - name: A dry run of a rotation keeps the token
+      ansible.builtin.include_tasks: case.yml
+      vars: {arguments: [-e, sakka_regenerate_api_token=true, --check], exit_code: 0, new_token: false, sakka: active}
+
+    - name: A rotation shows the new token and Sakka uses it
+      ansible.builtin.include_tasks: case.yml
+      vars: {arguments: [-e, sakka_regenerate_api_token=true], exit_code: 0, new_token: true, sakka: active}
+
+    - name: A rotation that makes no token leaves Sakka running
+      ansible.builtin.include_tasks: case.yml
+      vars: {arguments: [-e, sakka_regenerate_api_token=true], fault: no-token, exit_code: 2, new_token: false, sakka: active}
+
+    - name: A new token is shown although Sakka cannot start with it
+      ansible.builtin.include_tasks: case.yml
+      vars: {arguments: [-e, sakka_regenerate_api_token=true], fault: port-used, exit_code: 2, new_token: true, sakka: activating|failed}
+
+    - name: Make the server a new one again
+      ansible.builtin.shell: |
+        systemctl stop sakka-default.service
+        systemctl reset-failed sakka-default.service
+        rm -f /etc/containers/systemd/sakka-default.container /var/lib/sakka/default/site/.secrets.toml
+        systemctl daemon-reload
+      changed_when: true
+      failed_when: false
+
+    - name: Sakka is not started on a new server that got no token
+      ansible.builtin.include_tasks: case.yml
+      vars: {fault: no-token, exit_code: 2, new_token: false, sakka: inactive}
+
+    - name: Nor by a second run that gets none
+      ansible.builtin.include_tasks: case.yml
+      vars: {fault: no-token, exit_code: 2, new_token: false, sakka: inactive}
+
+    - name: The next run makes the token and starts Sakka
+      ansible.builtin.include_tasks: case.yml
+      vars: {exit_code: 0, new_token: true, sakka: active}

@@ -1,0 +1,49 @@
+---
+# arguments  what the operator adds to the command
+# fault      what the stand-in for podman refuses to do
+# exit_code  of the run
+# new_token  whether the run shows one
+# sakka      what systemd says about the service afterwards, as a pattern
+- name: Set the fault
+  ansible.builtin.file:
+    path: "/run/test/{{ fault }}"
+    state: touch
+    mode: "0644"
+  when: fault is defined
+
+- name: Read the token before the run
+  ansible.builtin.shell: cat /var/lib/sakka/default/site/.secrets.toml || echo none
+  register: token_before
+  changed_when: false
+
+- name: Apply the role
+  delegate_to: localhost
+  ansible.builtin.command:
+    argv: "{{ ['ansible-playbook', '-i', lookup('env', 'MOLECULE_INVENTORY_FILE'), playbook_dir ~ '/converge.yml'] + arguments | default([]) }}"
+  register: run
+  changed_when: true
+  failed_when: run.rc != exit_code
+
+- name: Read the token after the run, the running one and the state of Sakka
+  ansible.builtin.shell: |
+    cat /var/lib/sakka/default/site/.secrets.toml || echo none
+    cat /run/test/in-use || echo none
+    systemctl show --property=ActiveState --value sakka-default.service
+  register: after
+  changed_when: false
+
+- name: Compare
+  ansible.builtin.assert:
+    that:
+      - (after.stdout_lines[0] != token_before.stdout) == new_token
+      - (run.stdout is search('api_token for')) == new_token
+      - not new_token or after.stdout_lines[0] in run.stdout
+      - sakka != 'active' or after.stdout_lines[1] == after.stdout_lines[0]
+      - after.stdout_lines[2] is match(sakka)
+    fail_msg: "Before {{ token_before.stdout }}, after {{ after.stdout_lines }}, shown {{ run.stdout_lines | select('search', '^\\s+[0-9a-f]{48}') | list }}"
+
+- name: Remove the fault
+  ansible.builtin.file:
+    path: "/run/test/{{ fault }}"
+    state: absent
+  when: fault is defined
