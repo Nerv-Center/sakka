@@ -127,8 +127,8 @@ sqlx             = { workspace = true, features = ["sqlite", "sqlite-deserialize
 baitai-hub       = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
-# Opens a terminal for a test.
-rustix = { version = "1.1", features = ["pty"] }
+# Opens a terminal for a test, and takes a right from the thread of another.
+rustix = { version = "1.1", features = ["pty", "thread"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # Reads the test process's peak memory.

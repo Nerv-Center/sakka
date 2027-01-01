@@ -190,7 +190,8 @@ pub(crate) fn lock_file(path: &Path) -> Result<File> {
         "{} is not an ordinary file",
         path.display()
     );
-    Ok(sakka_content::private_file::open(path)?)
+    sakka_content::private_file::open(path)
+        .with_context(|| format!("Failed to open {}", path.display()))
 }
 
 pub(crate) struct SourceLease {

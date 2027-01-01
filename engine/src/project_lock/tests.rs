@@ -62,6 +62,19 @@ fn source_releases_lock_with_inherited_descriptor_open() {
     drop(inherited);
 }
 
+#[test]
+fn the_error_names_a_lock_that_cannot_be_opened() {
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join("missing").join("lock");
+
+    let error = lock_file(&path).unwrap_err();
+
+    let expected = format!("Failed to open {}", path.display());
+    assert_eq!(error.to_string(), expected);
+    let cause = error.downcast_ref::<std::io::Error>().unwrap();
+    assert_eq!(cause.kind(), std::io::ErrorKind::NotFound);
+}
+
 /// Whoever can write to the site can put a link to any place on the system where
 /// Sakka is about to make a lock.
 #[cfg(unix)]
