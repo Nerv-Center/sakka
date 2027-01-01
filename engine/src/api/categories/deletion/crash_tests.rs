@@ -307,12 +307,20 @@ async fn crash_child() {
     let writer = tokio::spawn(save_loop(
         state.clone(),
         token,
-        posts,
+        posts.clone(),
         Duration::from_millis(200),
         saves.clone(),
         Arc::new(AtomicBool::new(false)),
     ));
-    let printer = tokio::spawn(print_saves(saves));
+    let printer = tokio::spawn(print_saves(saves.clone()));
+    // The parent expects a save of every post, and under load the first ones
+    // can take longer than the batches before the exit.
+    while !posts
+        .iter()
+        .all(|post| saves.lock().unwrap().iter().any(|save| save.post == *post))
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let runner = tokio::spawn(drive(state.clone(), pause(), Duration::from_secs(2)));
     loop {
         tokio::time::sleep(Duration::from_millis(100)).await;

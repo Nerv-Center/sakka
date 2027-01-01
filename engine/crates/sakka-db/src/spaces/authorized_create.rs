@@ -7,19 +7,19 @@ use anyhow::Result;
 
 use crate::grant_authority::{GrantActor, GrantStatus};
 use crate::spaces::SpaceRow;
-use crate::{Db, Pool, sq};
+use crate::{Pool, sq};
 
-pub enum BeginSpaceCreate<'a> {
-    Granted(SpaceCreate<'a>),
+pub enum BeginSpaceCreate {
+    Granted(SpaceCreate),
     CredentialRevoked,
     AuthorityRevoked,
 }
 
-pub struct SpaceCreate<'a> {
-    tx: sqlx::Transaction<'a, Db>,
+pub struct SpaceCreate {
+    tx: crate::WriteTransaction,
 }
 
-pub async fn begin<'a>(pool: &'a Pool, actor: GrantActor<'_>) -> Result<BeginSpaceCreate<'a>> {
+pub async fn begin(pool: &Pool, actor: GrantActor<'_>) -> Result<BeginSpaceCreate> {
     let mut tx = crate::content_references::begin_write(pool).await?;
     match crate::grant_authority::current(&mut tx, actor, None).await? {
         GrantStatus::Current => Ok(BeginSpaceCreate::Granted(SpaceCreate { tx })),
@@ -28,7 +28,7 @@ pub async fn begin<'a>(pool: &'a Pool, actor: GrantActor<'_>) -> Result<BeginSpa
     }
 }
 
-impl SpaceCreate<'_> {
+impl SpaceCreate {
     /// Enlist the new directories in the transaction creating their space.
     pub async fn record_filesystem_mutation(
         &mut self,
@@ -48,7 +48,7 @@ impl SpaceCreate<'_> {
         let exists: bool =
             sqlx::query_scalar(sq("SELECT EXISTS(SELECT 1 FROM spaces WHERE slug=$1)"))
                 .bind(&row.slug)
-                .fetch_one(&mut *self.tx)
+                .fetch_one(&mut **self.tx)
                 .await?;
         if exists {
             return Ok(false);

@@ -49,27 +49,27 @@ pub(crate) async fn require_space_write(
 /// Hold current personal credential and explicit space writer authority until
 /// a post or category mutation commits. The caller keeps this transaction
 /// across its final local source change and matching database write.
-pub(crate) async fn begin_content_write<'a>(
-    pool: &'a sakka_db::Pool,
+pub(crate) async fn begin_content_write(
+    pool: &sakka_db::Pool,
     headers: &axum::http::HeaderMap,
     is_https: bool,
     user: &auth::AuthUser,
     space: &str,
     post: Option<(&str, &str)>,
-) -> Result<sakka_db::Transaction<'a>, ApiError> {
+) -> Result<sakka_db::WriteTransaction, ApiError> {
     begin_content_write_for_spaces(pool, headers, is_https, user, space, None, post).await
 }
 
 /// Hold current credential and writer grants for both ends of a relocation.
-pub(crate) async fn begin_content_write_for_spaces<'a>(
-    pool: &'a sakka_db::Pool,
+pub(crate) async fn begin_content_write_for_spaces(
+    pool: &sakka_db::Pool,
     headers: &axum::http::HeaderMap,
     is_https: bool,
     user: &auth::AuthUser,
     source: &str,
     destination: Option<&str>,
     post: Option<(&str, &str)>,
-) -> Result<sakka_db::Transaction<'a>, ApiError> {
+) -> Result<sakka_db::WriteTransaction, ApiError> {
     let presenting_hash = presented_credential_hash(headers, is_https);
     let actor = if user.id == 0 {
         sakka_db::grant_authority::GrantActor::GlobalToken

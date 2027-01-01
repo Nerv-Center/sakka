@@ -28,7 +28,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(crate::sq(
             "SELECT space, category, slug, file_mtime, date FROM posts",
         ))
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
 
         rows.into_iter()
@@ -45,7 +45,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     let space_codenames: HashMap<String, Option<String>> = {
         let rows: Vec<(String, Option<String>)> =
             sqlx::query_as(crate::sq("SELECT slug, git_remote FROM spaces"))
-                .fetch_all(&mut *tx)
+                .fetch_all(&mut **tx)
                 .await?;
         rows.into_iter().collect()
     };

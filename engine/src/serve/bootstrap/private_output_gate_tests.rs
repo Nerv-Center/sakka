@@ -40,7 +40,7 @@ async fn private_edit_closes_public_output_on_every_server_until_safe_publicatio
         .await
         .unwrap();
     sqlx::query("UPDATE spaces SET name='Private' WHERE slug='game'")
-        .execute(&mut *changed)
+        .execute(&mut **changed)
         .await
         .unwrap();
     sakka_db::build_revision::mark_privacy_change_in(&mut changed)

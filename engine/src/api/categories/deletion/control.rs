@@ -17,14 +17,14 @@ const ENDED_LISTED_FOR: i64 = 7 * 24 * 60 * 60;
 
 /// Check both slugs, open the content write for `space` and enlist the
 /// operation's filesystem receipt, which `operation.finish` requires.
-async fn open<'a>(
-    state: &'a AppState,
+async fn open(
+    state: &AppState,
     headers: &HeaderMap,
     auth_user: &AuthUser,
     space: &str,
     slug: &str,
     operation: &Operation,
-) -> Result<sakka_db::Transaction<'a>, ApiError> {
+) -> Result<sakka_db::WriteTransaction, ApiError> {
     validate_slug(space)?;
     validate_slug(slug)?;
     let mut tx = crate::api::begin_content_write(

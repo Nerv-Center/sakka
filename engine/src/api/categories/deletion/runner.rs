@@ -20,7 +20,7 @@ pub(crate) enum BatchResult {
 async fn finish_batch(
     state: &Arc<AppState>,
     operation: &crate::api::mutation::Operation,
-    tx: sakka_db::Transaction<'_>,
+    tx: sakka_db::WriteTransaction,
     id: i64,
     now: i64,
 ) -> Result<bool, ApiError> {
