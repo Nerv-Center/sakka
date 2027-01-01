@@ -86,7 +86,10 @@ async fn source_admission_refreshes_a_role_changed_by_another_server() {
 }
 
 #[tokio::test]
-async fn committed_font_response_waits_for_fresh_source_admission() {
+async fn saved_font_list_excludes_the_next_writers_files() {
+    use sakka_db::test_support::HANG_LIMIT;
+    use tokio::time::timeout;
+
     let (tmp, state, _, session) = operator().await;
     let (captured, resume) = crate::api::auth::credential_race_tests::install(
         "font-response-capture",
@@ -108,24 +111,52 @@ async fn committed_font_response_waits_for_fresh_source_admission() {
         .body(axum::body::Body::from(body))
         .unwrap();
     let mut upload = tokio::spawn(crate::api::router(state.clone()).oneshot(request));
-    tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, captured)
-        .await
-        .unwrap()
-        .unwrap();
-    let gate = crate::mutation_store::recovery::acquire(tmp.path(), &state.pool)
-        .await
-        .unwrap();
+    timeout(HANG_LIMIT, captured).await.unwrap().unwrap();
+    let gate = timeout(
+        HANG_LIMIT,
+        crate::mutation_store::recovery::acquire(tmp.path(), &state.pool),
+    )
+    .await
+    .expect("font response should have released the project")
+    .unwrap();
+    std::fs::write(
+        tmp.path().join("themes/owned/static/fonts/later.woff2"),
+        include_bytes!(
+            "../../../scaffold/themes/vanilla-base/static/fonts/PlayfairDisplay-Bold.woff2"
+        ),
+    )
+    .unwrap();
+
     resume.send(()).unwrap();
-    let premature = tokio::time::timeout(std::time::Duration::from_millis(150), &mut upload).await;
-    drop(gate);
-    let response = match premature {
-        Ok(result) => {
-            assert!(result.unwrap().unwrap().status().is_success());
-            panic!("response scanned files while recovery held the project");
+    let response = match timeout(HANG_LIMIT, &mut upload).await {
+        Ok(result) => result.unwrap().unwrap(),
+        Err(_) => {
+            drop(gate);
+            if timeout(HANG_LIMIT, &mut upload).await.is_err() {
+                upload.abort();
+                let _ = upload.await;
+            }
+            panic!("the saved font response waited behind the next writer");
         }
-        Err(_) => upload.await.unwrap().unwrap(),
     };
     assert_eq!(response.status(), StatusCode::OK);
+    let bytes = timeout(
+        HANG_LIMIT,
+        axum::body::to_bytes(response.into_body(), 64 * 1024),
+    )
+    .await
+    .expect("the response body waited behind the next writer")
+    .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let filenames: Vec<_> = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|family| family["files"].as_array().unwrap())
+        .map(|file| file["filename"].as_str().unwrap())
+        .collect();
+    assert_eq!(filenames, ["test.woff2"]);
+    drop(gate);
 }
 
 #[tokio::test]

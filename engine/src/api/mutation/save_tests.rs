@@ -18,6 +18,7 @@ use tower::ServiceExt;
 
 mod categories;
 mod posts;
+mod themes;
 
 async fn next_writer_queued(project: &Path) {
     while gate_observe::counts(project).exclusive_waiting == 0 {
