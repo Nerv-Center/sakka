@@ -1,6 +1,7 @@
 //! Resolve authored destinations before passing ordinary URL fields to templates.
-//! A destination the build left out gives an empty URL: the template skips that
-//! button or CTA and draws that image or slide without a link.
+//! A destination the build left out or in a private space gives an empty URL:
+//! the template skips that button or CTA and draws that image or slide without
+//! a link.
 use super::*;
 use crate::navigation::{
     ContentKey,

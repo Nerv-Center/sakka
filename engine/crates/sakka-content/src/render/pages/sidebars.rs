@@ -24,6 +24,7 @@ pub struct SharedSidebars {
 pub enum SidebarRoute<'a> {
     Page {
         slug: &'a str,
+        /// The space the page belongs to, which can be private.
         space: Option<&'a str>,
     },
     Archive(&'a str),
@@ -31,6 +32,10 @@ pub enum SidebarRoute<'a> {
 }
 
 impl SharedSidebars {
+    pub fn snapshots(&self) -> &[SidebarSnapshot] {
+        &self.snapshots
+    }
+
     pub fn new(
         snapshots: Vec<SidebarSnapshot>,
         snippets: Vec<ManagedSnippet>,
@@ -144,7 +149,7 @@ pub(super) fn render(
         feeds,
         audience,
         match route {
-            SidebarRoute::Page { space, .. } => space.and_then(|slug| graph.owner_key(slug)),
+            SidebarRoute::Page { space, .. } => space.and_then(|slug| graph.link_owner(slug)),
             SidebarRoute::Archive(space) | SidebarRoute::Article(space) => graph.owner_key(space),
         },
         registry.run_scripts,

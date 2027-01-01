@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    content::space_visibility::SpaceVisibility,
     navigation::{
         Destination, NavigationDraft, NavigationItem, NavigationSnapshot, SpaceSelector,
         identity::SpacePageExport,
@@ -249,5 +250,152 @@ fn a_dropped_space_takes_its_categories_and_posts_with_it() {
             .reference_addresses()
             .iter()
             .all(|r| !keys.contains(&r.key))
+    );
+}
+
+/// The public references of a site with a `visibility` space whose slug the
+/// build rejects, holding one category and one post, and those three
+/// references. `rows` loads the space's settings from database rows instead of
+/// its `_space.toml`.
+fn public_references_beside_a_left_out_space(
+    visibility: SpaceVisibility,
+    rows: bool,
+) -> (Vec<ReferenceAddress>, [ReferenceAddress; 3]) {
+    let (dir, config, mut snapshots) = fixture();
+    let long = "s".repeat(135);
+    let content = dir.path().join("content");
+    std::fs::create_dir_all(content.join(&long)).unwrap();
+    let written = format!("name='Vault'\nvisibility='{}'\n", visibility.as_str());
+    std::fs::write(content.join(&long).join("_space.toml"), &written).unwrap();
+    let space = reference(ContentKind::Space, None, "", &long);
+    let category = reference(ContentKind::Category, Some(&space.key), "", "news");
+    let post = reference(ContentKind::Post, Some(&space.key), "news", "launch");
+    let left_out = [space, category, post];
+    snapshots.references.extend(left_out.clone());
+    let preloaded = rows.then(|| PreloadedConfig {
+        post_inputs: None,
+        spaces: ["game", long.as_str()]
+            .into_iter()
+            .zip(["name='Game'\n", written.as_str()])
+            .map(|(slug, text)| (slug.to_owned(), toml::from_str(text).unwrap()))
+            .collect(),
+        categories: HashMap::new(),
+        structure_by_theme: HashMap::new(),
+        refused_schedules: Default::default(),
+    });
+    let mut graph = ContentGraph::load(&content, config, false, preloaded.as_ref()).unwrap();
+    graph.set_owned_snapshots(snapshots).unwrap();
+    (graph.public_owned_snapshots().references, left_out)
+}
+
+/// An export is written from these references. One that held a private space's
+/// would give its slug to everybody who can read the public space's files.
+#[test]
+fn public_snapshots_hold_no_reference_into_a_private_space_the_build_left_out() {
+    for rows in [false, true] {
+        let (public, left_out) =
+            public_references_beside_a_left_out_space(SpaceVisibility::Private, rows);
+        for reference in &left_out {
+            assert!(
+                !public.contains(reference),
+                "{:?} is public (settings from rows: {rows})",
+                reference.kind
+            );
+        }
+    }
+}
+
+#[test]
+fn public_snapshots_keep_the_references_of_a_public_space_the_build_left_out() {
+    for rows in [false, true] {
+        let (public, left_out) =
+            public_references_beside_a_left_out_space(SpaceVisibility::Public, rows);
+        for reference in &left_out {
+            assert!(
+                public.contains(reference),
+                "{:?} is missing (settings from rows: {rows})",
+                reference.kind
+            );
+        }
+    }
+}
+
+/// A build without a database reads visibility from `_space.toml`, which an
+/// author can change while an exported menu still links into the space.
+#[test]
+fn a_build_from_files_leaves_out_a_menu_link_into_a_private_space() {
+    let (dir, config, snapshots) = fixture();
+    let content = dir.path().join("content");
+    std::fs::create_dir_all(content.join("vault")).unwrap();
+    std::fs::write(
+        content.join("vault/_space.toml"),
+        "name='Vault'\nvisibility='private'\n",
+    )
+    .unwrap();
+    let vault = reference(ContentKind::Space, None, "", "vault");
+    let item = |id: &str, label: &str, target: Destination| NavigationItem {
+        id: id.into(),
+        label: label.into(),
+        target,
+        section_id: None,
+        new_tab: false,
+        icon: None,
+    };
+    let export = crate::navigation::identity::NavigationExport {
+        version: 1,
+        navigation: NavigationSnapshot {
+            space: "game".into(),
+            draft: NavigationDraft {
+                menus: [(
+                    "header".into(),
+                    vec![
+                        item(
+                            "home",
+                            "Home",
+                            Destination::Portal {
+                                scope: SpaceSelector::ThisSpace {},
+                            },
+                        ),
+                        item(
+                            "vault",
+                            "Old notes",
+                            Destination::Portal {
+                                scope: SpaceSelector::Space {
+                                    key: vault.key.clone(),
+                                },
+                            },
+                        ),
+                    ],
+                )]
+                .into(),
+                ..Default::default()
+            },
+            revision: 1,
+        },
+        references: vec![snapshots.references[0].clone(), vault],
+    };
+    std::fs::write(
+        content.join("game/_navigation.json"),
+        serde_json::to_vec(&export).unwrap(),
+    )
+    .unwrap();
+    let graph = ContentGraph::load(&content, config, false, None).unwrap();
+    let navigation = graph.navigation_for("game").unwrap();
+    let menus = graph
+        .published_destinations()
+        .menus(&navigation.draft, graph.owner_key("game").unwrap(), "")
+        .unwrap();
+    let labels: Vec<_> = menus["header"]
+        .iter()
+        .map(|link| link.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Home"]);
+    assert!(graph.links_to_left_out().is_empty());
+    assert_eq!(
+        graph.links_to_private_spaces(),
+        [PrivateSpaceLink {
+            document: "header menu of game".into(),
+            label: "Old notes".into(),
+        }]
     );
 }

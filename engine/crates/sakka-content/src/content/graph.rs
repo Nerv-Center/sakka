@@ -33,6 +33,7 @@ mod portals;
 mod preloaded;
 pub use preloaded::PreloadedConfig;
 mod space_settings;
+use space_settings::SpaceAccess;
 
 // --- Typed handles ---
 
@@ -123,6 +124,8 @@ pub struct ContentGraph {
     /// Spaces, categories and posts left out because their slug breaks the
     /// identifier rule.
     invalid_addresses: Vec<InvalidAddress>,
+    /// Which spaces need a role, with the ones a public load leaves out.
+    space_access: SpaceAccess,
 }
 
 impl ContentGraph {
@@ -151,6 +154,7 @@ impl ContentGraph {
 
         let mut invalid_publish_times = Vec::new();
         let mut invalid_addresses = Vec::new();
+        let mut space_access = SpaceAccess::new(preloaded);
 
         // Path → NodeIndex for ref resolution
         let mut by_path: HashMap<String, NodeIndex> = HashMap::new();
@@ -170,6 +174,7 @@ impl ContentGraph {
                 structure_by_theme,
                 invalid_publish_times,
                 invalid_addresses,
+                space_access,
             });
         }
 
@@ -187,13 +192,18 @@ impl ContentGraph {
                 continue;
             }
             // A name stored before writes checked the rule costs that space,
-            // not the build.
+            // not the build. A public load leaves a private space out whatever
+            // its slug is, and the report must not name one.
             if let Err(error) = check_address_part(&slug) {
-                invalid_addresses.push(InvalidAddress::new(slug.clone(), error));
+                let private = space_access.record_left_out(path, &slug, preloaded);
+                if !private || include_drafts {
+                    invalid_addresses.push(InvalidAddress::new(slug, error));
+                }
                 continue;
             }
 
             let space_config = space_settings::settings(path, &slug, preloaded)?;
+            space_access.record(&slug, space_config.visibility);
 
             // Skip spaces that need a role unless include_drafts is set (admin preview)
             if !space_config.visibility.is_readable_without_role() && !include_drafts {
@@ -382,6 +392,7 @@ impl ContentGraph {
             structure_by_theme,
             invalid_publish_times,
             invalid_addresses,
+            space_access,
         };
         cg.rebuild_slug_indexes();
         if preloaded.is_none() {
