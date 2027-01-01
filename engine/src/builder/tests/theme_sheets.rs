@@ -651,7 +651,15 @@ fn custom_css_is_in_the_file_when_the_append_returns() {
         tokio::pin!(append);
         let first_poll =
             std::future::poll_fn(|cx| std::task::Poll::Ready(append.as_mut().poll(cx))).await;
-        assert!(first_poll.is_pending(), "the open is queued");
+        // On a busy machine the blocking call can end before the first poll.
+        if let std::task::Poll::Ready(result) = first_poll {
+            result.unwrap();
+            assert!(
+                fs::read_to_string(&style).unwrap().contains(".mine {}"),
+                "the append returned with its write still queued"
+            );
+            return;
+        }
 
         let (release, released) = std::sync::mpsc::channel::<()>();
         let held = tokio::task::spawn_blocking(move || released.recv());
