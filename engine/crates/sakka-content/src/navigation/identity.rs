@@ -162,6 +162,26 @@ pub fn left_out(references: &[ReferenceAddress]) -> HashMap<ContentKey, String> 
         .collect()
 }
 
+/// The space a link leads into, and its target there unless that is the
+/// space itself. Nothing for a URL.
+pub(super) fn reached<'a>(
+    target: &'a Destination,
+    current: Option<&'a ContentKey>,
+) -> (Option<&'a ContentKey>, Option<&'a ContentKey>) {
+    let (scope, key) = match target {
+        Destination::Url { .. } => return (None, None),
+        Destination::Portal { scope } => (scope, None),
+        Destination::Page { scope, key }
+        | Destination::Category { scope, key }
+        | Destination::Post { scope, key } => (scope, Some(key)),
+    };
+    let space = match scope {
+        SpaceSelector::ThisSpace {} => current,
+        SpaceSelector::Space { key } => Some(key),
+    };
+    (space, key)
+}
+
 /// The stored address of the left-out content a link reaches: the
 /// link's space when that space was left out, otherwise its target when
 /// the target was. `current` is the key of the space whose document
@@ -172,19 +192,9 @@ pub fn left_out_target<'a>(
     target: &Destination,
     current: Option<&ContentKey>,
 ) -> Option<&'a str> {
-    let (scope, key) = match target {
-        Destination::Url { .. } => return None,
-        Destination::Portal { scope } => (scope, None),
-        Destination::Page { scope, key }
-        | Destination::Category { scope, key }
-        | Destination::Post { scope, key } => (scope, Some(key)),
-    };
-    let owner = match scope {
-        SpaceSelector::ThisSpace {} => current,
-        SpaceSelector::Space { key } => Some(key),
-    };
-    owner
-        .and_then(|owner| left_out.get(owner))
+    let (space, key) = reached(target, current);
+    space
+        .and_then(|space| left_out.get(space))
         .or_else(|| key.and_then(|key| left_out.get(key)))
         .map(String::as_str)
 }

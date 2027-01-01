@@ -10,6 +10,26 @@
     name: podman
     state: present
 
+# `UserNS=auto` takes the container's user IDs from the range of the user
+# `containers`. AlmaLinux sets none, and Podman then starts no container.
+- name: Read the ranges of user and group IDs
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /etc/subuid
+    - /etc/subgid
+  register: sakka_id_ranges
+
+# A range that is already there stays, because existing containers use its IDs.
+- name: Give Podman a range of IDs for containers
+  ansible.builtin.lineinfile:
+    path: "{{ item.source }}"
+    line: "containers:{{ sakka_container_ids }}"
+  when: item.content | b64decode is not search('(?m)^containers:')
+  loop: "{{ sakka_id_ranges.results }}"
+  loop_control:
+    label: "{{ item.source }}"
+
 # First, while nothing the running container uses has changed. Podman
 # refuses an address range the server already uses, and the run stops here.
 - name: Render sakka.network Quadlet
@@ -28,7 +48,7 @@
     name: sakka-network.service
     state: started
     daemon_reload: true
-  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
+  when: not (sakka_skip_runtime | default(false) | bool or ansible_check_mode)
 
 # Podman keeps a network that already exists, whatever its settings are.
 # With another gateway, Sakka would not see the visitors' addresses. Without
@@ -45,25 +65,30 @@
   register: sakka_network_inspect
   changed_when: false
   failed_when: sakka_network_inspect.stdout != sakka_network_gateway ~ ' strict'
-  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
+  when: not (sakka_skip_runtime | default(false) | bool or ansible_check_mode)
 
-- name: Ensure state directory tree exists
+- name: Ensure the state directory exists
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ sakka_state_dir }}"
     state: directory
     owner: root
     group: root
     mode: "0755"
-  loop:
-    - "{{ sakka_state_dir }}"
-    - "{{ sakka_state_dir }}/site"
+
+# The site holds the storage keys, the sign-in secrets and the database, so no
+# other account on the server may enter it. Without an owner here: the container
+# gives the site to its own user when it starts, and could not write to it if a
+# later run took it back.
+- name: Ensure the site directory exists
+  ansible.builtin.file:
+    path: "{{ sakka_state_dir }}/site"
+    state: directory
+    mode: "0700"
 
 - name: Render sakka.toml
   ansible.builtin.template:
     src: sakka.toml.j2
     dest: "{{ sakka_state_dir }}/site/sakka.toml"
-    owner: root
-    group: root
     mode: "0644"
   notify: sakka restart
 
@@ -71,7 +96,7 @@
   containers.podman.podman_image:
     name: "{{ sakka_image_repo }}:{{ sakka_image_tag }}"
     state: present
-  when: not sakka_skip_runtime | default(false)
+  when: not sakka_skip_runtime | default(false) | bool
   notify: sakka restart
 
 - name: Probe for existing api_token_hash
@@ -83,43 +108,9 @@
   ansible.builtin.set_fact:
     sakka_should_generate_token: >-
       {{
-        (sakka_regenerate_api_token or (not sakka_secrets_stat.stat.exists))
-        and (not sakka_skip_runtime | default(false))
+        (sakka_regenerate_api_token | bool or (not sakka_secrets_stat.stat.exists))
+        and (not sakka_skip_runtime | default(false) | bool)
       }}
-
-# Run `sakka token generate` inside a one-shot container. The binary
-# loads sakka.toml, generates a 48-char alphanumeric token, hashes it
-# with argon2id, writes the hash to .secrets.toml in the bind-mounted
-# /site, and prints the raw token to stdout. Podman's default log driver
-# would keep that output in the system journal.
-- name: Generate api_token (one-shot in container)
-  when: sakka_should_generate_token
-  ansible.builtin.command:
-    cmd: >-
-      podman run --rm --log-driver=none
-      --volume {{ sakka_state_dir }}/site:/site:Z,U
-      --userns auto
-      --entrypoint sakka
-      {{ sakka_image_repo }}:{{ sakka_image_tag }}
-      token generate
-  register: sakka_token_generate
-  changed_when: true
-
-- name: Surface the raw api_token to the operator (visible exactly once)
-  when: sakka_should_generate_token
-  ansible.builtin.debug:
-    msg: |-
-      ───────────────────────────────────────────────────────────────────
-      Sakka api_token for {{ inventory_hostname }} ({{ sakka_instance }}):
-
-      {{ (sakka_token_generate.stdout_lines | select('match', '^  [A-Za-z0-9]{48}$') | first | trim) }}
-
-      Save this NOW — sakka stored only the argon2id hash; the raw value
-      cannot be recovered. Send it as `Authorization: Bearer <token>`.
-      It works only for requests from inside the container. Automation
-      from outside needs an administrator's API token, made after
-      signing in with a second factor.
-      ───────────────────────────────────────────────────────────────────
 
 - name: Render sakka.container Quadlet
   ansible.builtin.template:
@@ -132,16 +123,72 @@
     - sakka systemd reload
     - sakka restart
 
-# Quadlet generates the .service unit on daemon-reload. Force the
-# reload now so the next task can `start` the freshly-generated unit
-# without waiting for the handler to fire at end-of-play.
+# Quadlet generates the .service unit on daemon-reload. Force the reload now,
+# because the handler runs only at the end of the play and the tasks below
+# start the unit.
 - name: Force systemd to materialise Quadlet-generated units
   ansible.builtin.systemd:
     daemon_reload: true
+
+# Run `sakka token generate` inside a one-shot container. The binary
+# loads sakka.toml, generates a 48-char alphanumeric token, hashes it
+# with argon2id, writes the hash to .secrets.toml in the bind-mounted
+# /site, and prints the raw token to stdout. Podman's default log driver
+# would keep that output in the system journal.
+#
+# The container gives the site to its own user, so a running Sakka would lose
+# access to it. Sakka also reads the hash only when it starts, and would keep
+# accepting the old token.
+- name: Generate api_token
+  when: sakka_should_generate_token
+  block:
+    - name: Stop Sakka
+      ansible.builtin.systemd:
+        name: "sakka-{{ sakka_instance }}.service"
+        state: stopped
+      register: sakka_stopped
+
+    - name: Generate api_token (one-shot in container)
+      ansible.builtin.command:
+        cmd: >-
+          podman run --rm --log-driver=none
+          --volume {{ sakka_state_dir }}/site:/site:Z,U
+          --userns auto
+          --entrypoint sakka
+          {{ sakka_image_repo }}:{{ sakka_image_tag }}
+          token generate
+      register: sakka_token_generate
+      changed_when: true
+
+    # Before Sakka starts again: if the start fails, the run stops there, and
+    # nothing else has the token.
+    - name: Surface the raw api_token to the operator (visible exactly once)
+      when: not ansible_check_mode
+      ansible.builtin.debug:
+        msg: |-
+          ───────────────────────────────────────────────────────────────────
+          Sakka api_token for {{ inventory_hostname }} ({{ sakka_instance }}):
+
+          {{ (sakka_token_generate.stdout_lines | select('match', '^  [A-Za-z0-9]{48}$') | first | trim) }}
+
+          Save this NOW — sakka stored only the argon2id hash; the raw value
+          cannot be recovered. Send it as `Authorization: Bearer <token>`.
+          It works only for requests from inside the container. Automation
+          from outside needs an administrator's API token, made after
+          signing in with a second factor.
+          ───────────────────────────────────────────────────────────────────
+  always:
+    # Only a Sakka that was running. On a new server without a token, Sakka
+    # would refuse to start, and systemd would try again and again.
+    - name: Start Sakka again
+      when: sakka_stopped is changed or sakka_stopped is failed
+      ansible.builtin.systemd:
+        name: "sakka-{{ sakka_instance }}.service"
+        state: started
 
 - name: Ensure sakka service is started and enabled
   ansible.builtin.systemd:
     name: "sakka-{{ sakka_instance }}.service"
     state: started
     enabled: true
-  when: not sakka_skip_runtime | default(false)
+  when: not sakka_skip_runtime | default(false) | bool

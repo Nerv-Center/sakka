@@ -10,7 +10,9 @@ For the Codeberg sakka remote it allows:
   every secret the tag pipeline of the tagged commit's workflows uses, each
   allowed for tag events and for its step's image.
 
-`just check release` leaves out the publication and compile cache steps,
+`just check release` accepts GitHub's result for the commit, and
+`just check release local` runs the checks on this machine. Both write the
+record this reads. They leave out the publication and compile cache steps,
 which are the ones that use secrets, and Woodpecker resolves all of a
 pipeline's secrets before it starts any step: one missing secret stops the
 whole pipeline at setup. The secret check reads Woodpecker's secret list
@@ -180,8 +182,8 @@ def tree_of(oid: str) -> str | None:
 def evidence_roots() -> list[Path]:
     """This checkout and, when it is a linked worktree, the main checkout.
 
-    `just check release` refuses to run in a linked worktree, so its records
-    live in the main checkout.
+    A record lives in the checkout that ran the check. Those of the main
+    checkout count in every worktree.
     """
     roots = []
     top = git('rev-parse', '--show-toplevel')

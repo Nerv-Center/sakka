@@ -149,6 +149,16 @@ impl Operation {
         Ok(())
     }
 
+    /// Writes a file that only its owner can open.
+    pub(crate) async fn write_private(&self, path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
+        let (path, bytes) = (self.relative(path)?, bytes.to_vec());
+        self.change(move |journal| journal.write_private(&path, &bytes))
+            .await?;
+        #[cfg(test)]
+        self.pause("filesystem-write-applied").await;
+        Ok(())
+    }
+
     pub(crate) async fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
         let (path, bytes) = (self.relative(path)?, bytes.to_vec());
         self.change(move |journal| journal.create_file(&path, &bytes))

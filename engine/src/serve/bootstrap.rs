@@ -17,8 +17,33 @@ async fn load_configuration(
     pool: &db::Pool,
 ) -> Result<(SiteConfig, crate::mutation_store::WriteGate), crate::api::ApiError> {
     let gate = crate::mutation_store::recovery::acquire(project, pool).await?;
+    // After recovery, which refuses a file whose mode changed since the crash.
+    close_to_other_accounts(&project.join(".secrets.toml"));
     let config = crate::site_config::load(project).await?;
     Ok((config, gate))
+}
+
+/// Earlier versions left the secrets file and the databases readable by every
+/// account. A file whose mode cannot be changed does not stop the start.
+fn close_to_other_accounts(file: &std::path::Path) {
+    let Err(error) = sakka_content::private_file::restrict(file) else {
+        return;
+    };
+    let file = file.display();
+    let cause = error.get_ref();
+    if cause.is_some_and(|cause| cause.is::<sakka_content::private_file::RefusedLink>()) {
+        // `chown` and `chmod` change the file that the link names, and the next
+        // start would refuse the link again.
+        tracing::warn!(
+            "Other accounts may be able to read {file}. It is a link that another account made, \
+             so root does not follow it. Make the link again as root, then restart Sakka."
+        );
+    } else {
+        tracing::warn!(
+            "Other accounts may be able to read {file}, and its mode cannot be changed: {error}. \
+             Give the file to the account that runs Sakka and set its mode to 600."
+        );
+    }
 }
 
 /// Sakka's sandbox setting as the encoders' type. `sakka.toml` is parsed into
@@ -86,7 +111,7 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
         sakka_content::content::graph::ContentGraph::read_owned_exports(&content, &owners)
     })
     .await??;
-    let restored = db::space_exports::restore::restore(pool, &snapshots).await?;
+    let restored = db::space_exports::restore::restore(pool, snapshots).await?;
     if restored.documents > 0 {
         tracing::info!(
             restored = restored.documents,
@@ -113,6 +138,25 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
         tracing::warn!(
             "Restored pages, navigation and Portals link to {} {noun} left out of the site because {possessive} slug breaks the identifier rule: {named}",
             links.len()
+        );
+    }
+    let links = &restored.links_to_private_spaces;
+    if !links.is_empty() {
+        let (subject, action) = if links.len() == 1 {
+            (
+                "link or post list led into a private space; that part was",
+                "Add it again when the space is public.",
+            )
+        } else {
+            (
+                "links or post lists led into private spaces; those parts were",
+                "Add them again when the spaces are public.",
+            )
+        };
+        tracing::warn!(
+            "{} {subject} not restored: {}. {action}",
+            links.len(),
+            sakka_content::navigation::private_links::named(links)
         );
     }
     Ok(())
@@ -156,9 +200,14 @@ pub fn run(
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+    #[cfg(target_os = "linux")]
+    super::open_files::raise_limit();
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
+        for file in db::database_files::paths(&project_dir) {
+            close_to_other_accounts(&file);
+        }
         // Database selection uses the fixed local path or DATABASE_URL, not
         // mutable project configuration that may require restoration.
         let (pool, upgrade) = db::init_with_upgrade_report(&project_dir).await?;
@@ -179,6 +228,9 @@ pub fn run(
         // 'enforced' mode on a kernel without landlock it will refuse render
         // jobs rather than run untrusted media tools unconfined.
         baitai_media::confine::set_sandbox_mode(sandbox_mode(config.media.sandbox));
+        if let Some(message) = crate::api::media::video_previews_off_message() {
+            tracing::warn!("{message}");
+        }
 
         // Fail-closed: a missing api_token_hash means the auth middleware
         // would inject __dev__ admin for unauthenticated requests. Refuse to
@@ -595,7 +647,7 @@ pub fn run(
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             upload_slots: Arc::default(),
-            upload_stop: tokio::sync::watch::Sender::new(false),
+            stopping: tokio::sync::watch::Sender::new(false),
             media_renames: Arc::default(),
             investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             preview_slots: Arc::default(),
@@ -704,7 +756,7 @@ pub fn run(
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
         let global_limit_state = state.clone();
-        let upload_stop = state.upload_stop.clone();
+        let stopping = state.stopping.clone();
         let (api_routes,maintenance) = api::protected_router(state).into_parts();
 
         // Serve static files, falling back to 404.html for missing paths
@@ -805,7 +857,7 @@ pub fn run(
         let listener = tokio::net::TcpListener::bind(&addr).await?;
         let shutdown = async move {
             shutdown_signal().await;
-            upload_stop.send_replace(true);
+            stopping.send_replace(true);
         };
         kiban::server::serve(listener,app,shutdown).await?;
 

@@ -5,6 +5,8 @@ import { useRouter } from 'vue-router'
 import { useEditorKind } from '@/composables/useEditorKind'
 import { useEditorState } from '@/composables/useEditorState'
 import { useCommandPalette } from '@/composables/useCommandPalette'
+import OtherUserStatus from '@/components/OtherUserStatus.vue'
+import { useOtherUser } from '@/composables/useOtherUser'
 import { getMySpacePermission } from '@/api/client'
 
 const props = defineProps<{
@@ -23,6 +25,7 @@ const { t } = useI18n()
 const { isNotesMode } = useEditorKind()
 const { allSpaces } = useEditorState()
 const { open: openPalette } = useCommandPalette()
+const { windowClosed: otherUserWindowClosed } = useOtherUser()
 
 /**
  * In notes mode, show the human-readable space name instead of the slug.
@@ -108,6 +111,7 @@ function goManage() {
 
     <div class="spacer"></div>
 
+    <OtherUserStatus v-if="otherUserWindowClosed" />
     <span v-if="savedAt" class="saved-at" data-testid="top-bar-saved-at">{{ savedAt }}</span>
   </header>
 </template>

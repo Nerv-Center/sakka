@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { deleteMedia, noisePng } from './_helpers'
+import { chooseMediaFiles, deleteMedia, noisePng } from './_helpers'
 import { createRecordPost, deleteRecordPost, publishAndWait, saveDraft } from './support/post-documents-api'
 import { expectFitsPhone, expectNoSidewaysScroll, PHONE } from './support/phone'
 import type { PostDocumentState } from '../src/editor/visual/save-flight'
@@ -39,7 +39,7 @@ test('the media usage controls are tappable on a phone', async ({ page }) => {
     // Uploaded inside the try, so a failed check after the upload still deletes both files.
     await page.getByRole('button', { name: 'Upload' }).click()
     const uploaded = page.waitForResponse(r => r.url().includes('/api/media') && r.request().method() === 'POST')
-    await page.locator('input[type="file"]').setInputFiles([used, unused].map(name => ({ name, mimeType: 'image/png', buffer: noisePng(4) })))
+    await chooseMediaFiles(page, [used, unused].map(name => ({ name, mimeType: 'image/png', buffer: noisePng(4) })))
     const uploadResponse = await uploaded
     expect(uploadResponse.ok()).toBe(true)
     await expect(uploadResponse.json()).resolves.toMatchObject([{ name: used }, { name: unused }])

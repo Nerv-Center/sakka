@@ -1,0 +1,10 @@
+{
+  "otherUser": "Another user is signed in",
+  "nobody": "You are signed out",
+  "changesNotSaved": "Changes on this page are not saved.",
+  "close": "Close",
+  "continueAs": "Continue as {name}",
+  "signIn": "Sign in",
+  "otherUserShort": "Another user signed in",
+  "nobodyShort": "Signed out"
+}

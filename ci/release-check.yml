@@ -1,16 +1,18 @@
-# Sakka release checks that `just check release` runs and Codeberg does not.
+# Sakka release checks that GitHub and `just check release local` run and
+# Codeberg does not.
 #
 # Woodpecker reads only the files in .woodpecker/, so Codeberg never runs
 # these steps: the binaries' unit tests on both database backends and the
 # browser tests took the pipeline past Codeberg's 60-minute limit (pipeline
 # 229), and sakka-media's s3 clippy run and the tests of sakka without its
 # default features each need a build of their own. GitHub runs all of
-# them for every pushed branch (.github/workflows/tests.yml).
+# them for main, for a release branch and for a branch that changes what they
+# read (.github/workflows/tests.yml).
 # scripts/_ci_pipeline.py merges this file with .woodpecker/main.yml and
 # .woodpecker/postgres.yml and runs every step of the three one after another,
 # so a step here may depend on a step there and use the PostgreSQL service of
 # postgres.yml. A clone with the hook of `just install hooks` pushes main only
-# after a passed local check of its tree (scripts/_pre_push.py).
+# after a passed release check of its tree (scripts/_pre_push.py).
 
 variables:
   # Local jobs reuse the main workflow's locked Cargo inputs.

@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getSettings, patchInstanceSettings, waitForBuild } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { useSaveState } from '@/composables/useSaveState'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PublishState from '@/components/ui/PublishState.vue'
@@ -40,6 +41,7 @@ const loadError = ref('')
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 const isDirty = computed(() => JSON.stringify(snippets.value) !== originalJson.value)
+reportUnsavedWork(() => isDirty.value)
 
 const { loading } = usePageLoad(async () => {
   const settings = await getSettings()

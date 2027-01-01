@@ -72,10 +72,10 @@ impl std::fmt::Display for PublicInputChanged {
 
 impl std::error::Error for PublicInputChanged {}
 
-pub async fn guard(pool: &Pool, expected: i64) -> anyhow::Result<sqlx::Transaction<'_, Db>> {
+pub async fn guard(pool: &Pool, expected: i64) -> anyhow::Result<crate::WriteTransaction> {
     let mut tx = content_references::begin_write(pool).await?;
     let actual:Option<i64>=sqlx::query_scalar(crate::sq("UPDATE public_build_state SET revision=revision WHERE id=1 AND revision=$1 RETURNING revision"))
-        .bind(expected).fetch_optional(&mut *tx).await?;
+        .bind(expected).fetch_optional(&mut **tx).await?;
     if actual != Some(expected) {
         return Err(anyhow::Error::new(PublicInputChanged));
     }
@@ -122,7 +122,7 @@ mod tests {
 
         let mut rolled_back = content_references::begin_write(&pool).await.unwrap();
         sqlx::query("UPDATE spaces SET name='Uncommitted' WHERE slug='game'")
-            .execute(&mut *rolled_back)
+            .execute(&mut **rolled_back)
             .await
             .unwrap();
         mark_privacy_change_in(&mut rolled_back).await.unwrap();
@@ -131,7 +131,7 @@ mod tests {
 
         let mut changed = content_references::begin_write(&pool).await.unwrap();
         sqlx::query("UPDATE spaces SET name='Private' WHERE slug='game'")
-            .execute(&mut *changed)
+            .execute(&mut **changed)
             .await
             .unwrap();
         mark_privacy_change_in(&mut changed).await.unwrap();

@@ -59,6 +59,11 @@ pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
 /// database file (see [`write_queue`]); the engine opens one content
 /// database.
 ///
+/// The wait has no limit. A task that holds such a transaction must not ask
+/// for a second one, or await a task that does: on SQLite it would wait
+/// forever. Code that also takes the project's write gate takes the gate
+/// first.
+///
 /// PostgreSQL has no such upgrade or single writer and starts an ordinary
 /// transaction without the queue.
 pub async fn begin_write(pool: &crate::Pool) -> Result<WriteTransaction, sqlx::Error> {
@@ -109,6 +114,7 @@ fn write_queue(pool: &crate::Pool) -> Option<std::sync::Arc<tokio::sync::Mutex<(
 
 /// Transaction opened by [`begin_write`]. On SQLite it holds the caller's
 /// place in its database's write queue until it is committed or dropped.
+#[derive(Debug)]
 pub struct WriteTransaction {
     // Declared before the queue place so a dropped transaction starts its
     // rollback before the next writer is let in.
@@ -120,6 +126,10 @@ pub struct WriteTransaction {
 impl WriteTransaction {
     pub async fn commit(self) -> Result<(), sqlx::Error> {
         self.tx.commit().await
+    }
+
+    pub async fn rollback(self) -> Result<(), sqlx::Error> {
+        self.tx.rollback().await
     }
 }
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HttpError, SignedOutError, UserChangedError } from './http-error'
 import { MAX_MEDIA_FILE_BYTES, NetworkError, uploadMediaFile } from './media-upload'
-import { expectSignedInUser } from './http-request'
+import { expectSignedInUser, onUserChanged } from './http-request'
 import { UPLOAD_EXTENSIONS } from '@/utils/media-extensions'
 import { contractMode } from './validate'
 import { removeToken } from '@/utils/auth'
@@ -191,4 +191,13 @@ it('ignores an abort after the response and stops listening', async () => {
 it('names the accepted extensions and the size limit', () => {
   expect([...UPLOAD_EXTENSIONS].sort()).toEqual(['avif', 'gif', 'jpeg', 'jpg', 'mov', 'mp4', 'ogg', 'ogv', 'png', 'svg', 'webm', 'webp'])
   expect(MAX_MEDIA_FILE_BYTES).toBe(50 * 1024 * 1024)
+})
+
+it('tells the app that another user is signed in, as a change the user made', async () => {
+  const told = vi.fn(), stop = onUserChanged(told)
+  const sent = uploadMediaFile({ file: picture(), name: 'a.png', space: 'blog' })
+  FakeXhr.last.respond(401, { error: 'A different user is signed in.', code: 'user_changed' })
+  await expect(sent).rejects.toBeInstanceOf(UserChangedError)
+  expect(told).toHaveBeenCalledWith('POST', '/media')
+  stop()
 })

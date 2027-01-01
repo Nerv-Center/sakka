@@ -74,8 +74,8 @@ pub struct Progress {
     pub now: i64,
 }
 
-pub enum BatchStart<'a> {
-    Granted(sqlx::Transaction<'a, Db>, Deletion),
+pub enum BatchStart {
+    Granted(crate::WriteTransaction, Deletion),
     LostAccess(Deletion),
     TargetMissing(Deletion),
     Idle,
@@ -247,12 +247,12 @@ pub async fn runnable(pool: &Pool, now: i64) -> Result<Vec<i64>> {
     )
 }
 
-pub async fn begin_batch(pool: &Pool, id: i64) -> Result<BatchStart<'_>> {
+pub async fn begin_batch(pool: &Pool, id: i64) -> Result<BatchStart> {
     let mut tx = crate::content_references::begin_write(pool).await?;
     let Some(row) =
         sqlx::query_as::<_, Deletion>(sq("SELECT * FROM category_deletions WHERE id=$1"))
             .bind(id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?
     else {
         tx.rollback().await?;
@@ -270,7 +270,7 @@ pub async fn begin_batch(pool: &Pool, id: i64) -> Result<BatchStart<'_>> {
     let enabled = crate::grant_authority::lock_user(&mut tx, user_id).await?
         && !sqlx::query_scalar::<_, bool>(sq("SELECT disabled FROM users WHERE id=$1"))
             .bind(user_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
     if !enabled {
         tx.rollback().await?;
@@ -301,7 +301,7 @@ pub async fn begin_batch(pool: &Pool, id: i64) -> Result<BatchStart<'_>> {
         ))
         .bind(user_id)
         .bind(&space)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         if !role
             .as_deref()

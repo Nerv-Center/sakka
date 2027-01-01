@@ -256,21 +256,22 @@ pub async fn any_pending(pool: &Pool) -> Result<bool> {
 }
 
 pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
     let changed = sqlx::query(crate::sq("UPDATE publication_operations SET status='building',generation=$1,updated_at=$2 WHERE id=$3 AND status='queued'"))
-        .bind(generation).bind(sakka_content::dates::now_millis()).bind(id).execute(pool).await?;
+        .bind(generation).bind(sakka_content::dates::now_millis()).bind(id).execute(&mut **tx).await?;
     ensure!(changed.rows_affected() == 1, "Publication was not queued");
+    tx.commit().await?;
     Ok(())
 }
 
 pub async fn requeue(pool: &Pool, id: &str) -> Result<()> {
-    let mut tx = pool.begin().await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
+    let mut tx = crate::content_references::begin_write(pool).await?;
     ensure!(
         !activated_in(&mut tx, id).await?,
         "Activated post publication must be reconciled"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status='queued',generation=NULL,updated_at=$1 WHERE id=$2 AND status='building'"))
-        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut **tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -309,10 +310,9 @@ async fn lock_space_of(tx: &mut sqlx::Transaction<'_, Db>, op: &Operation) -> Re
 /// Finalize the immutable request, never today's draft. The output generation
 /// must already be active and the caller must still own its writer lock.
 pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
-    let mut tx = pool.begin().await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
+    let mut tx = crate::content_references::begin_write(pool).await?;
     let op: Operation = sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE id=$1"))
-        .bind(id).fetch_one(&mut *tx).await?;
+        .bind(id).fetch_one(&mut **tx).await?;
     if op.resource_kind == "post" && op.status == "succeeded" {
         tx.commit().await?;
         return Ok(None);
@@ -323,10 +323,10 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
     if op.resource_kind == "post" {
         let succeeded = posts::promote(&mut tx, &op).await?;
         sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
-            .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
+            .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut **tx).await?;
         posts::reconcile_routes(&mut tx).await?;
+        prune(&mut tx).await?;
         tx.commit().await?;
-        prune(pool).await?;
         return Ok(Some(succeeded));
     }
     let sql = match op.resource_kind.as_str() {
@@ -350,14 +350,14 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
         .bind(&op.snapshot_json)
         .bind(op.revision)
         .bind(op.resource_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     ensure!(
         changed.rows_affected() == 1,
         "Published page no longer exists"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
-        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut **tx).await?;
     if op.resource_kind == "sidebar" {
         crate::sidebars::reserve(&mut tx, op.resource_id).await?;
     }
@@ -366,8 +366,8 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
     } else {
         crate::content_dependencies::promote(&mut tx, &op.resource_kind, op.resource_id).await?;
     }
+    prune(&mut tx).await?;
     tx.commit().await?;
-    prune(pool).await?;
     Ok(None)
 }
 
@@ -377,37 +377,37 @@ pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Res
         matches!(status, "failed" | "interrupted"),
         "Invalid terminal status"
     );
-    let mut tx = pool.begin().await?;
-    crate::sidebars::lock_queue(&mut tx).await?;
+    let mut tx = crate::content_references::begin_write(pool).await?;
     ensure!(
         !activated_in(&mut tx, id).await?,
         "Activated post publication must be reconciled"
     );
     sqlx::query(crate::sq("UPDATE publication_operations SET status=$1,details=$2,updated_at=$3 WHERE id=$4 AND status IN ('queued','building')"))
-        .bind(status).bind(details).bind(sakka_content::dates::now_millis()).bind(id).execute(&mut *tx).await?;
+        .bind(status).bind(details).bind(sakka_content::dates::now_millis()).bind(id).execute(&mut **tx).await?;
     let sidebar: Option<i64> = sqlx::query_scalar(crate::sq(
         "SELECT resource_id FROM publication_operations WHERE id=$1 AND resource_kind='sidebar'",
     ))
     .bind(id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     if let Some(sidebar) = sidebar {
         crate::sidebars::reserve(&mut tx, sidebar).await?;
     }
-    if let Some((kind,resource))=sqlx::query_as::<_,(String,i64)>(crate::sq("SELECT resource_kind,resource_id FROM publication_operations WHERE id=$1 AND status IN ('failed','interrupted')")).bind(id).fetch_optional(&mut *tx).await? {
+    if let Some((kind,resource))=sqlx::query_as::<_,(String,i64)>(crate::sq("SELECT resource_kind,resource_id FROM publication_operations WHERE id=$1 AND status IN ('failed','interrupted')")).bind(id).fetch_optional(&mut **tx).await? {
         crate::content_dependencies::clear(&mut tx,&kind,resource,"pending").await?;
         if kind=="space_page" {crate::space_pages::reserve(&mut tx,resource).await?;}
     }
     posts::reconcile_routes(&mut tx).await?;
+    prune(&mut tx).await?;
     tx.commit().await?;
-    prune(pool).await
+    Ok(())
 }
 
-async fn prune(pool: &Pool) -> Result<()> {
+async fn prune(tx: &mut sqlx::Transaction<'_, Db>) -> Result<()> {
     // Active snapshots survive pruning. Retain 100 completed operations across
     // resources, including deleted resources, rather than growing per page.
     sqlx::query(crate::sq("DELETE FROM publication_operations WHERE id IN (SELECT id FROM publication_operations WHERE status NOT IN ('queued','building') ORDER BY updated_at DESC,id DESC LIMIT 2147483647 OFFSET 100)"))
-        .execute(pool).await?;
+        .execute(&mut **tx).await?;
     Ok(())
 }
 

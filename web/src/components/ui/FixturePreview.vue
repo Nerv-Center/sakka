@@ -19,6 +19,7 @@ import PreviewStatus from './PreviewStatus.vue'
 import { domDecoLayers, type DecorationLayer } from '@/types/decoration'
 import { mediaDisplayUrl } from '@/composables/useMediaUrls'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
+import { apiFetch } from '@/api/http-request'
 
 export interface BgEffectConfig {
   effect: string
@@ -171,7 +172,6 @@ onMounted(() => renderPreview())
 
 defineExpose({ previewRef: frame.frontIframe, renderPreview, activeTab, contentContained })
 
-const API_BASE = '/api'
 
 /** Structural rebuild: delegate to the shared double-buffer composable. */
 async function renderPreview() {
@@ -195,10 +195,7 @@ async function loadHomeSpaces(signal: AbortSignal) {
   let html = ''
   try {
     if (theme) {
-      const res = await fetch(
-        `${API_BASE}/themes/${encodeURIComponent(theme)}/home-spaces-preview`,
-        { credentials: 'include', signal },
-      )
+      const res = await apiFetch(`/themes/${encodeURIComponent(theme)}/home-spaces-preview`, { signal })
       if (res.ok) {
         const data: unknown = await res.json()
         if (typeof data === 'object' && data !== null && 'html' in data && typeof data.html === 'string') html = data.html

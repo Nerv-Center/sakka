@@ -6,6 +6,7 @@ import {
   type AddonSlot, type AddonType, type AddonPlacement, type AddonParam,
 } from '@/api/client'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import IconButton from '@/components/ui/IconButton.vue'
@@ -114,6 +115,7 @@ function setEdit(p: AddonPlacement, name: string, val: string) {
   schedulePreview()
 }
 const isDirty = (p: AddonPlacement) => !!edits.value[key(p.slot_id, p.addon_id)]
+reportUnsavedWork(() => Object.values(edits.value).some(Boolean))
 
 function scanState(p: AddonPlacement): 'ok' | 'warn' | 'rej' {
   if (p.scan.rejected) return 'rej'

@@ -32,4 +32,4 @@
     name: caddy
     state: started
     enabled: true
-  when: not sakka_skip_runtime | default(false)
+  when: not sakka_skip_runtime | default(false) | bool

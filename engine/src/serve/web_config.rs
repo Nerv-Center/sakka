@@ -6,7 +6,7 @@ use crate::{
         ApiError, REQUEST_TIMEOUT, ROUTE_TIMEOUT, STORAGE_ROUTE_TIMEOUT, UPLOAD_ROUTE_TIMEOUT,
         route_timeout, web_host::SakkaWebHost,
     },
-    serve::AppState,
+    serve::{AppState, stopped},
 };
 use kiban::{
     axum::{
@@ -28,10 +28,11 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(150);
 /// How many connections may be open, event streams and WebSockets included.
 /// Behind a proxy every response that a reader is still loading holds one, and
 /// at the limit all other readers wait.
-const CONNECTION_LIMIT: usize = 4096;
+pub(super) const CONNECTION_LIMIT: usize = 4096;
 /// How long a shutdown waits for open connections before it drops them. Longer
 /// than the [`ROUTE_TIMEOUT`] in which every request ends from then on, so its
-/// answer is still sent. An event stream never ends by itself.
+/// answer is still sent. A slow download does not end by itself. Containers get
+/// 40 seconds to stop, in the README and in `sakka.container.j2`.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// The shared limit leaves room for uploads and work on stored files, which
@@ -52,7 +53,7 @@ async fn end_slow_requests(
     }
     let late = async {
         if limit == STORAGE_ROUTE_TIMEOUT {
-            let _ = state.upload_stop.subscribe().wait_for(|stop| *stop).await;
+            stopped(state.stopping.subscribe()).await;
         }
         tokio::time::sleep(ROUTE_TIMEOUT).await;
     };

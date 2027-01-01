@@ -259,14 +259,14 @@ pub async fn cleanup(pool: &Pool, now: i64) -> Result<()> {
     loop {
         let mut tx = begin_write(pool).await?;
         let expired: Vec<InvestigationGrant> = sqlx::query_as(sq("SELECT * FROM investigation_grants WHERE ended_at IS NULL AND expires_at <= $1 ORDER BY expires_at LIMIT 500"))
-            .bind(now).fetch_all(&mut *tx).await?;
+            .bind(now).fetch_all(&mut **tx).await?;
         let count = expired.len();
         for grant in expired {
             end_in(&mut tx, &grant, None, None, "expired", now).await?;
         }
         sqlx::query(sq("DELETE FROM investigation_grants WHERE ended_at < $1"))
             .bind(now - RETENTION_SECONDS)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         tx.commit().await?;
         if count < 500 {

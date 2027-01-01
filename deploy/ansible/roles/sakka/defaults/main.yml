@@ -15,11 +15,17 @@ sakka_host_port: "{{ sakka_internal_port }}"
 sakka_network_subnet: 10.89.244.0/24
 sakka_network_gateway: 10.89.244.1
 
+# First user ID and number of IDs that Podman may use for containers. Used only
+# when /etc/subuid or /etc/subgid has no range for `containers`. The default is
+# the example in podman-run(1).
+sakka_container_ids: "2147483647:2147483648"
+
 # By default a fresh deploy generates a new api_token (the "ignite key")
 # and emits the raw value to ansible's stdout exactly once. Subsequent
 # applies leave the existing hash alone — flip this to true to force
-# rotation (the next apply emits a new raw token; the old one stops
-# working immediately).
+# rotation. The next apply then emits a new raw token, and the old one stops
+# working. The site is down meanwhile: up to 40 seconds for open requests, and
+# the time Podman needs to change the owner of all the site's files.
 sakka_regenerate_api_token: false
 
 # Optional sakka.toml overrides — defaults match the scaffold.

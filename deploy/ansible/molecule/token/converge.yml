@@ -1,0 +1,10 @@
+---
+- name: Converge — apply the sakka role
+  hosts: all
+  vars_files:
+    - ../../group_vars/all.yml
+  vars:
+    sakka_hostname: sakka.test.local
+    sakka_image_tag: dev
+  roles:
+    - role: sakka

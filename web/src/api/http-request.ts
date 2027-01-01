@@ -1,6 +1,7 @@
 import { HttpError, SignedOutError, UserChangedError } from './http-error'
 import type { ApiError } from './types'
 import { removeToken } from '@/utils/auth'
+import { typedTextSaved } from '@/utils/unsaved-work'
 import { type TSchema, type Static } from '@sinclair/typebox'
 import { validateResponse, noContent, isUnvalidated, type NoContent, type Unvalidated } from './validate'
 
@@ -45,20 +46,41 @@ export async function request(
   return validateResponse(schema, json, path)
 }
 
-/** Shared authenticated transport for typed JSON and original-file responses. */
-export async function requestResponse(path: string, options: RequestInit = {}): Promise<Response> {
+export function isLoad(method = 'GET'): boolean {
+  return method === 'GET' || method === 'HEAD'
+}
+
+/** POST requests that a page sends by itself and that save nothing: a preview, and the language server's ticket. */
+export function sentByPage(method: string | undefined, path: string): boolean {
+  return method === 'POST' && /(?:preview(?:\/html)?|\/lsp-ticket)$/.test(path)
+}
+
+/**
+ * Every request of the app goes through here, so each one names the user it was made for (`expectedUserHeaders`).
+ * Throws `UserChangedError` when the server says another user is signed in; every other answer, an error included,
+ * goes to the caller. Only `useAuth` sends requests without it, to ask who is signed in now.
+ */
+export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  const sentAt = performance.now()
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-      ...expectedUserHeaders(),
-    },
+    headers: { ...options.headers, ...expectedUserHeaders() },
   })
+  if (res.status === 401) {
+    const body: unknown = await res.clone().json().catch(() => null)
+    if (saysUserChanged(body)) throw signedOutBy(body, options.method, path)
+  }
+  if (res.ok && !isLoad(options.method) && !sentByPage(options.method, path)) typedTextSaved(sentAt, options.body)
+  return res
+}
+
+/** Shared authenticated transport for typed JSON and original-file responses. */
+export async function requestResponse(path: string, options: RequestInit = {}): Promise<Response> {
+  const res = await apiFetch(path, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } })
 
   if (!res.ok) {
-    if (res.status === 401) throw signedOutBy(await res.json().catch(() => null))
+    if (res.status === 401) throw signedOut()
 
     const body: ApiError & { code?: unknown } = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
@@ -100,10 +122,35 @@ export function expectSignedInUser(userId: string): () => void {
   }
 }
 
-/** The `X-Sakka-Expected-User` header while a page registers a user (`expectSignedInUser`), else nothing. */
+/** The user this tab was opened for; null while nobody is signed in. */
+let appUser: string | null = null
+
+/** The user that requests name while no page registers its own. */
+export function namedAppUser(): string | null {
+  return appUser
+}
+
+/** Names `userId` in every request while no page registers its own user (`expectSignedInUser`). `null` names nobody. */
+export function nameAppUser(userId: string | null): void {
+  appUser = userId
+}
+
+/** The `X-Sakka-Expected-User` header: the user a page registers (`expectSignedInUser`), else the app's. */
 export function expectedUserHeaders(): Record<string, string> {
-  const latest = expectedUsers.at(-1)
-  return latest ? { 'X-Sakka-Expected-User': latest.id } : {}
+  const userId = expectedUsers.at(-1)?.id ?? appUser
+  return userId === null ? {} : { 'X-Sakka-Expected-User': userId }
+}
+
+/** What the app does when a request is refused because another user is signed in. */
+let userChanged: ((method: string, path: string) => void) | null = null
+
+/**
+ * Calls `handler` with the method and path of each request refused because another user is signed in, instead of
+ * opening the sign-in page. A page that registers its own user (`expectSignedInUser`) handles its refusals itself.
+ */
+export function onUserChanged(handler: (method: string, path: string) => void): () => void {
+  userChanged = handler
+  return () => { if (userChanged === handler) userChanged = null }
 }
 
 /**
@@ -116,8 +163,19 @@ export function signedOut(error: SignedOutError = new SignedOutError()): SignedO
   return error
 }
 
-/** `signedOut` for a 401 answer whose JSON body is `body`: `UserChangedError` when the server says `user_changed`. */
-export function signedOutBy(body: unknown): SignedOutError {
-  const changed = typeof body === 'object' && body !== null && 'code' in body && body.code === 'user_changed'
-  return signedOut(changed ? new UserChangedError() : new SignedOutError())
+function saysUserChanged(body: unknown): boolean {
+  return typeof body === 'object' && body !== null && 'code' in body && body.code === 'user_changed'
+}
+
+/**
+ * The error for a 401 answer to a `method` request for `path`, whose JSON body is `body`: `UserChangedError` when the
+ * server says `user_changed`, which the app's handler (`onUserChanged`) then shows; else `signedOut`.
+ */
+export function signedOutBy(body: unknown, method = 'GET', path = ''): SignedOutError {
+  if (!saysUserChanged(body)) return signedOut()
+  if (!userChanged || expectedUsers.length > 0) return signedOut(new UserChangedError())
+  removeToken()
+  userChanged(method, path)
+  // The page can show this after its user is back, so it says what happened, not who is signed in.
+  return new UserChangedError(`${isLoad(method) || sentByPage(method, path) ? 'Not loaded' : 'Not saved'}. Another user was signed in.`)
 }

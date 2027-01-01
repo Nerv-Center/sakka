@@ -207,7 +207,7 @@ pub(crate) async fn move_post_core(
             Err(error) => return Err(ApiError::from(error)),
         }
     }
-    let schedule_blocked = sakka_db::post_schedules::refused_schedule_at(&mut *tx, to)
+    let schedule_blocked = sakka_db::post_schedules::refused_schedule_at(&mut **tx, to)
         .await?
         .refuses(to, fm.publish_at.as_deref());
     if loses_public_readability {

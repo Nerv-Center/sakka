@@ -1,5 +1,8 @@
 """Run the current release checks locally, without signing or publishing.
 
+`just check release local` starts this. `just check release` reads GitHub's
+result instead (_github_result.py).
+
 Machine configuration lives in the common Git directory (shared by all
 worktrees of a clone) as sakka-local-ci.json. The Linux cache must already contain a clean,
 remote-less source repository. No tools or build trees are installed here.
@@ -208,6 +211,24 @@ def prepare_results(source: Path, evidence: Path) -> Path:
     return results
 
 
+def put_back_tracked_files(source: Path, evidence: Path) -> str | None:
+    """Undo what a run changed in the source's tracked files; what was wrong, if anything.
+
+    A check that compares a generated file leaves the new one behind when it
+    fails, and the next run refuses a source with changed files. In a run that
+    passed, a later check may have tested the changed files.
+    """
+    try:
+        changes = git(source, 'diff', '--binary', 'HEAD')
+        if not changes:
+            return None
+        (evidence / 'changed-files.patch').write_bytes(changes)
+        git(source, 'reset', '-q', '--hard', 'HEAD')
+    except (OSError, subprocess.CalledProcessError) as error:
+        return f'Files the run changed in {source} could not be put back: {error}'
+    return 'The run changed tracked files; see changed-files.patch'
+
+
 def run(repo: Path, config: dict) -> int:
     try:
         import yaml
@@ -227,10 +248,11 @@ def run(repo: Path, config: dict) -> int:
         evidence.mkdir(parents=True)
         archive = evidence / 'candidate.tar'
         env = {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG', 'SSL_CERT_FILE', 'SSL_CERT_DIR') if k in os.environ}
-        record = {'steps': list(CHECKS), 'evidence': str(evidence), 'status': 'running'}
+        record = {'source': 'local', 'steps': list(CHECKS), 'evidence': str(evidence), 'status': 'running'}
         result_file = evidence / 'result.json'
         result_file.write_text(json.dumps(record, indent=2))
         code = 1
+        staged = False
         try:
             tree = snapshot(repo, archive)
             workflows = tree_workflows(repo, tree)
@@ -244,6 +266,7 @@ def run(repo: Path, config: dict) -> int:
             preserve_linker_config(source, evidence)
             commit = stage_snapshot(source, archive, tree)
             archive.unlink()
+            staged = True
             results = prepare_results(source, evidence)
             print(f'Checking {version}, source tree {tree}\nEvidence: {evidence}', flush=True)
             with podman_service(cache, evidence, env) as address:
@@ -264,15 +287,21 @@ def run(repo: Path, config: dict) -> int:
                 lambda command, log: run_pipeline(command, source, log, 600, env), env)
             check_candidate(repo, tree, evidence / 'verify.tar')
             record['status'] = 'passed'
-            print('All release checks, Chromium tests and container runtime checks passed', flush=True)
         except Exception as error:
             record.update(status='failed', error=str(error))
             print(str(error), file=sys.stderr)
             code = code or 1
         finally:
             archive.unlink(missing_ok=True)
+            problem = put_back_tracked_files(source, evidence) if staged else None
+            if problem:
+                record.update(status='failed', error='\n'.join(filter(None, [record.get('error'), problem])))
+                print(problem, file=sys.stderr)
+                code = code or 1
             record['exit_code'] = code
             result_file.write_text(json.dumps(record, indent=2))
+            if record['status'] == 'passed':
+                print('All release checks, Chromium tests and container runtime checks passed', flush=True)
         return code
 
 

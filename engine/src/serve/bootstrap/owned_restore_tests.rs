@@ -265,3 +265,83 @@ async fn a_menu_link_to_a_left_out_post_is_restored_with_a_warning() {
         "the link to the left-out post is logged: {logs}"
     );
 }
+
+/// Exports written before links into private spaces were left out of them can
+/// hold one. The server starts, restores the menu without the link, and the
+/// warning names the menu and the label but not the private space.
+#[tokio::test]
+async fn links_into_private_spaces_are_not_restored_and_the_warning_does_not_name_the_space() {
+    let tmp = tempfile::tempdir().unwrap();
+    let content = tmp.path().join("content");
+    std::fs::create_dir_all(content.join("game")).unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let long = "s".repeat(135);
+    let spaces = [
+        ("game", "public"),
+        ("vault-7f3a", "private"),
+        (long.as_str(), "private"),
+    ];
+    for (slug, visibility) in spaces {
+        sqlx::query(sakka_db::sq(
+            "INSERT INTO spaces(slug,name,visibility) VALUES($1,'Quiet archive',$2)",
+        ))
+        .bind(slug)
+        .bind(visibility)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    db::content_references::backfill(&pool).await.unwrap();
+    let keys = spaces.map(|_| sakka_content::navigation::ContentKey::new());
+    let item = |id: &str, label: &str, key: &sakka_content::navigation::ContentKey| {
+        serde_json::json!({"id": id, "label": label,
+            "target": {"kind": "portal", "scope": {"kind": "space", "key": key}}})
+    };
+    let kept = item("game", "Games", &keys[0]);
+    let references: Vec<_> = spaces
+        .iter()
+        .zip(&keys)
+        .map(|((slug, _), key)| {
+            serde_json::json!({"key": key, "kind": "space", "owner_key": null,
+                "category": "", "slug": slug})
+        })
+        .collect();
+    let export = serde_json::json!({
+        "version": 1,
+        "navigation": {"space": "game", "revision": 3, "draft": {"version": 1, "menus": {
+            "header": [&kept, item("notes", "Old notes", &keys[1]), item("plans", "Plans", &keys[2])],
+        }}},
+        "references": references,
+    });
+    std::fs::write(content.join("game/_navigation.json"), export.to_string()).unwrap();
+
+    let logs = crate::log_capture::LogCapture::start();
+    restore_owned_exports(&pool, &content).await.unwrap();
+    let logs = logs.text();
+    let restored: String =
+        sqlx::query_scalar("SELECT published_json FROM space_navigation WHERE space_slug='game'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let restored: serde_json::Value = serde_json::from_str(&restored).unwrap();
+    assert_eq!(restored["menus"]["header"][0]["label"], "Games");
+    assert_eq!(restored["menus"]["header"].as_array().unwrap().len(), 1);
+    assert!(
+        logs.contains(
+            "2 links or post lists led into private spaces; those parts were not restored: \
+             \"Old notes\" in header menu of game, \"Plans\" in header menu of game. \
+             Add them again when the spaces are public."
+        ),
+        "{logs}"
+    );
+    // Another warning names the space whose slug breaks the identifier rule,
+    // because its own exports are not restored.
+    for private in [
+        "vault-7f3a",
+        "Quiet archive",
+        keys[1].as_str(),
+        keys[2].as_str(),
+    ] {
+        assert!(!logs.contains(private), "{private}: {logs}");
+    }
+}

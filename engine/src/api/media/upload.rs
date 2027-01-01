@@ -4,7 +4,7 @@
 
 use crate::api::media::destination::lease::DestinationLease;
 use crate::api::media::*;
-use crate::api::rest_of_body::stopped;
+use crate::serve::stopped;
 use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 
@@ -87,7 +87,7 @@ pub async fn upload(
         .upload_slots
         .try_acquire(auth_user.id)
         .ok_or_else(|| ApiError::service_unavailable("Media uploads are busy; retry the upload"))?;
-    let mut form = Form::open(request, state.upload_stop.subscribe()).await?;
+    let mut form = Form::open(request, state.stopping.subscribe()).await?;
     let uploader = Uploader {
         state,
         user: auth_user,
@@ -250,7 +250,7 @@ impl Uploader {
         tokio::select! {
             biased;
             permit = slot => Ok(permit?),
-            () = stopped(self.state.upload_stop.subscribe()) => Err(shutting_down()),
+            () = stopped(self.state.stopping.subscribe()) => Err(shutting_down()),
         }
     }
 
@@ -389,6 +389,37 @@ fn local_video_tools_allowed(
             && opt_in == Some(std::ffi::OsStr::new("1")))
 }
 
+/// Whether the operator of this server lets it run its own video tools.
+fn local_video_tools_allowed_here() -> bool {
+    local_video_tools_allowed(
+        cfg!(target_os = "linux"),
+        baitai_media::confine::sandbox_mode(),
+        std::env::var_os("SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS").as_deref(),
+    )
+}
+
+/// What the server logs when it starts without its own video tools. Read it
+/// after the sandbox mode is set.
+pub(crate) fn video_previews_off_message() -> Option<&'static str> {
+    (!local_video_tools_allowed_here())
+        .then(|| video_previews_off_text(baitai_media::confine::sandbox_mode()))
+}
+
+/// The variable has no effect in "enforced" mode, so that text leaves it out.
+fn video_previews_off_text(mode: baitai_media::confine::SandboxMode) -> &'static str {
+    use baitai_media::confine::SandboxMode;
+
+    match mode {
+        SandboxMode::Enforced => {
+            "Video previews are off: ffmpeg cannot be confined on this system."
+        }
+        SandboxMode::Off | SandboxMode::BestEffort => {
+            "Video previews are off: ffmpeg cannot be confined on this system. \
+             To run it without protection, set SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS=1 and restart."
+        }
+    }
+}
+
 /// Queues the encodes a worker makes of a stored file and answers with the
 /// follow-up work this server does itself.
 async fn queue_encodes(
@@ -430,11 +461,7 @@ async fn queue_encodes(
     }
 
     if baitai_media::is_video_convertible(name) {
-        if local_video_tools_allowed(
-            cfg!(target_os = "linux"),
-            baitai_media::confine::sandbox_mode(),
-            std::env::var_os("SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS").as_deref(),
-        ) {
+        if local_video_tools_allowed_here() {
             let config = load_convert_config(&state.pool).await;
             followup.thumbnail = config.generate_video_thumbnails;
             followup.probe = true;

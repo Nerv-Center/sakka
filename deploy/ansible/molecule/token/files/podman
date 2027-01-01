@@ -1,0 +1,27 @@
+#!/bin/sh
+# Stands in for podman. Makes tokens, and plays a Sakka that reads its token
+# when it starts and refuses to start without one.
+#   /run/test/no-token   making a token fails
+#   /run/test/port-used  Sakka cannot start
+# /run/test/in-use holds the token of the running Sakka.
+site=/var/lib/sakka/default/site
+mkdir -p /run/test
+case "$*" in
+  *"token generate"*)
+    [ ! -e /run/test/no-token ] || { echo "no token, on purpose" >&2; exit 1; }
+    token=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+    echo "$token" > "$site/.secrets.toml"
+    printf 'API token:\n\n  %s\n\n' "$token"
+    ;;
+  run*)
+    [ ! -e /run/test/port-used ] || { echo "port in use, on purpose" >&2; exit 1; }
+    cp "$site/.secrets.toml" /run/test/in-use || exit 1
+    systemd-notify --ready
+    exec sleep infinity
+    ;;
+  "network inspect"*) echo "10.89.244.1 strict" ;;
+  "image ls"* | "image inspect"* | inspect*)
+    echo '[{"Id": "test", "Digest": "sha256:test", "Names": ["codeberg.org/0xdev/sakka:dev"], "RepoTags": ["codeberg.org/0xdev/sakka:dev"], "Architecture": "amd64"}]'
+    ;;
+  version* | --version*) echo "podman version 5.6.0" ;;
+esac

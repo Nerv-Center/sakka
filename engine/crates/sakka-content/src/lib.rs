@@ -8,6 +8,7 @@ pub mod identifier;
 pub mod media_scope;
 pub mod navigation;
 pub mod page_document;
+pub mod private_file;
 pub mod publication_date;
 pub mod publication_operation;
 pub mod render;

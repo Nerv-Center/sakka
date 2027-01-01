@@ -2,9 +2,14 @@
 //! Existing authoring records and conflicting identities are never overwritten.
 use crate::{Pool, content_dependencies as links, content_references as refs, sq};
 use anyhow::{Result, ensure};
-use sakka_content::navigation::{
-    ContentKey, LinkDestination,
-    identity::{self, ContentKind, OwnedSnapshots, ReferenceAddress},
+use sakka_content::{
+    content::space_visibility::SpaceVisibility,
+    navigation::{
+        ContentKey, LinkDestination,
+        identity::{self, ContentKind, OwnedSnapshots, ReferenceAddress},
+        private_links::{self, PrivateSpaceLink},
+        private_spaces::PrivateSpaces,
+    },
 };
 
 pub async fn needed(pool: &Pool) -> Result<bool> {
@@ -24,14 +29,18 @@ pub struct Restored {
     /// restored documents link to, sorted and without repeats. The links
     /// are restored as they were; the build drops them from the site.
     pub links_to_left_out: Vec<String>,
+    /// Links into private spaces that the files held. They are not
+    /// restored: such a link cannot be recorded as a dependency, and the
+    /// files of a site built now do not hold any.
+    pub links_to_private_spaces: Vec<PrivateSpaceLink>,
 }
 
 /// Restore once after filesystem content ingestion, before serving requests.
 /// Only trusted local exports are accepted; this is not a remote import API.
-pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored> {
+pub async fn restore(pool: &Pool, mut snapshots: OwnedSnapshots) -> Result<Restored> {
     let mut tx = refs::begin_write(pool).await?;
     let done: Option<i64> = sqlx::query_scalar("SELECT id FROM owned_export_restore WHERE id=1")
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
     if done.is_some() {
         return Ok(Restored::default());
@@ -40,12 +49,14 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
     ensure!(
         count <= 10000
             && snapshots.references.len() <= 10000
-            && serde_json::to_vec(snapshots)?.len() <= 64 * 1024 * 1024,
+            && serde_json::to_vec(&snapshots)?.len() <= 64 * 1024 * 1024,
         "Owned exports exceed restore limits"
     );
     let mut links_to_left_out = std::collections::BTreeSet::new();
+    let private = private_spaces(&mut tx, &snapshots.references).await?;
+    let links_to_private_spaces = private_links::take_from_snapshots(&mut snapshots, &private)?;
     if count > 0 {
-        let existing:i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM space_pages)+(SELECT COUNT(*) FROM space_navigation)+(SELECT COUNT(*) FROM space_portals)+(SELECT COUNT(*) FROM page_drafts)+(SELECT COUNT(*) FROM sidebars)").fetch_one(&mut *tx).await?;
+        let existing:i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM space_pages)+(SELECT COUNT(*) FROM space_navigation)+(SELECT COUNT(*) FROM space_portals)+(SELECT COUNT(*) FROM page_drafts)+(SELECT COUNT(*) FROM sidebars)").fetch_one(&mut **tx).await?;
         ensure!(
             existing == 0,
             "Restore requires an empty page, navigation and Portal database"
@@ -81,10 +92,10 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             page.draft.validate(&page.space)?;
             ensure!(page.revision > 0, "Invalid exported revision");
             crate::space_pages::require_blog(&mut tx, &page.space).await?;
-            let owner = refs::at_address(&mut *tx, "space", "", "", &page.space)
+            let owner = refs::at_address(&mut **tx, "space", "", "", &page.space)
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("Export owner is missing"))?;
-            let reference = refs::find(&mut *tx, page.key.as_str())
+            let reference = refs::find(&mut **tx, page.key.as_str())
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("Export page identity is missing"))?;
             ensure!(
@@ -98,7 +109,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             ))
             .bind(&page.space)
             .bind(&page.draft.slug)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
             ensure!(
                 collision.is_none(),
@@ -106,7 +117,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             );
             let json = serde_json::to_string(&page.draft)?;
             let id:i64=sqlx::query_scalar(sq("INSERT INTO space_pages(page_key,space_slug,draft_slug,draft_title,draft_json,revision,published_slug,published_title,published_json,published_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id"))
-                .bind(page.key.as_str()).bind(&page.space).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).fetch_one(&mut *tx).await?;
+                .bind(page.key.as_str()).bind(&page.space).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).fetch_one(&mut **tx).await?;
             crate::space_pages::reserve(&mut tx, id).await?;
             sources.push((
                 "space_page",
@@ -121,7 +132,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             crate::space_pages::require_blog(&mut tx, &portal.space).await?;
             let json = serde_json::to_string(&portal.draft)?;
             let id:i64=sqlx::query_scalar(sq("INSERT INTO space_portals(space_slug,draft_json,revision,published_json,published_revision) VALUES($1,$2,$3,$4,$5) RETURNING id"))
-                .bind(&portal.space).bind(&json).bind(portal.revision).bind(&json).bind(portal.revision).fetch_one(&mut *tx).await?;
+                .bind(&portal.space).bind(&json).bind(portal.revision).bind(&json).bind(portal.revision).fetch_one(&mut **tx).await?;
             sources.push((
                 "space_portal",
                 id,
@@ -135,7 +146,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             crate::space_pages::require_blog(&mut tx, &navigation.space).await?;
             let json = serde_json::to_string(&navigation.draft)?;
             let id:i64=sqlx::query_scalar(sq("INSERT INTO space_navigation(space_slug,draft_json,revision,published_json,published_revision) VALUES($1,$2,$3,$4,$5) RETURNING id"))
-                .bind(&navigation.space).bind(&json).bind(navigation.revision).bind(&json).bind(navigation.revision).fetch_one(&mut *tx).await?;
+                .bind(&navigation.space).bind(&json).bind(navigation.revision).bind(&json).bind(navigation.revision).fetch_one(&mut **tx).await?;
             let destinations = navigation
                 .draft
                 .menus
@@ -161,8 +172,12 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             .map(|r| (r.slug.as_str(), &r.key))
             .collect();
         // Every imported target now exists, including mutually linked pages.
-        for (kind, id, space, destinations) in sources {
+        for (kind, id, space, mut destinations) in sources {
             let current = space_keys.get(space).copied();
+            // The documents of a private space keep their links into it, but
+            // a link into a private space cannot be recorded as a dependency.
+            // Deleting the target of such a link is therefore not refused.
+            destinations.retain(|link| !private.is_reached_by(&link.target, current));
             links_to_left_out.extend(
                 destinations
                     .iter()
@@ -174,13 +189,32 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
         }
     }
     sqlx::query("INSERT INTO owned_export_restore(id) VALUES(1)")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     tx.commit().await?;
     Ok(Restored {
         documents: count,
         links_to_left_out: links_to_left_out.into_iter().collect(),
+        links_to_private_spaces,
     })
+}
+
+/// The stored spaces that need a role. A space that is not stored is an error
+/// later, so it is not here.
+async fn private_spaces(
+    conn: &mut refs::Connection,
+    references: &[ReferenceAddress],
+) -> Result<PrivateSpaces> {
+    let spaces: Vec<(String, String)> = sqlx::query_as("SELECT slug,visibility FROM spaces")
+        .fetch_all(conn)
+        .await?;
+    let private = spaces
+        .into_iter()
+        .filter(|(_, visibility)| {
+            !SpaceVisibility::from_stored(visibility).is_readable_without_role()
+        })
+        .map(|(slug, _)| slug);
+    Ok(PrivateSpaces::new(private, references))
 }
 
 async fn restore_reference(

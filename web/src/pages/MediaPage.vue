@@ -635,6 +635,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
               <div class="p-2 border-b border-admin-border">
                 <input
                   v-model="spaceSearchQuery"
+                  data-search
                   type="text"
                   placeholder="Search spaces..."
                   class="w-full px-2.5 py-1.5 text-sm border border-admin-border rounded-md outline-none focus:border-admin-accent"
@@ -666,6 +667,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <div class="flex items-center gap-3 px-4 sm:px-8 py-2.5 bg-admin-surface border-b border-admin-border flex-wrap">
       <input
         v-model="search"
+        data-search
         type="text"
         placeholder="Search files..."
         class="input-base w-48"

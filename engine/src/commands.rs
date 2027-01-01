@@ -14,6 +14,8 @@ pub use baitai_key::{baitai_key, submit_key_warnings};
 mod operator;
 #[cfg(feature = "serve")]
 pub use operator::operator;
+mod starter_files;
+
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
@@ -21,20 +23,77 @@ mod tests;
 
 use std::path::Path;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use include_dir::{Dir, include_dir};
 
 use crate::builder::BASE_THEME;
 use crate::cli::{NewKind, SetupTokenAction, TokenAction};
+use crate::project_lock::ordinary;
 use sakka_content::config::SiteConfig;
 
-/// All scaffold files embedded at compile time. Adding files to the
-/// `scaffold/` directory automatically includes them — no Rust code changes.
+/// The settings file at the root of a site and of the scaffold.
+const SETTINGS: &str = "sakka.toml";
+
+/// All scaffold files embedded at compile time. Adding files to the folders of
+/// `scaffold/` automatically includes them — no Rust code changes.
 static SCAFFOLD: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/scaffold");
+
+/// Fails outside a project folder, which is the one with `sakka.toml`.
+#[cfg(any(unix, feature = "serve"))]
+pub(crate) fn require_settings(project_dir: &Path) -> Result<()> {
+    let settings = project_dir.join("sakka.toml");
+    if !settings.is_file() {
+        return Err(anyhow!(
+            "{} not found. Run this command in the project folder.",
+            settings.display()
+        ));
+    }
+    Ok(())
+}
 
 pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     std::fs::create_dir_all(project_dir)?;
     let _sources = crate::project_lock::source(project_dir)?;
+    // A folder with settings is a site. Its settings, content, library and other
+    // themes belong to the user, and so does the choice to delete them.
+    let settings = project_dir.join(SETTINGS);
+    let present = starter_files::read_settings(&settings)?;
+    if let (Some(text), Some(name)) = (&present, &name) {
+        let table: toml::Table = text
+            .parse()
+            .with_context(|| format!("Failed to read {}", settings.display()))?;
+        if table.get("title").and_then(toml::Value::as_str) != Some(name) {
+            return Err(anyhow!(
+                "There is already a site in {}. Run `sakka init` without `--name` to replace \
+                 its default theme and built-in addons.",
+                project_dir.display()
+            ));
+        }
+    }
+
+    // Always overwrite the default theme and the built-in addons from the
+    // scaffold. They are immutable: users who want customization should create
+    // a new theme via `sakka new theme`. This ensures they stay in sync with
+    // the binary and get bug fixes / new partials.
+    restore_default_theme(project_dir)?;
+    restore_builtin_addons(project_dir)?;
+
+    // Write sakka.typ stub so tinymist (Typst LSP) can resolve #import "sakka.typ"
+    // Uses LSP-specific stub without html.elem for proper type checking.
+    overwrite(
+        &project_dir.join("sakka.typ"),
+        sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP.as_bytes(),
+    )?;
+
+    if present.is_some() {
+        println!(
+            "Replaced the default theme, the built-in addons and sakka.typ in {}",
+            project_dir.display()
+        );
+        return Ok(());
+    }
+
+    starter_files::add(&SCAFFOLD, project_dir)?;
     let site_name = name.unwrap_or_else(|| {
         project_dir
             .file_name()
@@ -42,33 +101,14 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
             .unwrap_or("My Blog")
             .to_string()
     });
-
-    // Extract the entire scaffold tree to the project directory.
-    // Uses extract() which skips existing files — safe for content, config, etc.
-    SCAFFOLD
-        .extract(project_dir)
-        .map_err(|e| anyhow!("Failed to extract scaffold: {}", e))?;
-
-    // Always overwrite the default theme from the scaffold.
-    // The default theme is immutable — users who want customization should
-    // create a new theme via `sakka new theme`. This ensures the default
-    // theme stays in sync with the binary and gets bug fixes / new partials.
-    restore_default_theme(project_dir)?;
-
-    // Apply template substitutions to sakka.toml
-    let toml_path = project_dir.join("sakka.toml");
-    let toml_content = std::fs::read_to_string(&toml_path)?;
-    std::fs::write(
-        &toml_path,
-        toml_content.replace("{{site_name}}", &site_name),
-    )?;
-
-    // Write sakka.typ stub so tinymist (Typst LSP) can resolve #import "sakka.typ"
-    // Uses LSP-specific stub without html.elem for proper type checking.
-    std::fs::write(
-        project_dir.join("sakka.typ"),
-        sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP,
-    )?;
+    // The settings come last because they make the folder a site. If a run stops
+    // before this, the next one writes what is missing.
+    let template = SCAFFOLD
+        .get_file(SETTINGS)
+        .and_then(|file| file.contents_utf8())
+        .ok_or_else(|| anyhow!("Scaffold missing {SETTINGS}"))?;
+    let title = toml::Value::from(site_name.as_str()).to_string();
+    starter_files::write_settings(&settings, &template.replace("\"{{site_name}}\"", &title))?;
 
     println!("Initialized Sakka site: {}", site_name);
     println!("\nNext steps:");
@@ -89,7 +129,9 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 /// too, so a stale file left over from an older binary can't linger and break
 /// template loading.
 pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
-    restore_default_theme_at(&project_dir.join("themes").join(BASE_THEME))
+    let themes = project_dir.join("themes");
+    refuse_link(&themes)?;
+    restore_default_theme_at(&themes.join(BASE_THEME))
 }
 
 /// Populate a staged theme without requiring a second project directory.
@@ -98,26 +140,24 @@ pub(crate) fn restore_default_theme_at(target: &Path) -> Result<()> {
         .get_dir(format!("themes/{BASE_THEME}"))
         .ok_or_else(|| anyhow!("Scaffold missing themes/{BASE_THEME} directory"))?;
 
-    std::fs::create_dir_all(target)?;
     extract_dir_overwrite(default_theme_scaffold, target, true)?;
     Ok(())
 }
 
 /// Restore the built-in addon packages from the embedded scaffold on every
-/// startup — the same contract as [`restore_default_theme`]. Built-ins are
-/// immutable: overwriting them keeps each in sync with the binary, so bug fixes
-/// and newly-shipped built-in addons reach existing sites on upgrade.
+/// startup and every `sakka init` — the same contract as
+/// [`restore_default_theme`]. Built-ins are immutable: overwriting them keeps
+/// each in sync with the binary, so bug fixes and newly-shipped built-in addons
+/// reach existing sites on upgrade.
 ///
 /// Only the ids the scaffold ships are written; user-authored addons (any other
 /// id under `addons/`) are never touched. A no-op when the binary ships no
 /// built-in addons, so it is safe to call unconditionally.
-#[cfg(any(feature = "serve", test))]
 pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
     let Some(addons_scaffold) = SCAFFOLD.get_dir("addons") else {
         return Ok(()); // no built-in addons shipped with this binary
     };
     let target = project_dir.join("addons");
-    std::fs::create_dir_all(&target)?;
     // No pruning here: `target` (project_dir/addons/) is a MIX of the
     // scaffold's built-in ids and user-authored addons — pruning at this
     // level would delete every user addon the scaffold doesn't happen to
@@ -136,14 +176,16 @@ pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
 /// every descendant is safe to remove; a `target` that mixes scaffold-owned
 /// and user-owned entries (like the shared `addons/` directory) must pass
 /// `false`.
+///
+/// A link in the place of `target` or of anything `dir` has is an error, as it
+/// is when the server replaces these files. Behind it can be a folder of the user.
 fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path, prune: bool) -> Result<()> {
+    refuse_link(target)?;
+    std::fs::create_dir_all(target)
+        .with_context(|| format!("Failed to create {}", target.display()))?;
     for file in dir.files() {
         let rel = file.path().strip_prefix(dir.path()).unwrap_or(file.path());
-        let dest = target.join(rel);
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&dest, file.contents())?;
+        overwrite(&target.join(rel), file.contents())?;
     }
     for sub in dir.dirs() {
         let sub_name = sub.path().strip_prefix(dir.path()).unwrap_or(sub.path());
@@ -152,6 +194,23 @@ fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path, prune: bool) -> Result<()
     if prune {
         prune_extra_entries(dir, target)?;
     }
+    Ok(())
+}
+
+/// Write `contents` to `path`. A file that has them already is not written.
+fn overwrite(path: &Path, contents: &[u8]) -> Result<()> {
+    refuse_link(path)?;
+    if std::fs::read(path).is_ok_and(|present| present == contents) {
+        return Ok(());
+    }
+    std::fs::write(path, contents).with_context(|| format!("Failed to write {}", path.display()))
+}
+
+/// Refuse a link at `path`, and also a pipe, a device or any other special file:
+/// reading one can block, and what is written to it is lost. On Windows that is
+/// every reparse point. An ordinary file or folder, or nothing at all, is fine.
+fn refuse_link(path: &Path) -> Result<()> {
+    ordinary(path).with_context(|| format!("Failed to replace {}", path.display()))?;
     Ok(())
 }
 
@@ -187,11 +246,12 @@ fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
             continue;
         }
         let path = entry.path();
-        if path.is_dir() {
-            std::fs::remove_dir_all(&path)?;
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
         } else {
-            std::fs::remove_file(&path)?;
-        }
+            std::fs::remove_file(&path)
+        };
+        removed.with_context(|| format!("Failed to delete {}", path.display()))?;
         tracing::warn!(
             "pruning file the scaffold no longer ships: {}",
             path.display()

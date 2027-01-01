@@ -1,7 +1,7 @@
 // Media library, upload and storage backend API calls.
 import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
-import { API_BASE, request } from './http-request'
+import { apiFetch, request } from './http-request'
 import { HttpError } from './http-error'
 import { MAX_MEDIA_FILE_BYTES, PartialUploadError } from './media-upload'
 import { removeToken } from '@/utils/auth'
@@ -114,9 +114,8 @@ async function uploadGroup(
     formData.append('files', file)
   }
 
-  const res = await fetch(`${API_BASE}/media`, {
+  const res = await apiFetch('/media', {
     method: 'POST',
-    credentials: 'include',
     body: formData,
   })
 
@@ -172,9 +171,8 @@ export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[
 }
 
 export async function downloadMediaZip(filenames: string[]): Promise<void> {
-  const res = await fetch(`${API_BASE}/admin/media/download-zip`, {
+  const res = await apiFetch('/admin/media/download-zip', {
     method: 'POST',
-    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filenames }),
   })

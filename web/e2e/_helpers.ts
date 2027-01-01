@@ -9,7 +9,7 @@ import { writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { deflateSync } from 'zlib'
 import type { Locator, Page } from '@playwright/test'
-import { runSqlite, workerServer } from './fixtures'
+import { expect, runSqlite, workerServer } from './fixtures'
 
 /**
  * Resize the viewport, then wait three animation frames before the caller
@@ -22,6 +22,17 @@ export async function resizeViewport(page: Page, size: { width: number; height: 
   await page.setViewportSize(size)
   await page.evaluate(() => new Promise<void>(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))))
+}
+
+/**
+ * Choose files in the Media page's upload panel. The field is disabled until
+ * the page knows where uploads go. Playwright sets files on a disabled field
+ * too, and the page then ignores them.
+ */
+export async function chooseMediaFiles(page: Page, files: Parameters<Locator['setInputFiles']>[0]) {
+  const field = page.locator('input[type="file"]')
+  await expect(field).toBeEnabled()
+  await field.setInputFiles(files)
 }
 
 /**

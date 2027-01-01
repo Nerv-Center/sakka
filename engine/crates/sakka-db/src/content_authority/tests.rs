@@ -25,12 +25,7 @@ async fn writer(pool: &Pool, name: &str, visibility: &str) -> (i64, String) {
     (user_id, sakka_auth::sha256_hex(&token))
 }
 
-async fn status<'a>(
-    pool: &'a Pool,
-    user_id: i64,
-    hash: &str,
-    space: &str,
-) -> BeginContentWrite<'a> {
+async fn status(pool: &Pool, user_id: i64, hash: &str, space: &str) -> BeginContentWrite {
     begin(
         pool,
         GrantActor::Personal {

@@ -20,7 +20,7 @@ fn database_evidence(project: &Path) -> Result<bool> {
 /// Print what the build left out once. A CLI build writes no export files,
 /// so its report is complete when rendering ends.
 fn print_left_out(report: &super::BuildReport) {
-    if let Some(summary) = report.left_out_summary() {
+    for summary in report.summaries() {
         println!("{summary}");
     }
 }

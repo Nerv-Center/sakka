@@ -63,7 +63,7 @@ async fn update_all(
             .map(|p| p.space_slug)
             .collect();
         let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
-        let locations = sakka_db::post_schedules::managed_locations(&mut *tx).await?;
+        let locations = sakka_db::post_schedules::managed_locations(&mut **tx).await?;
         operation
             .enlist(sakka_db::filesystem_mutations::record(&mut tx, operation.id()).await?)
             .await?;

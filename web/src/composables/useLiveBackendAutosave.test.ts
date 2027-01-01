@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useLiveBackendAutosave } from './useLiveBackendAutosave'
 
 function makeOpts(overrides: Partial<{
@@ -137,6 +137,34 @@ describe('useLiveBackendAutosave', () => {
     vi.advanceTimersByTime(500)
 
     // The timer still fired, but the gate in fire() bailed because !isLiveMode.
+    expect(opts.save).not.toHaveBeenCalled()
+  })
+
+  // ── Pause ─────────────────────────────────────────────────────────────
+
+  it('saves nothing while paused, and what was typed meanwhile once the pause ends', async () => {
+    const opts = { ...makeOpts(), paused: ref(false) }
+    const { schedule } = useLiveBackendAutosave(opts)
+
+    opts.paused.value = true
+    await nextTick()
+    schedule()
+    vi.advanceTimersByTime(5000)
+    expect(opts.save).not.toHaveBeenCalled()
+
+    opts.paused.value = false
+    await nextTick()
+    vi.advanceTimersByTime(500)
+    expect(opts.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('the end of a pause saves nothing when nothing changed', async () => {
+    const opts = { ...makeOpts({ isDirty: false }), paused: ref(true) }
+    useLiveBackendAutosave(opts)
+
+    opts.paused.value = false
+    await nextTick()
+    vi.advanceTimersByTime(5000)
     expect(opts.save).not.toHaveBeenCalled()
   })
 })

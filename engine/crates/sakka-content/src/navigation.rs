@@ -7,6 +7,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 pub mod identity;
+pub mod private_links;
+pub mod private_spaces;
 pub mod resolve;
 pub mod routes;
 pub mod tags;

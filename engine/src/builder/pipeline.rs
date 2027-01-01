@@ -1,9 +1,9 @@
 //! Owns staged build publication; rendering alone never changes the active generation.
 
 use crate::builder::assets::precompress_static_assets;
+use crate::builder::hooks::run_hooks;
 #[cfg(all(test, feature = "serve"))]
 use crate::builder::render::render_into;
-use crate::builder::render::run_hooks;
 #[cfg(all(test, feature = "serve"))]
 use crate::builder::{BuildReport, PageData};
 use crate::publication::BuildGeneration;

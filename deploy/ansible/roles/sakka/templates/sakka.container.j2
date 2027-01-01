@@ -36,6 +36,11 @@ NoNewPrivileges=true
 ReadOnly=false
 SecurityLabelDisable=false
 
+# After a stop signal Sakka lets open requests finish for up to 35 seconds
+# (SHUTDOWN_TIMEOUT in engine/src/serve/web_config.rs).
+# Podman's default is to kill the container after 10.
+StopTimeout=40
+
 [Service]
 Restart=always
 TimeoutStartSec=900

@@ -1,3 +1,4 @@
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { computed, ref, type Ref } from 'vue'
 import type { PublicationOperation } from '@/api/page-editor'
 import { HttpError } from '@/api/http-error'
@@ -69,6 +70,7 @@ export function useDraftPublication<D>(slug: string, api: DraftApi<D>, options: 
   let loadSequence = 0
   let alive = true
   const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== savedJson.value)
+  reportUnsavedWork(() => dirty.value)
   async function load() {
     const sequence = ++loadSequence
     loading.value = true; error.value = ''

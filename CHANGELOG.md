@@ -35,17 +35,92 @@
 - Through such a proxy, the token from `sakka token generate` no longer works, and neither do administrators' API tokens made without a second factor. Use them from localhost, or make a new API token after signing in with a second factor.
 - A development server without an instance token asks for a sign-in, unless you open it at `localhost` or another loopback address. Anywhere else, creating the first administrator needs a setup token.
 - The Ansible role runs Sakka on its own Podman network, `10.89.244.0/24`. The next run restarts Sakka once. If the server already uses that address range, the run stops before it changes Sakka. Set `sakka_network_subnet` and `sakka_network_gateway` then. Sakka can no longer reach containers on other Podman networks, such as a mail server. Connect such a container to the network `sakka` as well, and use its address there.
+- When Sakka stops, it lets open requests finish for up to 35 seconds, but Podman and Docker end a container after 10. If you start the container yourself, add `--stop-timeout 40` to `podman run` or `docker run`. The Ansible role now sets this, and its next run restarts Sakka once.
+- On servers set up with the Ansible role, every local account could read `/var/lib/sakka/<instance>/site`, with the storage keys and sign-in secrets in `.secrets.toml`. The role's next run closes the folder to all accounts but root and Sakka's own. If other people have accounts on the server, replace those keys and secrets.
 - Share links to private posts last at most 30 days. A link also ends when the account that made it is disabled, deleted or loses its administrator role. Links made before the upgrade keep working until they expire. To end all links of a post now, send `POST /api/admin/posts/SPACE/CATEGORY/POST/share/revoke` as an administrator. Check the address first: the answer is the same when no such post exists.
 - Invitations bound to an OAuth or EUID identity no longer work, because registration cannot check the identity. The upgrade ends the open ones. Send a link or an email invitation instead.
 - Posts lose inline styles that can place content outside the post, such as `position` and negative margins, at the next site build. Colours, text styles, spacing and the size of images and videos stay. A theme with a stylesheet of its own must add `.post-body { clip-path: inset(-1.25rem -100vmax -1.25rem -1.25rem); }`, so that a post cannot cover the page around it.
 - Sakka no longer starts when `.secrets.toml` exists but cannot be read. The error names the file.
+- Only the account that runs Sakka can now read `.secrets.toml` and the databases `sakka.sqlite` and `firewall.sqlite`. Before, other accounts on the server could read them, unless the site folder was closed to them. The first start changes existing files. If it cannot change one, the server log names it. A secret typed into `sakka.toml` stays readable there until Sakka next saves its settings. Run `sakka` commands, and backups that copy these files, as the account that runs Sakka or as root. If that account belongs to a rootless container, use `podman unshare`. Access through the group of a file is removed at each start. A `.secrets.toml` that is a mount of its own can no longer be saved from the command line. Mount the folder it is in instead.
+- A `sakka` command that root runs in a site of another account now runs as that account, and says so. It can no longer use files that only root can open, such as an output folder of root. `sakka serve` still runs as the account that starts it. In a container that does not let root change accounts, the command stops with an error. If root runs the server there, start it once first. In an empty folder that start fails, but root's commands work after it. If another account runs the server, run the command as that account.
+- Build hooks have no terminal when root builds a site of another account. They cannot ask for input. Ctrl+C stops Sakka but not the hook. Wait until the hook has ended before you build again, because the next build deletes the files it works on. A program that a hook leaves running must write its output to a file. Otherwise it stops at the first line it prints after the build, and the build still reports success.
+- Before the first start of a site, run `sakka` commands as the account that will run the server. Some commands of other accounts are refused then, because the server could not open what they make. The error says what to do. If an account other than root runs Sakka and root ran commands in the site with an earlier version, files of root can be left there. Give the whole site folder to that account: `chown -hR ACCOUNT SITE_FOLDER`. If root runs Sakka in a folder of another account and a command of root fails there with "Permission denied", give the folder to root. Root then follows every link in it, so look at the links first with `find SITE_FOLDER -type l -ls`, and delete those you did not make. Then run `chown -hR 0 SITE_FOLDER`.
+- If people you do not trust have accounts on the server and could open the site folder, replace the secrets they could read: the Git token, the tokens of all Git remotes, the S3 keys, the OIDC client secrets, and the AbuseIPDB and CrowdSec keys. The files also hold authenticator secrets and the hashes of passwords and of the API token. Set up the authenticators again with `sakka setup totp USERNAME`, and change the passwords. If the site has an API token, run `sakka token generate` and restart Sakka, also when Sakka generated the old token. Its hash signs the share links, so whoever read it can make links to private posts. After the restart, no existing share link works any more, and scripts need the new token.
 - In `theme.toml`, `tokens` must name a file inside the theme's folder and `inherits` the name of another theme. A theme that points anywhere else cannot be used until that is changed.
 - Spaces, categories, posts and pages cannot be named after a Windows device, such as `con` or `nul`. The site build leaves out stored spaces, categories and posts with such a name. Rename them. A stored page with such a name still stops the build until it is deleted.
 - After ten wrong instance tokens from one address, Sakka answers with 429 and allows one more attempt every 90 seconds. Update scripts that still send an old token.
 - Menu links must be a path on the site or start with `https`, `http`, `mailto` or `tel`. Other links stay until the menu is next saved, which is then refused.
+- `sakka init` in the folder of an existing site no longer replaces `sakka.toml`, the example and the themes `codex`, `editorial` and `terminal`. It still replaces the theme `vanilla-base`, the built-in addons and `sakka.typ`. It stops with an error if something it replaces is a link, or if `--name` differs from the `title` in `sakka.toml`.
+- To update the theme `codex`, `editorial` or `terminal` in an existing site, work as the account that runs Sakka. Run the new version's `sakka init` in an empty folder. If you made card or section styles for the theme in the admin, open the theme's `theme.toml` in your site. Copy each block from a line that starts with `# >>> sakka-` to the matching `# <<< sakka-` line, once, to the end of the same file in the new folder. Then copy the new files over the old ones, for example with `cp -R NEW_FOLDER/themes/codex/. SITE_FOLDER/themes/codex/`, and build the site again. Keep the other files in the theme's folder, such as uploaded fonts. The copy replaces your other changes to the theme's own files. Values set in the theme editor stay.
 - A cover image in an imported post bundle must be in the media library before the import.
 
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
+
+- - -
+## 1.0.0-rc.31 - 2027-01-01
+#### Features
+- (**media**) say at start that video previews are off - (7334a5c) - 0xdev
+- (**web**) say when another user is signed in - (f8097b1) - 0xdev
+- accept GitHub's result as the release check - (5ba5815) - 0xdev
+#### Bug Fixes
+- (**api**) end the queue's event stream when the server stops - (13ddaa6) - 0xdev
+- (**build**) keep root's terminal from the hooks of another account - (9f73433) - 0xdev
+- (**cli**) name the lock file that cannot be opened - (ac9065a) - 0xdev
+- (**cli**) run root's commands as the account of the site - (9d098ce) - 0xdev
+- (**cli**) refuse links in the places that init writes to - (18a5673) - 0xdev
+- (**cli**) write a site name with quotes as valid TOML - (f0ce597) - 0xdev
+- (**cli**) keep the files of a site when init runs again - (cd52cae) - 0xdev
+- (**config**) save sakka.toml again when it is a pipe or a device - (99f2c61) - 0xdev
+- (**config**) keep root from following links of other accounts - (4142508) - 0xdev
+- (**config**) close .secrets.toml to other accounts - (f6a715e) - 0xdev
+- (**config**) keep a secret typed into sakka.toml when its save fails - (828ccfb) - 0xdev
+- (**db**) queue the remaining records of a site build - (d80f575) - 0xdev
+- (**db**) close the SQLite databases to other accounts - (4ce16ad) - 0xdev
+- (**db**) queue the writes of a site build - (c665228) - 0xdev
+- (**db**) queue content writes with the other SQLite writers - (a50089c) - 0xdev
+- (**deploy**) accept -e sakka_skip_runtime=false - (c1c51d7) - 0xdev
+- (**deploy**) leave Sakka stopped on a server that got no token - (69eb808) - 0xdev
+- (**deploy**) close the site folder to other accounts on the server - (83ce597) - 0xdev
+- (**deploy**) show a new API token before Sakka starts again - (abff46b) - 0xdev
+- (**deploy**) let open requests finish when the container stops - (82ea8c4) - 0xdev
+- (**deploy**) leave the site to the container's user on later runs - (6e6f478) - 0xdev
+- (**deploy**) give Podman user IDs for the Sakka container - (fdc8ec3) - 0xdev
+- (**engine**) make room for 4096 connections on systemd's file limit - (2b0507f) - 0xdev
+- (**web**) let "Try again" ask again after signing in - (b195498) - 0xdev
+- (**web**) remove unsaved notes and wiki text at sign-out - (e944712) - 0xdev
+- (**web**) name the page's user in every request - (fd7a541) - 0xdev
+- (**web**) fetch the queue again when its event stream is back - (1f3e93b) - 0xdev
+- (**web**) open the queue's event stream again after an error answer - (4a62306) - 0xdev
+- leave links into private spaces out of public pages and exports - (905d10c) - 0xdev
+- accept only the known database beside GitHub's checks - (615657b) - 0xdev
+- examine the variables and containers of GitHub's checks too - (4e51edd) - 0xdev
+- put back the files a local release check changed - (0c7a3e1) - 0xdev
+#### Documentation
+- (**changelog**) correct the upgrade note on readable secrets - (cdf0799) - 0xdev
+- give the readable site folder its own upgrade note - (a779407) - 0xdev
+#### Tests
+- (**api**) fail the crash tests when the author stops saving - (d414551) - 0xdev
+- (**api**) save every post before the delete of the crash tests - (0f0a949) - 0xdev
+- (**auth**) let the sign-in provider of the tests read the whole request - (bef31de) - 0xdev
+- (**builder**) accept custom CSS that is written before the first poll - (ea34c77) - 0xdev
+- (**deploy**) cover how the role makes and replaces the API token - (ccd0d3a) - 0xdev
+- (**deploy**) check that Podman keeps its range of user IDs - (2124a5b) - 0xdev
+- (**deploy**) let the Ansible role's Molecule test start - (9c20141) - 0xdev
+- (**media**) fail when a video tool starts outside an upload - (b2203db) - 0xdev
+- (**web**) open the preview before checking its stored copy - (8f0eddd) - 0xdev
+- (**web**) choose files only when the Media page takes them - (75c06aa) - 0xdev
+- run the s3 tests apart from the other binary tests - (eb9ca8b) - 0xdev
+#### Continuous Integration
+- retry a stalled download and find every s3 test - (9ac41ad) - 0xdev
+- split the longest Windows job and make its downloads safer - (c673e69) - 0xdev
+#### Refactoring
+- (**content**) move the reading of space settings out of the graph - (39772d6) - 0xdev
+- (**engine**) wait for the stop signal in one way - (db097a7) - 0xdev
+- (**engine**) name the stop signal after what it does - (12d648b) - 0xdev
+#### Miscellaneous Chores
+- merge 1.0.0-rc.30 into the next release - (11d9dda) - 0xdev
+#### Style
+- (**themes**) join two rules for the post body - (993c4de) - 0xdev
 
 - - -
 ## 1.0.0-rc.30 - 2027-01-01

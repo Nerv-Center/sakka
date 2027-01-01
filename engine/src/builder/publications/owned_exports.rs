@@ -2,7 +2,10 @@
 //! files are conflicts, and a retry never consults mutable authoring drafts.
 //! A document that links to content the build left out is exported as
 //! published: the export carries that content's reference with its
-//! stored address, so a restore brings back the document the site had.
+//! stored address, so a restore brings back the document the site had. Links
+//! into private spaces are already taken out of the documents (see
+//! [`sakka_content::navigation::private_links`]); a restore does not bring
+//! them back.
 use anyhow::{Context, Result, ensure};
 use sakka_content::navigation::{
     ContentKey, Destination, LinkDestination, SpaceSelector,

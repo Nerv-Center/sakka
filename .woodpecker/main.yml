@@ -15,13 +15,14 @@
 #                       binary builds side by side; then the wait for the
 #                       PostgreSQL workflow; then sign; then release beside the
 #                       upload of tools built from source
-#   Local only:         the binaries' unit tests on both backends, sakka-media's
+#   Not on Codeberg:    the binaries' unit tests on both backends, sakka-media's
 #                       tests and clippy run with its s3 feature, and the browser
-#                       tests run in `just check release` from ci/release-check.yml,
-#                       which Woodpecker never reads. A clone with the hook of
+#                       tests are in ci/release-check.yml, which Woodpecker
+#                       never reads. GitHub runs all of these for main and
+#                       every release branch, and `just check release local` runs them on a
+#                       developer's machine. A clone with the hook of
 #                       `just install hooks` pushes main only after a passed
-#                       local check of its tree. GitHub runs all of these for
-#                       every pushed branch.
+#                       release check of its tree.
 #   Manual, RELEASE_TAG: complete an existing version's image.
 #   Manual, COMPILE_CACHE=refresh or check: every tag step that neither signs
 #                       nor publishes, to fill the compile cache or to check
@@ -262,7 +263,7 @@ steps:
   # the host's release directory as well as its target's, and the other build
   # would wait for that lock. test-engine uses the default target/ and
   # scripts/_tinymist.py sets its own directory under target/tools/.
-  # `just check release` runs every step in one workspace, where the
+  # `just check release local` runs every step in one workspace, where the
   # PostgreSQL steps use target/postgres and target/postgres-database.
 
   build-amd64:

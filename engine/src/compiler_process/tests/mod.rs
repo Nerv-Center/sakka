@@ -64,9 +64,23 @@ const RASTER_CALLS: &[&str] = &[
     "usvg::Tree::from_",
 ];
 
+/// What starts a video tool outside the worker: the library's functions that
+/// run one, and the names of the tools.
+const VIDEO_CALLS: &[&str] = &[
+    "extract_thumbnail(",
+    "transcode(",
+    "video::probe(",
+    "video::is_available(",
+    "video::is_probe_available(",
+    "video::can_transcode(",
+    "use baitai_media::video",
+    "\"ffmpeg\"",
+    "\"ffprobe\"",
+];
+
 #[test]
 fn the_scan_finds_a_call_outside_the_worker() {
-    for call in RASTER_CALLS {
+    for call in RASTER_CALLS.iter().chain(VIDEO_CALLS) {
         let dir = tempfile::tempdir().unwrap();
         let source = format!("fn f() {{ let _ = {call}d); }}\n");
         for relative in [
@@ -90,7 +104,7 @@ fn the_scan_finds_a_call_outside_the_worker() {
         )
         .unwrap();
         assert_eq!(
-            unconfined_calls(dir.path(), RASTER_CALLS),
+            unconfined_calls(dir.path(), &[call]),
             vec!["api/x.rs".to_string()],
             "{call}"
         );
@@ -129,5 +143,18 @@ fn raster_decodes_exist_only_in_the_confined_worker() {
         unconfined_calls(&root, RASTER_CALLS),
         Vec::<String>::new(),
         "raster decode outside the confined worker"
+    );
+}
+
+/// `ffmpeg` and `ffprobe` parse a file that someone uploaded. An upload's
+/// follow-up work starts them only after `local_video_tools_allowed`, and a
+/// start anywhere else would bypass that check.
+#[test]
+fn video_tools_start_only_in_the_follow_up_of_an_upload() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    assert_eq!(
+        unconfined_calls(&root, VIDEO_CALLS),
+        vec!["api/media/upload/followup.rs".to_string()],
+        "files that start a video tool"
     );
 }

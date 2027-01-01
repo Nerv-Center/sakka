@@ -150,15 +150,45 @@ Do not remove `.sakka-maintenance.lock` while a server or maintenance command ru
 
 Requires: the Rust toolchain in `rust-toolchain.toml`, Python 3.11+, Node.js ^22.22.2, ^24.15.0, or >=26, and [`just`](https://just.systems/) (task runner).
 
+### Releases
+
+GitHub runs every release check for each `release/` branch pushed to Codeberg
+(`.github/workflows/tests.yml`). `just check release` accepts that result for
+the checked-out commit when it is complete: every job passed, each check ran
+once, and no earlier attempt failed. The pre-push hook refuses a push of `main`
+or of a release tag to Codeberg unless the check passed for the pushed tree.
+
+Make releases in a clone without linked worktrees, with the hook active
+(`just install hooks`). `just bump` and `just check release` refuse to run
+elsewhere. While the clone has a tag that is not published, do not switch it to
+a commit without `.githooks/pre-push`: no hook would check a push from there.
+
+1. `git fetch codeberg`. On a branch `release/X` that contains `codeberg/main`,
+   run `just bump auto --pre "rc.*"` for a prerelease or `just bump` for a stable
+   version. It writes the version and the changelog, commits them and adds the
+   tag.
+2. `git push codeberg release/X`, without the tag.
+3. When GitHub is done, run `just check release`.
+4. `just push <version>` publishes the tag and moves `main` to its commit. The
+   tag starts the signed release on Codeberg.
+5. `git switch main`, then `git merge --ff-only release/X`.
+
+If the check fails, delete the local tag, fix the cause on `release/X` and start
+again at step 1. The same version can be made again. Do the same with a merge of
+`codeberg/main` if step 4 is refused because `main` has moved. If a job failed
+without a cause in the code, such as a lost machine, GitHub's result for that
+commit stays refused: make the version again, or run `just check release local`.
+
+If the release fixes a security problem that is not public yet, leave out step 2
+and run `just check release local` in step 3. Pushing the branch would publish
+the fix before the release.
+
 ### Local release checks
 
-`just check release` runs the validation steps of the Woodpecker workflows and
-the steps that run only locally (`ci/release-check.yml`: the server test groups
-on SQLite and PostgreSQL, the editor browser specs and the full Chromium suite),
-both Linux binary builds, offline Tinymist and container assembly. The pre-push
-hook refuses a push of main unless this check passed for the pushed tree.
-Cocogitto requires
-this check after updating version metadata and before creating its commit/tag.
+`just check release local` runs the validation steps of the Woodpecker workflows
+and those of `ci/release-check.yml` (the server test groups on SQLite and
+PostgreSQL, the editor browser specs and the full Chromium suite), both Linux
+binary builds, offline Tinymist and container assembly on this machine.
 Signing and publication run only in hosted CI. Build and test warnings fail;
 tests that deliberately produce a warning must intercept and assert it.
 The existing dependency-advisory exceptions and browser-console policy apply.
@@ -194,8 +224,9 @@ Stage intended new files before running the check. It snapshots current tracked
 files and staged additions without modifying the real index, excludes other
 untracked files, and rejects inputs changed during validation. Logs and a result
 record are retained under `.superpowers/local-release-checks/`. A missing,
-skipped or empty required check fails validation. Use `just bump` to create the
-release, then `just push` when ready to publish.
+skipped or empty required check fails validation. A run that changes
+tracked files in `cache/source` fails too; they are put back, and the difference
+is kept as `changed-files.patch` with the logs.
 
 ### Web commands
 
@@ -321,8 +352,8 @@ podman build -t sakka .
 # Build with image and video conversion tools
 podman build -t sakka --build-arg MEDIA_TOOLS=true .
 
-# Run (mount your site directory)
-podman run -v ./mysite:/site:Z -p 4444:4444 sakka
+# Run (mount your site directory). When it stops, open requests get up to 35 seconds.
+podman run --stop-timeout 40 -v ./mysite:/site:Z -p 4444:4444 sakka
 ```
 
 Build args: `TARGETARCH` (`amd64` or `arm64`, detected for native builds) and

@@ -5,6 +5,7 @@ mod cli_build;
 pub(crate) use cli_build::build as build_cli;
 #[cfg(feature = "serve")]
 mod enrichment;
+mod hooks;
 #[cfg(feature = "serve")]
 mod jobs;
 mod markup;
@@ -17,6 +18,8 @@ mod queue;
 #[cfg(feature = "serve")]
 mod rebuild_on_change;
 mod render;
+
+use sakka_content::navigation::private_links;
 
 /// The theme every site starts from, which the others can inherit, by the name
 /// of its folder.
@@ -75,6 +78,10 @@ pub struct BuildReport {
     /// Addresses of left-out content that published menus, buttons or links
     /// pointed at; those links were dropped from the site.
     pub links_to_left_out: Vec<String>,
+    /// Links in public menus, pages, Portals and sidebars that were left out
+    /// of the site because they lead into a private space, and lists there
+    /// whose posts were left out because they are in one.
+    pub links_to_private_spaces: Vec<private_links::PrivateSpaceLink>,
 }
 
 impl BuildReport {
@@ -113,6 +120,36 @@ impl BuildReport {
             ));
         }
         (!parts.is_empty()).then(|| parts.join("; "))
+    }
+
+    /// One line for the log naming the links and post lists that lead into a
+    /// private space: the count, and the first ones with their documents. A
+    /// list that also picks public posts stays on the site with those.
+    pub fn private_links_summary(&self) -> Option<String> {
+        let count = self.links_to_private_spaces.len();
+        let (subject, action) = match count {
+            0 => return None,
+            1 => (
+                "link or post list leads into a private space; that part is",
+                "Remove it or make the space public.",
+            ),
+            _ => (
+                "links or post lists lead into private spaces; those parts are",
+                "Remove them or make the spaces public.",
+            ),
+        };
+        Some(format!(
+            "{count} {subject} not on the site: {}. {action}",
+            private_links::named(&self.links_to_private_spaces)
+        ))
+    }
+
+    /// The lines a server or a command line build prints about content and
+    /// links that are not on the site.
+    pub fn summaries(&self) -> impl Iterator<Item = String> {
+        self.left_out_summary()
+            .into_iter()
+            .chain(self.private_links_summary())
     }
 }
 

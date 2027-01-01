@@ -527,7 +527,7 @@ pub async fn update(
             && sakka_db::publications::posts::released_in(&mut tx, &location, &previous)
                 .await
                 .map_err(managed::record_write_error)?;
-        let was_refused = refused_schedule_at(&mut *tx, &location)
+        let was_refused = refused_schedule_at(&mut **tx, &location)
             .await?
             .refuses(&location, previous.publish_at.as_deref());
         let final_path = if new_slug != slug {
@@ -587,7 +587,7 @@ pub async fn update(
         // edit that ends the block publishes it, as turning the draft off does.
         let is_publishing = !fm.draft
             && (previous.draft || was_refused)
-            && !refused_schedule_at(&mut *tx, &saved_at)
+            && !refused_schedule_at(&mut **tx, &saved_at)
                 .await?
                 .refuses(&saved_at, fm.publish_at.as_deref());
         if is_publishing {

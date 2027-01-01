@@ -280,7 +280,7 @@ async fn a_menu_edit_published_while_a_link_target_is_left_out_is_exported_and_r
         &["news".to_owned()],
     )
     .expect("the exports read back");
-    sakka_db::space_exports::restore::restore(&pool, &snapshots)
+    sakka_db::space_exports::restore::restore(&pool, snapshots)
         .await
         .expect("the exports restore");
     let restored: String =

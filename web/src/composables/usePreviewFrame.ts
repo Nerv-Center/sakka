@@ -1,6 +1,7 @@
 import { ref, computed, onScopeDispose, type Ref, type ComputedRef } from 'vue'
 import { StorePreviewResponse as StorePreviewResponseSchema } from '@/api/generated'
 import { validateResponse } from '@/api/validate'
+import { apiFetch } from '@/api/http-request'
 import type { StorePreviewResponse } from '@/api/types'
 import { registerPreviewFrame, forgetPreviewFrame, previewBridgeScript } from './previewBridge'
 
@@ -145,8 +146,8 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
     return navigate(async (signal, channel) => {
       const prepared = typeof doc === 'function' ? await doc(signal) : doc
       signal.throwIfAborted()
-      const res = await fetch('/api/preview/html', {
-        method: 'POST', credentials: 'include',
+      const res = await apiFetch('/preview/html', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ html: buildPreviewDoc(prepared, channel), theme: prepared.theme }), signal,
       })

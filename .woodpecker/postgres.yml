@@ -1,7 +1,7 @@
 # Sakka CI — the PostgreSQL backend tests: all of sakka-db, and the engine's
 # tests outside its binaries, against a PostgreSQL server. The binaries' unit
-# tests on PostgreSQL run in `just check release` (ci/release-check.yml) and on
-# GitHub (.github/workflows/tests.yml).
+# tests on PostgreSQL are in ci/release-check.yml, which GitHub
+# (.github/workflows/tests.yml) and `just check release local` run.
 #
 # This workflow runs beside main.yml in the same pipeline, with its own
 # workspace, its own build and its own 60-minute limit on Codeberg. On a tag,
@@ -47,8 +47,8 @@ services:
 # The two test steps run side by side: test-engine-postgres builds every engine
 # test and runs those outside the binaries; test-database-postgres builds and
 # runs the sakka-db tests. Each has its own Cargo target directory, because two
-# builds in one directory wait for each other's lock. `just check release` runs
-# this workflow, main.yml and ci/release-check.yml in one workspace, where
+# builds in one directory wait for each other's lock. `just check release local`
+# runs this workflow, main.yml and ci/release-check.yml in one workspace, where
 # test-engine builds other features in the default target/; in a shared
 # directory each build would replace the other's artifacts,
 # target/debug/examples/compiler_probe among them.

@@ -7,6 +7,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { typstLanguage } from '@/editor/typstHighlight'
 import { typstAutocomplete } from '@/editor/typstAutocomplete'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { getLibModule, updateLibModule } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -27,6 +28,7 @@ const editorRef = ref<HTMLDivElement | null>(null)
 const editorView = shallowRef<EditorView | null>(null)
 
 const isDirty = computed(() => content.value !== originalContent.value)
+reportUnsavedWork(() => isDirty.value)
 
 function parseExportsClient(source: string): string[] {
   return source.split('\n')

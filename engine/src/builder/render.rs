@@ -6,6 +6,7 @@ use crate::builder::ThemeExclusion;
 use crate::builder::assets::copy_content_assets;
 use crate::builder::assets::copy_theme_static_assets;
 use crate::builder::assets::minify_static_assets;
+use crate::builder::hooks::run_hooks;
 use crate::builder::markup::extract_wikilink_targets;
 use crate::builder::markup::finalize_card_videos;
 use crate::builder::markup::generate_search_index;
@@ -32,6 +33,7 @@ use sakka_content::render::library_media::{LibraryFacts, MediaAddresses, apply_t
 use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
+use sakka_content::sidebar_document::SidebarTarget;
 use std::path::Path;
 mod owned_pages;
 mod portals;
@@ -153,6 +155,15 @@ pub(super) fn render_with_portals(
     if let Some(owned) = owned {
         graph.set_owned_snapshots(owned)?;
     }
+
+    // The documents above are exported, so their links into private spaces are
+    // already taken out. Rendering leaves out those of the others.
+    let mut links_to_private_spaces = graph.links_to_private_spaces().to_vec();
+    links_to_private_spaces.extend(graph.private_links_in(
+        home,
+        home.space.as_deref(),
+        "home page",
+    )?);
 
     // Resolve per-space media base URLs. Spaces with a configured backend_name
     // use that backend's public_url; others fall back to the site default.
@@ -375,6 +386,7 @@ pub(super) fn render_with_portals(
 
     println!("Loading templates...");
     let mut page_themes = Vec::new();
+    let mut pages_of_private_spaces = std::collections::HashMap::new();
     for page in standalone_pages
         .iter()
         .filter(|page| page.mode == "sections")
@@ -382,9 +394,35 @@ pub(super) fn render_with_portals(
         let document: sakka_content::page_document::PageDocument =
             serde_json::from_str(&page.body)?;
         document.validate(&page.slug)?;
+        links_to_private_spaces.extend(graph.private_links_in(
+            &document,
+            document.space.as_deref(),
+            &format!("page {}", page.slug),
+        )?);
+        if let Some(space) = document.space
+            && graph.published_destinations().private().has_space(&space)
+        {
+            pages_of_private_spaces.insert(page.slug.as_str(), space);
+        }
         if let Some(theme) = document.theme {
             page_themes.push(theme);
         }
+    }
+    for sidebar in shared_sidebars.snapshots() {
+        // "This space" is the space of the page the sidebar is on.
+        let space = sidebar
+            .draft
+            .targets
+            .iter()
+            .find_map(|target| match target {
+                SidebarTarget::Page { slug } => pages_of_private_spaces.get(slug.as_str()),
+                SidebarTarget::Space { .. } => None,
+            });
+        links_to_private_spaces.extend(graph.private_links_in(
+            &sidebar.draft.document,
+            space.map(String::as_str),
+            &format!("sidebar {}", sidebar.slug),
+        )?);
     }
     let mut theme_names = graph.unique_themes();
     for theme in &page_themes {
@@ -810,6 +848,7 @@ pub(super) fn render_with_portals(
         invalid_addresses: graph.invalid_addresses().to_vec(),
         // Read after rendering: pages record the links they dropped.
         links_to_left_out: graph.links_to_left_out(),
+        links_to_private_spaces,
     };
 
     Ok((report, graph.public_owned_snapshots()))
@@ -836,43 +875,6 @@ fn apply_library_media(
         let html = apply_to_html(&original, addresses, facts);
         if html != original {
             std::fs::write(entry.path(), html)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn run_hooks(
-    hooks: &[String],
-    label: &str,
-    project_dir: &Path,
-    output_dir: &Path,
-) -> Result<()> {
-    if hooks.is_empty() {
-        return Ok(());
-    }
-    let output_dir = crate::builder::pipeline::tool_path(output_dir)?;
-    for cmd in hooks {
-        println!("  [{}] {}", label, cmd);
-        #[cfg(windows)]
-        let status = {
-            use std::os::windows::process::CommandExt;
-            // cmd.exe parses a shell command, not a normal Windows argv item.
-            // Ordinary argument escaping changes embedded quotes into literals.
-            std::process::Command::new("cmd")
-                .raw_arg(format!("/D /S /C \"{cmd}\""))
-                .current_dir(project_dir)
-                .env("SAKKA_OUTPUT_DIR", &output_dir)
-                .status()
-        };
-        #[cfg(not(windows))]
-        let status = std::process::Command::new("sh")
-            .args(["-c", cmd])
-            .current_dir(project_dir)
-            .env("SAKKA_OUTPUT_DIR", &output_dir)
-            .status();
-        let status = status.with_context(|| format!("{} hook failed to start: {}", label, cmd))?;
-        if !status.success() {
-            anyhow::bail!("{} hook exited with {}: {}", label, status, cmd);
         }
     }
     Ok(())

@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Answers every token request with `access_token`, once the whole form is
+/// read. A connection that closes with unread data can lose the answer, most
+/// often on Windows.
+pub(super) fn token_endpoint(access_token: &'static str) -> axum::routing::MethodRouter {
+    post(move |_form: axum::body::Bytes| async move {
+        Json(serde_json::json!({ "access_token": access_token }))
+    })
+}
+
 pub(super) async fn provider_app(
     username: &str,
     subject: &str,
@@ -23,10 +32,7 @@ pub(super) async fn provider_app(
         axum::serve(
             listener,
             Router::new()
-                .route(
-                    "/token",
-                    post(|| async { Json(serde_json::json!({"access_token": "synthetic"})) }),
-                )
+                .route("/token", token_endpoint("synthetic"))
                 .route(
                     "/userinfo",
                     get(move || {

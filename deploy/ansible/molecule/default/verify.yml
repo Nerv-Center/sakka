@@ -32,6 +32,43 @@
         cmd: "grep -Fx 'trusted_proxies = [\"{{ sakka_network_gateway }}\"]' {{ sakka_state_dir }}/site/sakka.toml"
       changed_when: false
 
+    # With root as the owner Sakka could not write until its next restart.
+    - name: Read the owners of the site
+      ansible.builtin.stat:
+        path: "{{ sakka_state_dir }}{{ item }}"
+      loop: [/site, /site/sakka.toml, ""]
+      register: site_files
+
+    - name: Assert the site still belongs to the container's user
+      ansible.builtin.assert:
+        that: item.stat.uid == 12345
+        fail_msg: "{{ item.stat.path }} belongs to {{ item.stat.uid }}"
+      loop: "{{ site_files.results[:2] }}"
+      loop_control:
+        label: "{{ item.stat.path }}"
+
+    - name: Assert no other account can read or replace the site
+      ansible.builtin.assert:
+        that:
+          - site_files.results[0].stat.mode == "0700"
+          - site_files.results[2].stat.uid == 0
+          - site_files.results[2].stat.mode == "0755"
+        fail_msg: "{{ site_files.results | map(attribute='stat') | map(attribute='mode') | list }}"
+
+    - name: Podman keeps its range of user IDs and gets one of group IDs
+      ansible.builtin.command:
+        argv: [grep, "^containers:", "{{ item.file }}"]
+      loop:
+        - file: /etc/subuid
+          range: containers:500000:100000
+        - file: /etc/subgid
+          range: containers:2147483647:2147483648
+      loop_control:
+        label: "{{ item.file }}"
+      register: id_ranges
+      changed_when: false
+      failed_when: id_ranges.stdout != item.range
+
     - name: Quadlet unit file exists
       ansible.builtin.stat:
         path: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
@@ -58,6 +95,11 @@
           - quadlet_units.stdout is search('--opt[ =]isolate=strict')
           - quadlet_units.stdout is search('--network[ =]sakka ')
           - "'Requires=sakka-network.service' in quadlet_units.stdout"
+        fail_msg: "{{ quadlet_units.stdout }}"
+
+    - name: Assert open requests get time to finish when the container stops
+      ansible.builtin.assert:
+        that: quadlet_units.stdout is search('--stop-timeout[ =]40 ')
         fail_msg: "{{ quadlet_units.stdout }}"
 
     - name: Caddyfile validates against caddy itself
