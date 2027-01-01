@@ -5819,7 +5819,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "sakka"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5895,7 +5895,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-analytics"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "proptest",
  "serde",
@@ -5903,7 +5903,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-auth"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "bs58",
  "hmac 0.13.0",
@@ -5917,7 +5917,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-content"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -5951,7 +5951,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-css"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "criterion",
  "cssparser",
@@ -5963,7 +5963,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-db"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "anyhow",
  "baitai-types",
@@ -5991,7 +5991,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-editor-syntax"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "criterion",
  "serde",
@@ -6002,7 +6002,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-git"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "anyhow",
  "git2",
@@ -6015,7 +6015,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-media"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6036,7 +6036,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-post-file"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "sakka-source",
  "serde_json",
@@ -6045,7 +6045,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-source"
-version = "1.0.0-rc.29"
+version = "1.0.0-rc.30"
 dependencies = [
  "anyhow",
  "jiff",
