@@ -100,14 +100,27 @@ unwrap_used                     = "warn"
 [profile.dev]
 debug = "line-tables-only"
 
-# Argon2 password hashing and SQLite, which runs the migrations of every test
-# database, do most of the work in the engine tests. Unoptimized, one Argon2
-# hash took about 0.4 s. The other dependencies stay unoptimized, so they
-# build as quickly as before.
+# Optimize the expensive dependencies used by tests. One unoptimized
+# Argon2 hash took about 0.4 s. SQLite migrates every test database.
 [profile.dev.package.argon2]
 opt-level = 3
 
 [profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+# Social cards rasterize a 1200x630 image and encode it as PNG.
+# Publication also writes Brotli and gzip copies of each eligible file.
+# zlib-rs backs both PNG compression and gzip in the server build.
+[profile.dev.package.brotli]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.zlib-rs]
 opt-level = 3
 
 [profile.release]
