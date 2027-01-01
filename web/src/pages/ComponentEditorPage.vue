@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getComponentConfig, updateComponentConfig } from '@/api/client'
 import type { ComponentConfigState, ComponentSource } from '@/api/client'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
@@ -36,6 +37,7 @@ const isDirty = computed(() =>
   pendingResets.value.size > 0
   || JSON.stringify(config.value) !== JSON.stringify(originalConfig.value)
 )
+reportUnsavedWork(() => isDirty.value)
 const fixtureUrl = computed(() => `/api/components/${componentName}/fixture`)
 const componentLabel = computed(() =>
   componentName.charAt(0).toUpperCase() + componentName.slice(1)

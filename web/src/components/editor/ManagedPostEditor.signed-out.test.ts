@@ -26,7 +26,7 @@ async function mountPost() {
   const storage = memoryStorage()
   hoisted.storage = () => storage
   vi.stubGlobal('open', vi.fn())
-  const mounted = await mountEditor(saved(), undefined, ['SignedOutDialog', 'SourceDiff'])
+  const mounted = await mountEditor(saved(), undefined, ['SignedOutDialog', 'SignedInAccounts', 'SourceDiff'])
   vi.useFakeTimers()
   return { ...mounted, storage }
 }
@@ -95,7 +95,7 @@ it('downloads the post file in this tab, with a changed setting in its front mat
   const flights = answers('signed_out')
   hoisted.storage = () => memoryStorage()
   const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: fileDocument(), sourceHash: 'source' }),
-    ['SignedOutDialog', 'SourceDiff'])
+    ['SignedOutDialog', 'SignedInAccounts', 'SourceDiff'])
   vi.useFakeTimers()
   owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
   expect(flights).toHaveLength(1)
@@ -119,7 +119,7 @@ it('runs one download at a time: Download is disabled until the file is saved', 
   answers('signed_out')
   hoisted.storage = () => memoryStorage()
   const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: fileDocument(), sourceHash: 'source' }),
-    ['SignedOutDialog', 'SourceDiff'])
+    ['SignedOutDialog', 'SignedInAccounts', 'SourceDiff'])
   vi.useFakeTimers()
   owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
   const download = () => dialog(wrapper).findAll('button').find(button => button.text() === 'Download')!
@@ -142,7 +142,7 @@ it('downloads the body alone, and logs why, when the post file cannot be built',
   // The server refuses front matter without a date, so no post file can be built from it.
   const undated = { ...fileDocument(), frontmatter: { raw: '---\ntitle = "Harbour notes"\n---', bodySeparator: '\n' } }
   const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: undated, sourceHash: 'source' }),
-    ['SignedOutDialog', 'SourceDiff'])
+    ['SignedOutDialog', 'SignedInAccounts', 'SourceDiff'])
   vi.useFakeTimers()
   owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
   await click(wrapper, '.signed-out-dialog button', 'Download')
@@ -159,7 +159,7 @@ it('says the download has the text only after such a download, until the dialog 
   hoisted.storage = () => memoryStorage()
   const undated = { ...fileDocument(), frontmatter: { raw: '---\ntitle = "Harbour notes"\n---', bodySeparator: '\n' } }
   const { wrapper, owner } = await mountEditor(undefined, markRaw({ location: { space: 'blog', category: 'journal', slug: 'harbour-notes' }, document: undated, sourceHash: 'source' }),
-    ['SignedOutDialog', 'SourceDiff'])
+    ['SignedOutDialog', 'SignedInAccounts', 'SourceDiff'])
   vi.useFakeTimers()
   owner.editMetadata({ summary: 'Cod first, then herring.' }); await waitForAutomaticSave()
   expect(dialog(wrapper).find('.signed-out-note').exists()).toBe(false)

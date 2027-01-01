@@ -116,6 +116,18 @@ describe('an answer that says another user is signed in', () => {
     } finally { stop() }
   })
 
+  it.each([
+    ['a load', '/spaces', undefined, 'Not loaded. Another user was signed in.'],
+    ['a preview', '/posts/preview', 'POST', 'Not loaded. Another user was signed in.'],
+    ['a save', '/settings', 'PUT', 'Not saved. Another user was signed in.'],
+    ['a save of a note named preview', '/spaces/notes/general/posts/site-preview', 'PUT', 'Not saved. Another user was signed in.'],
+    ['a new entry', '/spaces', 'POST', 'Not saved. Another user was signed in.'],
+  ])('names what failed for %s, in words that stay true once the user is back', async (_name, path, method, message) => {
+    vi.stubGlobal('fetch', vi.fn(async () => changed()))
+    const stop = onUserChanged(() => {})
+    try { await expect(requestResponse(path, { method })).rejects.toThrow(message) } finally { stop() }
+  })
+
   it('stays with a page that registers its own user', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => changed()))
     const told = vi.fn(), stop = onUserChanged(told), page = expectSignedInUser('7'), keep = keepPageOpenWhenSignedOut()

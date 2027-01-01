@@ -107,7 +107,7 @@ function ext(name: string) { const i = name.lastIndexOf('.'); return i >= 0 ? na
 <template>
   <div class="media">
     <div class="media-bar">
-      <input v-model="search" class="media-search" type="text" :placeholder="t('kanri.panels.mediaPanel.searchPlaceholder')" data-testid="kanri-media-search" />
+      <input v-model="search" data-search class="media-search" type="text" :placeholder="t('kanri.panels.mediaPanel.searchPlaceholder')" data-testid="kanri-media-search" />
       <div class="media-count">{{ filtered.length }} {{ filtered.length === 1 ? t('kanri.panels.mediaPanel.file') : t('kanri.panels.mediaPanel.files') }}</div>
     </div>
 

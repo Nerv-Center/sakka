@@ -36,7 +36,7 @@ vi.mock('@/api/post-lists', () => ({ listEveryReadablePost: vi.fn(async () => []
 vi.mock('@/composables/useAuth', () => ({
   useAuth: () => ({
     user: ref({ role: 'admin', username: 'tester', display_name: null }),
-    checkFailedOnPage: ref(false), loadUser: vi.fn(), logout: vi.fn(),
+    checkFailedOnPage: ref(false), ensureLoaded: vi.fn(), logout: vi.fn(),
   }),
 }))
 vi.mock('@/composables/useAdminTheme', () => ({

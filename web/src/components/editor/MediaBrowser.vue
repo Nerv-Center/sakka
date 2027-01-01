@@ -189,6 +189,7 @@ function isSelected(name: string) {
     <div class="px-3 py-2 border-b border-admin-border shrink-0">
       <input
         v-model="search"
+        data-search
         type="text"
         :placeholder="t('editor.mediaBrowser.searchPlaceholder')"
         class="w-full px-2 py-1 text-xs rounded border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent"

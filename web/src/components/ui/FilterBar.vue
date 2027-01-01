@@ -119,6 +119,7 @@ const searchWrapClasses = computed(() => {
       />
       <input
         v-model="search"
+        data-search
         type="text"
         :data-testid="searchTestId"
         class="w-full rounded-md border-none ring-1 ring-admin-control-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent transition-all duration-250"

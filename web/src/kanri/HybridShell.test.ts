@@ -34,6 +34,12 @@ vi.mock('@/api/client', () => ({
   getMySpacePermission: vi.fn(),
 }))
 
+const otherUser = await vi.hoisted(async () => {
+  const { ref } = await import('vue')
+  return { windowClosed: ref(false), signedInNow: ref('unknown'), signIn: vi.fn(), readOnly: ref(false) }
+})
+vi.mock('@/composables/useOtherUser', () => ({ useOtherUser: () => otherUser, usePageReadOnly: () => otherUser.readOnly }))
+
 import HybridShell from './HybridShell.vue'
 import ShellMenuDrawer from './ShellMenuDrawer.vue'
 import { listSpaces, getMySpacePermission } from '@/api/client'
@@ -134,6 +140,25 @@ describe('Large space inventory', () => {
     await wrapper.get('[data-testid="picker-retry"]').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('[role="option"]')).toHaveLength(2)
+  })
+})
+
+describe('While another user is signed in', () => {
+  afterEach(() => { otherUser.windowClosed.value = otherUser.readOnly.value = false })
+
+  it('the head offers the sign-in once the window is closed, and the page can be read but not changed', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    const status = () => wrapper.find('[data-testid="other-user-status"]')
+    const page = wrapper.get('.kanri-surface > fieldset')
+    expect(status().exists()).toBe(false)
+    expect(page.attributes('disabled')).toBeUndefined()
+    otherUser.windowClosed.value = otherUser.readOnly.value = true
+    await flushPromises()
+    expect(status().exists()).toBe(true)
+    expect(page.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('fieldset .kanri-tabs, fieldset [data-testid="kanri-jump"]').exists()).toBe(false)
+    await status().get('button').trigger('click')
+    expect(otherUser.signIn).toHaveBeenCalledOnce()
   })
 })
 
@@ -487,6 +512,19 @@ describe('phone menu', () => {
     expect(lazy.findComponent(ShellMenuDrawer).exists()).toBe(true)
   })
 
+  it('shows the message about another user in place of the title on a phone, and next to it on a desktop', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    try {
+      otherUser.windowClosed.value = true
+      await flushPromises()
+      expect(wrapper.find('.kanri-ctx').exists()).toBe(true)
+      wrapper.unmount()
+      setWidth(true)
+      const phone = await mountShell('/admin/dashboard')
+      expect(phone.find('[data-testid="other-user-status"]').exists()).toBe(true)
+      expect(phone.find('.kanri-ctx').exists()).toBe(false)
+    } finally { otherUser.windowClosed.value = false }
+  })
 
   it('replaces the rail, area tabs and view strip with a menu button on a phone', async () => {
     setWidth(true)

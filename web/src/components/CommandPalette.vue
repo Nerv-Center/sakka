@@ -536,6 +536,7 @@ onMounted(() => {
       <input
         ref="inputRef"
         v-model="query"
+        data-search
         type="text"
         :placeholder="t('palette.searchPlaceholder')"
         class="flex-1 px-3 py-3.5 text-sm bg-transparent outline-none border-none"

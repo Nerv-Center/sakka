@@ -8,10 +8,10 @@ import { formatTime } from '../../utils/time-format'
 import { licenseName } from '../../data/licenses'
 import type { PostEditableMetadata } from '../../editor/visual/document-types'
 import ManagedEditorDialog from './ManagedEditorDialog.vue'
+import SignedInAccounts, { type Person } from './SignedInAccounts.vue'
 import SourceDiff from './SourceDiff.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 
-type Person = { name: string; username: string }
 /**
  * The post page signed out. `account` is the user the page was opened for; `other` is who is signed in now, when the
  * page knows. `before` is the text last saved (empty for a post never saved) and `after` the text in this tab;
@@ -28,10 +28,6 @@ const emit = defineEmits<{ close: []; signIn: []; download: [] }>()
 const { t, dateLocale } = usePostPageI18n()
 
 const title = computed(() => t(props.reason === 'user_changed' ? 'signedOutDialog.userChanged' : 'signedOutDialog.signedOut'))
-const people = computed(() => [
-  ...(props.reason === 'user_changed' && props.other ? [{ caption: t('signedOutDialog.signedInNow'), person: props.other, now: true }] : []),
-  { caption: t('signedOutDialog.signInAs'), person: props.account, now: false },
-])
 const changed = computed(() => changedWords(props.before, props.after))
 
 /**
@@ -88,12 +84,7 @@ async function copyText() {
       <div class="signed-out-title"><p v-if="unsaved" class="signed-out-eyebrow">{{ t('signedOutDialog.notSaved') }}</p><h2 :id="titleId">{{ title }}</h2></div>
     </template>
     <div class="signed-out-body">
-      <div class="signed-out-accounts">
-        <div v-for="row in people" :key="row.caption" class="signed-out-account" :class="{ now: row.now }">
-          <span class="face" aria-hidden="true">{{ row.person.name.charAt(0).toUpperCase() }}</span>
-          <div class="who"><div class="caption">{{ row.caption }}</div><div class="name">{{ row.person.name }}</div><div class="username">{{ t('signedOutDialog.username', { username: row.person.username }) }}</div></div>
-        </div>
-      </div>
+      <SignedInAccounts :now="reason === 'user_changed' ? other : null" :expected="account" />
       <template v-if="unsaved">
         <dl class="signed-out-figures">
           <div><dt>{{ t('signedOutDialog.notSaved') }}</dt><dd><template v-if="textChanged"><span class="added">{{ t('signedOutDialog.added', { n: changed.added }) }}</span><span v-if="changed.removed" class="removed">{{ t('signedOutDialog.removed', { n: changed.removed }) }}</span><span class="unit">{{ t('signedOutDialog.words', changed.added + changed.removed) }}</span></template><span v-if="changedSettings.length" class="settings-count" :class="{ next: textChanged }">{{ t('signedOutDialog.settings', { n: changedSettings.length }, changedSettings.length) }}</span></dd></div>
@@ -132,16 +123,6 @@ async function copyText() {
 .signed-out-title { flex: 1; min-width: 0; }
 .signed-out-eyebrow { margin: 1px 0 2px; color: var(--admin-danger-text); font: 600 10px/1.5 ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
 .signed-out-body { display: grid; gap: 14px; padding: 0 24px 4px; }
-.signed-out-accounts { overflow: hidden; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-bg); }
-.signed-out-account { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 14px; }
-.signed-out-account + .signed-out-account { border-top: 1px solid var(--admin-border); }
-.signed-out-account .face { display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid var(--admin-accent); border-radius: 50%; font: 600 16px/1 var(--admin-font-display); }
-.signed-out-account.now { background: var(--admin-surface); }
-.signed-out-account.now .face { border: 1px solid var(--admin-control-border); color: var(--admin-muted); }
-.signed-out-account .caption { color: var(--admin-muted); font-size: 11px; }
-.signed-out-account .name { font-weight: 600; overflow-wrap: anywhere; }
-.signed-out-account.now .name { font-weight: 500; }
-.signed-out-account .username { color: var(--admin-muted); font: 12px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
 .managed-dialog dl.signed-out-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 0; overflow: hidden; border: 1px solid var(--admin-border); border-radius: 6px; }
 .managed-dialog dl.signed-out-figures > div { display: block; padding: 10px 14px; }
 .managed-dialog dl.signed-out-figures > div + div { border-left: 1px solid var(--admin-border); }

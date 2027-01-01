@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import { useModalDialog } from '../../composables/useModalDialog'
-/** The `heading` slot replaces the title; it gets `titleId`, the id its own title must carry. */
-defineProps<{ title: string; closeLabel: string; wide?: boolean }>()
+/** The `heading` slot replaces the title; it gets `titleId`, the id its own title must carry. Without `closeLabel` there is no close button in the corner. */
+defineProps<{ title: string; closeLabel?: string; wide?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement | null>(null), titleId = useId()
 // Open while mounted; Escape closes it, a backdrop click does not.
@@ -10,7 +10,7 @@ useModalDialog(dialog, () => emit('close'), () => ({ closeOnBackdrop: false, ini
 </script>
 <template>
   <dialog ref="dialog" class="managed-dialog" :class="{ wide }" :aria-labelledby="titleId">
-    <div class="dialog-heading"><slot name="heading" :title-id="titleId"><h2 :id="titleId">{{ title }}</h2></slot><button type="button" class="close-button" :aria-label="closeLabel" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
+    <div class="dialog-heading"><slot name="heading" :title-id="titleId"><h2 :id="titleId">{{ title }}</h2></slot><button v-if="closeLabel" type="button" class="close-button" :aria-label="closeLabel" @click="emit('close')"><span class="i-carbon-close" aria-hidden="true"></span></button></div>
     <slot></slot>
   </dialog>
 </template>

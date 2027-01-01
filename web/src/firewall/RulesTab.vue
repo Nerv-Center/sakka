@@ -275,6 +275,7 @@ async function commitAdd() {
           <input
             ref="searchInputRef"
             v-model="searchQuery"
+            data-search
             type="text"
             data-testid="fw-rule-search"
             :placeholder="t('pages.firewallPage.rules.searchPlaceholder')"

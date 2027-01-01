@@ -32,6 +32,7 @@ import SettingsTab from '@/components/editor/SettingsTab.vue'
 import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
 import { usePostEditor } from './usePostEditor'
 import { useUiDates } from '@/composables/useUiDates'
+import { useOtherUser } from '@/composables/useOtherUser'
 
 const emit = defineEmits<{ missing: [message: string] }>()
 
@@ -171,6 +172,7 @@ const {
   lastSavedAt
 } = usePostEditor(message => { emit('missing', message) })
 const { relative } = useUiDates()
+const { blocked: otherUserSignedIn } = useOtherUser()
 </script>
 
 
@@ -336,7 +338,7 @@ const { relative } = useUiDates()
       :active-tab="activeTab"
       :attachments-count="attachmentsCount"
       :versions-count="historyEntries.length"
-      :can-save="canSave"
+      :can-save="canSave && !otherUserSignedIn"
       :missing-reason="missingReason"
       :is-dirty="isDirty"
       :save-state="saveState"

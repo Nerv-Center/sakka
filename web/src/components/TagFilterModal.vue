@@ -80,6 +80,7 @@ const hasSelections = computed(() =>
         <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-admin-muted text-sm pointer-events-none"></div>
         <input
           v-model="search"
+          data-search
           type="text"
           :placeholder="t('components.tagFilterModal.searchPlaceholder')"
           class="w-full pl-8 pr-3 py-1.5 text-xs rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
