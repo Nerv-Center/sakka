@@ -387,3 +387,25 @@ fn secrets_apply_to_named_backends() {
     assert_eq!(wasabi.access_key.as_deref(), Some("AKIA_TEST"));
     assert_eq!(wasabi.secret_key.as_deref(), Some("SECRET_TEST"));
 }
+
+/// An operator may have typed a secret into `sakka.toml`. The first save moves
+/// it, so it must not leave that file before the secrets file holds it.
+#[test]
+fn a_save_that_cannot_write_the_secrets_keeps_the_one_in_sakka_toml() {
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join("sakka.toml");
+    std::fs::write(
+        &path,
+        "title = \"Test\"\nbase_url = \"https://example.com\"\n[git]\ntoken = \"typed-token\"\n",
+    )
+    .unwrap();
+    let config = SiteConfig::load(project.path()).unwrap();
+    assert_eq!(config.git.token.as_deref(), Some("typed-token"));
+    // A file cannot take the place of a folder.
+    std::fs::create_dir(project.path().join(".secrets.toml")).unwrap();
+
+    assert!(config.save(project.path()).is_err());
+
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(kept.contains("typed-token"), "{kept}");
+}

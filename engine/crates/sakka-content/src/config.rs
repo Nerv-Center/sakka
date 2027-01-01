@@ -829,9 +829,9 @@ impl SiteConfig {
         }
 
         let toml_str = toml::to_string_pretty(&public_config)?;
-        std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
 
-        // Write secrets to .secrets.toml
+        // Write secrets to .secrets.toml first: `sakka.toml` may hold the only
+        // copy of one, and the write below removes it.
         let secrets_path = project_dir.join(".secrets.toml");
         if !secrets.is_empty() {
             let secrets_str = toml::to_string_pretty(&secrets)?;
@@ -839,6 +839,7 @@ impl SiteConfig {
         } else if secrets_path.exists() {
             std::fs::remove_file(&secrets_path)?;
         }
+        std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
 
         Ok(())
     }
