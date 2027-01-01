@@ -5,9 +5,10 @@
 GitHub runs every release check for each pushed release branch
 (.github/workflows/tests.yml). This reads the result of the commit's runs from
 GitHub's public API, without a token, and writes the record that the pre-push
-hook asks for. It accepts only a complete result: every job of the newest run
-passed, each release check ran once, and nothing failed before. It starts no
-check itself; `just check release local` runs them all on this machine.
+hook asks for. It accepts only a complete result: every job of one run passed,
+each release check ran once in it, and nothing failed in any other run or
+attempt. It starts no check itself; `just check release local` runs them all on
+this machine.
 
 The workflow comes from the commit it vouches for, so it is examined first:
 each check has to run with its own command in its own image, in a step and a
@@ -53,12 +54,18 @@ STEP_CONDITIONS = {
     'fetch-cargo': "steps.sources.outputs.cache-hit != 'true'",
 }
 JOB_CONDITIONS = {f"needs.changes.outputs.{output} == 'true'" for output in ('code', 'rust')}
+WORKFLOW_KEYS = {'name', 'on', 'permissions', 'concurrency', 'env', 'jobs'}
 JOB_KEYS = {'needs', 'if', 'strategy', 'runs-on', 'container', 'services', 'env', 'timeout-minutes', 'steps'}
 MATRIX_KEYS = {'step', 'include'}
 # Variables of the whole workflow. One such as PYTHONPATH could stop every check.
 VARIABLES = {'NASM_SHA256'}
 # --init starts a process that removes dead orphans from the process table.
 CONTAINER_OPTIONS = {None, '--init'}
+# The only service, beside the checks that name a database. A service starts
+# before the steps, and other settings could give it the checkout.
+SERVICE_KEYS = {'image', 'env', 'command', 'options'}
+SERVICE_OPTIONS = ('--health-cmd "pg_isready -U sakka -d sakka_test" '
+                   '--health-interval 2s --health-timeout 5s --health-retries 30')
 # These jobs only download. They test nothing, so a failed attempt hides nothing.
 DOWNLOADS = {'fetch-cargo', 'fetch-nasm'}
 LOCAL = 'Full check on this machine: just check release local'
@@ -79,15 +86,15 @@ def commands(workflow: dict) -> Iterator[tuple[str, dict, dict]]:
 
 
 def step_images(root: Path, commit: str) -> dict[str, str]:
-    """The image of each step of the release check, by the step's name."""
-    return {name: step['image'] for config in tree_workflows(root, commit).values()
-            for name, step in config['steps'].items()}
+    """The image of each step and service of the release check, by its name."""
+    return {name: item['image'] for config in tree_workflows(root, commit).values()
+            for name, item in (config['steps'] | config.get('services', {})).items()}
 
 
 def workflow_problems(workflow: dict, images: dict[str, str]) -> list[str]:
     """Where the workflow, loaded with BaseLoader, does not run a check or hides its failure."""
-    if 'defaults' in workflow or set(workflow.get('env', {})) - VARIABLES:
-        return ['the workflow sets defaults or unknown variables']
+    if set(workflow) - WORKFLOW_KEYS or set(workflow.get('env', {})) - VARIABLES:
+        return ['the workflow has settings or variables that are not known here']
     found = []
     for check, command in COMMANDS.items():
         runs = [(job, step) for run, job, step in commands(workflow) if run == command]
@@ -112,6 +119,12 @@ def workflow_problems(workflow: dict, images: dict[str, str]) -> list[str]:
         if ({key: value for key, value in container.items() if key != 'options'} != expected
                 or container.get('options') not in CONTAINER_OPTIONS or job['runs-on'] != 'ubuntu-24.04'):
             found.append(f'the job of {check} does not run on ubuntu-24.04 with the container {expected}')
+        services = dict(job.get('services', {}))
+        database = services.pop('postgres', None)
+        known = (set(database) <= SERVICE_KEYS and database['image'] == images['postgres']
+                 and database['options'].strip() == SERVICE_OPTIONS) if database else True
+        if services or not known or bool(database) != ('postgres' in check):
+            found.append(f'the job of {check} has other services than the database it needs')
         if job.get('if') not in JOB_CONDITIONS:
             found.append(f'the job of {check} has another condition than the changed files')
     return found
@@ -153,10 +166,10 @@ def accepted_run(commit: str, get: Callable[[str], Any]) -> dict:
             raise NotAccepted(f"GitHub is still running the tests: {run['html_url']}")
     # Only a release branch downloads the dependencies again. A later run of the
     # same commit on another branch skips that and would not be complete.
-    newest = max(runs, key=lambda run: (str(run['head_branch']).startswith('release/'), run['run_number']))
+    chosen = max(runs, key=lambda run: (str(run['head_branch']).startswith('release/'), run['run_number']))
     for run in runs:
         for attempt in range(1, run['run_attempt'] + 1):
-            last = run is newest and attempt == run['run_attempt']
+            last = run is chosen and attempt == run['run_attempt']
             jobs = listed(get(f"actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100"), 'jobs')
             for job in jobs:
                 passed = job['conclusion'] == 'success' or not last and (

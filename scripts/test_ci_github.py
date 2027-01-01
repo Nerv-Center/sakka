@@ -115,6 +115,14 @@ class GitHubActionsTests(unittest.TestCase):
             "another image": lambda w: w["jobs"]["check-rust"]["container"].update(image="example.org/quiet"),
             "a file put over Python": lambda w: w["jobs"]["check-rust"]["container"].update(volumes=["/bin/true:/usr/bin/python3"]),
             "options of the container": lambda w: w["jobs"]["check-rust"]["container"].update(options="--init --env A=b"),
+            # A service starts before the steps and can mount the checkout.
+            "a service": lambda w: w["jobs"]["check-rust"].update(services={"quiet": {"image": "example.org/quiet"}}),
+            "a service beside the database": lambda w: w["jobs"]["check-postgres"]["services"].update(quiet={"image": "postgres:16"}),
+            "another database image": lambda w: w["jobs"]["check-postgres"]["services"]["postgres"].update(image="example.org/quiet"),
+            "a folder in the database": lambda w: w["jobs"]["check-postgres"]["services"]["postgres"].update(volumes=["/home:/w"]),
+            "options of the database": lambda w: w["jobs"]["check-postgres"]["services"]["postgres"].update(options="-v /home:/w"),
+            "no database": lambda w: w["jobs"]["check-postgres"].pop("services"),
+            "an unknown key for the file": lambda w: w.update(Defaults={}),
             "no container": lambda w: w["jobs"]["check-rust"].pop("container"),
             "another machine": lambda w: w["jobs"]["check-rust"].update({"runs-on": "self-hosted"}),
         }

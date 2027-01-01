@@ -287,7 +287,6 @@ def run(repo: Path, config: dict) -> int:
                 lambda command, log: run_pipeline(command, source, log, 600, env), env)
             check_candidate(repo, tree, evidence / 'verify.tar')
             record['status'] = 'passed'
-            print('All release checks, Chromium tests and container runtime checks passed', flush=True)
         except Exception as error:
             record.update(status='failed', error=str(error))
             print(str(error), file=sys.stderr)
@@ -301,6 +300,8 @@ def run(repo: Path, config: dict) -> int:
                 code = code or 1
             record['exit_code'] = code
             result_file.write_text(json.dumps(record, indent=2))
+            if record['status'] == 'passed':
+                print('All release checks, Chromium tests and container runtime checks passed', flush=True)
         return code
 
 

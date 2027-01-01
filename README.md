@@ -161,7 +161,7 @@ or of a release tag to Codeberg unless the check passed for the pushed tree.
 Make releases in a clone without linked worktrees, with the hook active
 (`just install hooks`). `just bump` and `just check release` refuse to run
 elsewhere. While the clone has a tag that is not published, do not switch it to
-a commit from before November 2026: such a commit has no push hook.
+a commit without `.githooks/pre-push`: no hook would check a push from there.
 
 1. `git fetch codeberg`. On a branch `release/X` that contains `codeberg/main`,
    run `just bump auto --pre "rc.*"` for a prerelease or `just bump` for a stable
