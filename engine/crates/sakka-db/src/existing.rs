@@ -5,7 +5,7 @@ use std::path::Path;
 pub async fn connect(project: &Path) -> anyhow::Result<Pool> {
     #[cfg(feature = "sqlite")]
     {
-        let path = project.join(crate::DATABASE_FILE);
+        let path = project.join(crate::database_files::CONTENT);
         let meta = std::fs::symlink_metadata(&path)?;
         anyhow::ensure!(
             meta.is_file() && !meta.file_type().is_symlink(),

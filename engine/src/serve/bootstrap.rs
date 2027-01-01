@@ -23,8 +23,8 @@ async fn load_configuration(
     Ok((config, gate))
 }
 
-/// Earlier versions left the secrets file readable by every account. A file
-/// whose mode cannot be changed does not stop the start.
+/// Earlier versions left the secrets file and the databases readable by every
+/// account. A file whose mode cannot be changed does not stop the start.
 fn close_to_other_accounts(file: &std::path::Path) {
     if let Err(error) = sakka_content::private_file::restrict(file) {
         tracing::warn!(
@@ -173,6 +173,9 @@ pub fn run(
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
+        for file in db::database_files::paths(&project_dir) {
+            close_to_other_accounts(&file);
+        }
         // Database selection uses the fixed local path or DATABASE_URL, not
         // mutable project configuration that may require restoration.
         let (pool, upgrade) = db::init_with_upgrade_report(&project_dir).await?;

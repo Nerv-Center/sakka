@@ -6,6 +6,9 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+#[cfg(all(unix, feature = "serve", feature = "sqlite"))]
+mod private_files;
+
 fn sakka(directory: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_sakka"))
         .current_dir(directory)
