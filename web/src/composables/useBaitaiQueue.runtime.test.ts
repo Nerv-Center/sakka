@@ -62,6 +62,19 @@ describe('queue reconciliation', () => {
     FakeEvents.current.onopen?.()
     expect(queue.connected.value).toBe(true)
   })
+  it('fetches the queue again when a lost event stream is back', async () => {
+    await queue.initialLoad()
+    FakeEvents.current.onopen?.()
+    FakeEvents.current.onerror?.()
+    let fail!: (error: Error) => void
+    vi.mocked(listBaitaiJobs).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    await vi.advanceTimersByTimeAsync(15_000)
+    FakeEvents.current.onopen?.()
+    fail(new Error('Bad gateway'))
+    await flushPromises()
+    expect(listBaitaiJobs).toHaveBeenCalledTimes(3)
+    expect(queue.error.value).toBe('')
+  })
   it('leaves a lost connection to the browser, which opens it again', async () => {
     await queue.initialLoad()
     const lost = FakeEvents.current
