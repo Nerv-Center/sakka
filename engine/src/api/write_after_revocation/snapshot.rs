@@ -233,7 +233,7 @@ impl Snapshot {
         })
         .await
         .expect("file snapshot task")
-        .expect("acquire the shared project writer lock for the file snapshot");
+        .expect("read project files under the shared writer lock");
         Self {
             tables,
             files,
@@ -581,14 +581,14 @@ fn dump_files(
     let _writer_lock = lock_for_file_snapshot(project, lock_wait, pause)?;
     let mut files = BTreeMap::new();
     for entry in walkdir::WalkDir::new(project).sort_by_file_name() {
-        let entry = entry.expect("walk project directory");
+        let entry = entry?;
         if !entry.file_type().is_file() {
             continue;
         }
         let relative = entry
             .path()
             .strip_prefix(project)
-            .expect("path under project")
+            .map_err(io::Error::other)?
             .to_string_lossy()
             .replace('\\', "/");
         if scope == Scope::Compared
@@ -601,8 +601,12 @@ fn dump_files(
         {
             continue;
         }
-        let bytes = std::fs::read(entry.path())
-            .unwrap_or_else(|error| panic!("read project file {relative}: {error}"));
+        let bytes = std::fs::read(entry.path()).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("read project file {relative}: {error}"),
+            )
+        })?;
         let digest = Sha256::digest(&bytes)
             .iter()
             .map(|byte| format!("{byte:02x}"))
