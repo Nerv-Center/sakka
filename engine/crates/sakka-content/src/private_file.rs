@@ -97,9 +97,11 @@ pub fn open_to_overwrite(path: &Path) -> io::Result<File> {
 }
 
 /// Replaces what is in `file`. It keeps its owner and its mode, and it can be a
-/// mount of its own.
+/// mount of its own. A pipe or a device has no length, and Unix refuses to set one.
 pub fn overwrite(file: &mut File, bytes: &[u8]) -> io::Result<()> {
-    file.set_len(0)?;
+    if file.metadata()?.is_file() {
+        file.set_len(0)?;
+    }
     file.write_all(bytes)
 }
 
