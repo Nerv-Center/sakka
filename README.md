@@ -152,7 +152,7 @@ Requires: the Rust toolchain in `rust-toolchain.toml`, Python 3.11+, Node.js ^22
 
 ### Releases
 
-GitHub runs every release check for each branch pushed to Codeberg
+GitHub runs every release check for each `release/` branch pushed to Codeberg
 (`.github/workflows/tests.yml`). `just check release` accepts that result for
 the checked-out commit when it is complete: every job passed, each check ran
 once, and no earlier attempt failed. The pre-push hook refuses a push of `main`
@@ -160,22 +160,28 @@ or of a release tag to Codeberg unless the check passed for the pushed tree.
 
 Make releases in a clone without linked worktrees, with the hook active
 (`just install hooks`). `just bump` and `just check release` refuse to run
-elsewhere.
+elsewhere. While the clone has a tag that is not published, do not switch it to
+a commit from before November 2026: such a commit has no push hook.
 
-1. On a branch `release/X` that contains `main`, run `just bump`. It writes the
-   version and the changelog, commits them and adds the tag.
+1. `git fetch codeberg`. On a branch `release/X` that contains `codeberg/main`,
+   run `just bump auto --pre "rc.*"` for a prerelease or `just bump` for a stable
+   version. It writes the version and the changelog, commits them and adds the
+   tag.
 2. `git push codeberg release/X`, without the tag.
 3. When GitHub is done, run `just check release`.
-4. `git switch main`, then `git merge --ff-only release/X`.
-5. `just push <version>` publishes `main` and the tag. The tag starts the signed
-   release on Codeberg.
+4. `just push <version>` publishes the tag and moves `main` to its commit. The
+   tag starts the signed release on Codeberg.
+5. `git switch main`, then `git merge --ff-only release/X`.
 
 If the check fails, delete the local tag, fix the cause on `release/X` and start
-again at step 1. The same version can be made again.
+again at step 1. The same version can be made again. Do the same with a merge of
+`codeberg/main` if step 4 is refused because `main` has moved. If a job failed
+without a cause in the code, such as a lost machine, GitHub's result for that
+commit stays refused: make the version again, or run `just check release local`.
 
-If the release fixes a security problem that is not public yet, push nothing
-before step 5 and run `just check release local` in step 3. Pushing the branch
-would publish the fix before the release.
+If the release fixes a security problem that is not public yet, leave out step 2
+and run `just check release local` in step 3. Pushing the branch would publish
+the fix before the release.
 
 ### Local release checks
 
@@ -218,9 +224,9 @@ Stage intended new files before running the check. It snapshots current tracked
 files and staged additions without modifying the real index, excludes other
 untracked files, and rejects inputs changed during validation. Logs and a result
 record are retained under `.superpowers/local-release-checks/`. A missing,
-skipped or empty required check fails validation. Tracked files that a run
-changed in `cache/source` are put back; the difference is kept as
-`changed-files.patch` with the logs.
+skipped or empty required check fails validation. A run that changes
+tracked files in `cache/source` fails too; they are put back, and the difference
+is kept as `changed-files.patch` with the logs.
 
 ### Web commands
 

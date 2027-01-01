@@ -1,4 +1,7 @@
 """Exercise local runner failures with real subprocesses and locks."""
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -7,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from _check_release import (cache_lock, check_candidate, check_space, prepare_results, put_back_tracked_files,
-                            run_pipeline, run_woodpecker, tree_workflows)
+                            run, run_pipeline, run_woodpecker, tree_workflows)
 from _ci_pipeline import CHECKS
 from _ci_snapshot import git, snapshot
 from test_ci_snapshot import repository
@@ -63,15 +66,56 @@ class RunnerTests(unittest.TestCase):
             source = repository(Path(tmp)/'source')
             commit = git(source, 'rev-parse', 'HEAD')
             (source/'built.bin').write_text('build output')
-            put_back_tracked_files(source, Path(tmp))
+            self.assertIsNone(put_back_tracked_files(source, Path(tmp)))
             self.assertFalse((Path(tmp)/'changed-files.patch').exists())
             for change in (lambda: (source/'edit.txt').write_text('generated during checks'), (source/'edit.txt').unlink):
                 change()
-                put_back_tracked_files(source, Path(tmp))
+                self.assertIn('changed-files.patch', put_back_tracked_files(source, Path(tmp)))
                 self.assertEqual(b'', git(source, 'status', '--porcelain', '--untracked-files=no'))
                 self.assertIn('edit.txt', (Path(tmp)/'changed-files.patch').read_text())
             self.assertEqual(commit, git(source, 'rev-parse', 'HEAD'))
             self.assertEqual('build output', (source/'built.bin').read_text())
+
+    def run_with(self, root: Path, code: int, edit: bool, lock: bool = False) -> tuple[int, dict, Path]:
+        """The whole run with everything around the pipeline replaced."""
+        (root/'cache').mkdir()
+        repo, source = repository(root/'repo'), repository(root/'cache/source')
+
+        def pipeline(*_):
+            if edit:
+                (source/'edit.txt').write_text('generated during checks')
+            if lock:
+                (source/'.git/index.lock').write_text('')
+            return code
+
+        real = subprocess.check_output
+        check_output = lambda command, *args, **kw: '3.19.0' if command[-1] == '--version' else real(command, *args, **kw)
+        workspace = b'[workspace.package]\nversion = "1.0.0"\n'
+        real_git = git
+        with (patch('_check_release.check_space'), patch('_check_release.cache_lock', lambda _: nullcontext()),
+              patch('_check_release.subprocess.check_output', check_output), patch('_check_release.tree_workflows', return_value={}),
+              patch('_check_release.git', lambda path, *args: workspace if args[0] == 'show' else real_git(path, *args)),
+              patch('_check_release.local_pipeline', return_value={}), patch('_check_release.podman_service', lambda *_: nullcontext('')),
+              patch('_check_release.run_woodpecker', pipeline), patch('_check_release.verify_results', return_value={}),
+              patch('_ci_image.verify_container', return_value={}), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
+            result = run(repo, {'cache': str(root/'cache'), 'cli': sys.executable})
+        record, = (repo/'.superpowers/local-release-checks').glob('*/result.json')
+        return result, json.loads(record.read_text()), source
+
+    def test_a_run_ends_with_an_unchanged_source_and_its_own_error(self):
+        for code, edit, lock, status, errors in (
+                (0, False, False, 'passed', ()),
+                (1, True, False, 'failed', ('Woodpecker failed with exit 1', 'changed-files.patch')),
+                # A later step of a run that passed may have checked the changed files.
+                (0, True, False, 'failed', ('changed-files.patch',)),
+                (1, True, True, 'failed', ('Woodpecker failed with exit 1', 'could not be put back'))):
+            with self.subTest(code=code, edit=edit, lock=lock), tempfile.TemporaryDirectory() as tmp:
+                result, record, source = self.run_with(Path(tmp).resolve(), code, edit, lock)
+                self.assertEqual((status == 'passed', status), (result == 0, record['status']), record)
+                for error in errors:
+                    self.assertIn(error, record['error'])
+                if not lock:
+                    self.assertEqual(b'', git(source, 'status', '--porcelain', '--untracked-files=no'))
 
     def test_the_candidate_workflows_are_the_files_woodpecker_reads(self):
         # Every .yml and .yaml file directly in .woodpecker/, by workflow name;

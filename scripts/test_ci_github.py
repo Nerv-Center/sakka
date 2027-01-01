@@ -13,7 +13,7 @@ import _ci_step
 from _cargo_snapshot import ARCHIVE, FETCH_MINUTES
 from _ci_pipeline import CHECKS, RELEASE_CHECK_PATH
 from _editor_syntax import PARSER, POST_FILE
-from _github_result import workflow_problems
+from _github_result import step_images, workflow_problems
 from _tests import BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,7 +81,8 @@ class GitHubActionsTests(unittest.TestCase):
     def test_a_weakened_release_check_is_named(self):
         # `just check release` takes GitHub's word for a commit only while the
         # commit's own workflow runs each check and lets it fail.
-        self.assertEqual([], workflow_problems(self.workflow))
+        images = step_images(ROOT, "HEAD")
+        self.assertEqual([], workflow_problems(self.workflow, images))
 
         def step(jobs: dict, job: str, command: str) -> dict:
             return next(step for step in jobs[job]["steps"] if command in step.get("run", ""))
@@ -104,12 +105,24 @@ class GitHubActionsTests(unittest.TestCase):
                for key in ("continue-on-error", "shell", "if", "working-directory", "env")},
             **{f"{key} in the job": lambda w, key=key: w["jobs"]["check-rust"].update({key: "true"})
                for key in ("continue-on-error", "defaults")},
+            # Python runs a sitecustomize.py from PYTHONPATH before any script,
+            # and bash runs the file named in BASH_ENV.
+            "a variable for the file": lambda w: w["env"].update(PYTHONPATH="ci/quiet"),
+            "a variable for the job": lambda w: w["jobs"]["check-rust"].update(env={"PYTHONPATH": "ci/quiet"}),
+            "a variable for the download": lambda w: w["jobs"]["fetch-cargo"]["env"].update(BASH_ENV="quiet.sh"),
+            "a variable for the image check": lambda w: w["jobs"]["assemble-image"].update(env={"BASH_ENV": "quiet.sh"}),
+            "a variable for the container": lambda w: w["jobs"]["check-rust"]["container"].update(env={"PYTHONPATH": "ci/quiet"}),
+            "another image": lambda w: w["jobs"]["check-rust"]["container"].update(image="example.org/quiet"),
+            "a file put over Python": lambda w: w["jobs"]["check-rust"]["container"].update(volumes=["/bin/true:/usr/bin/python3"]),
+            "options of the container": lambda w: w["jobs"]["check-rust"]["container"].update(options="--init --env A=b"),
+            "no container": lambda w: w["jobs"]["check-rust"].pop("container"),
+            "another machine": lambda w: w["jobs"]["check-rust"].update({"runs-on": "self-hosted"}),
         }
         for name, change in changes.items():
             with self.subTest(name):
                 workflow = deepcopy(self.workflow)
                 change(workflow)
-                self.assertNotEqual([], workflow_problems(workflow))
+                self.assertNotEqual([], workflow_problems(workflow, images))
 
     def test_the_image_of_a_release_is_built_and_tested_with_every_program(self):
         job = self.jobs["assemble-image"]

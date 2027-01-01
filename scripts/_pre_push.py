@@ -182,8 +182,8 @@ def tree_of(oid: str) -> str | None:
 def evidence_roots() -> list[Path]:
     """This checkout and, when it is a linked worktree, the main checkout.
 
-    The records live in the checkout that ran the check, and no check can run
-    in a linked worktree.
+    A record lives in the checkout that ran the check. Those of the main
+    checkout count in every worktree.
     """
     roots = []
     top = git('rev-parse', '--show-toplevel')

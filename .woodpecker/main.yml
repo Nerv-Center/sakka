@@ -18,8 +18,8 @@
 #   Not on Codeberg:    the binaries' unit tests on both backends, sakka-media's
 #                       tests and clippy run with its s3 feature, and the browser
 #                       tests are in ci/release-check.yml, which Woodpecker
-#                       never reads. GitHub runs all of these for every pushed
-#                       branch, and `just check release local` runs them on a
+#                       never reads. GitHub runs all of these for main and
+#                       every release branch, and `just check release local` runs them on a
 #                       developer's machine. A clone with the hook of
 #                       `just install hooks` pushes main only after a passed
 #                       release check of its tree.

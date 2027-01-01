@@ -2,7 +2,7 @@
 
     just check release
 
-GitHub runs every release check for each pushed branch
+GitHub runs every release check for each pushed release branch
 (.github/workflows/tests.yml). This reads the result of the commit's runs from
 GitHub's public API, without a token, and writes the record that the pre-push
 hook asks for. It accepts only a complete result: every job of the newest run
@@ -10,22 +10,26 @@ passed, each release check ran once, and nothing failed before. It starts no
 check itself; `just check release local` runs them all on this machine.
 
 The workflow comes from the commit it vouches for, so it is examined first:
-each check has to run with its own command, in a step and a job that fail when
-the command fails.
+each check has to run with its own command in its own image, in a step and a
+job that fail when the command fails, and without settings that are not known
+here. A change to the scripts that run the checks is not noticed.
 Needs PyYAML.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
+import http.client
 import json
 from pathlib import Path
+import subprocess
 import sys
 from typing import Any
 import urllib.request
 
 import yaml
 
+from _check_release import tree_workflows
 from _ci_pipeline import CHECKS
 from _release_clone import ROOT, git, problems
 
@@ -51,6 +55,10 @@ STEP_CONDITIONS = {
 JOB_CONDITIONS = {f"needs.changes.outputs.{output} == 'true'" for output in ('code', 'rust')}
 JOB_KEYS = {'needs', 'if', 'strategy', 'runs-on', 'container', 'services', 'env', 'timeout-minutes', 'steps'}
 MATRIX_KEYS = {'step', 'include'}
+# Variables of the whole workflow. One such as PYTHONPATH could stop every check.
+VARIABLES = {'NASM_SHA256'}
+# --init starts a process that removes dead orphans from the process table.
+CONTAINER_OPTIONS = {None, '--init'}
 # These jobs only download. They test nothing, so a failed attempt hides nothing.
 DOWNLOADS = {'fetch-cargo', 'fetch-nasm'}
 LOCAL = 'Full check on this machine: just check release local'
@@ -70,10 +78,16 @@ def commands(workflow: dict) -> Iterator[tuple[str, dict, dict]]:
                 yield step.get('run', '').replace('${{ matrix.step }}', machine.get('step', '')), job, step
 
 
-def workflow_problems(workflow: dict) -> list[str]:
+def step_images(root: Path, commit: str) -> dict[str, str]:
+    """The image of each step of the release check, by the step's name."""
+    return {name: step['image'] for config in tree_workflows(root, commit).values()
+            for name, step in config['steps'].items()}
+
+
+def workflow_problems(workflow: dict, images: dict[str, str]) -> list[str]:
     """Where the workflow, loaded with BaseLoader, does not run a check or hides its failure."""
-    if 'defaults' in workflow:
-        return ['the workflow sets defaults']
+    if 'defaults' in workflow or set(workflow.get('env', {})) - VARIABLES:
+        return ['the workflow sets defaults or unknown variables']
     found = []
     for check, command in COMMANDS.items():
         runs = [(job, step) for run, job, step in commands(workflow) if run == command]
@@ -90,6 +104,14 @@ def workflow_problems(workflow: dict) -> list[str]:
             found.append(f'the step of {check} has other settings than {expected}')
         if set(job) - JOB_KEYS or set(job.get('strategy', {}).get('matrix', {})) - MATRIX_KEYS:
             found.append(f'the job of {check} has settings that are not known here')
+        if set(job.get('env', {})) - ({'CARGO_NET_RETRY'} if check == 'fetch-cargo' else set()):
+            found.append(f'the job of {check} sets unknown variables')
+        # The image check starts containers, so it runs on the machine itself.
+        container = job.get('container', {})
+        expected = {} if check == 'assemble-image' else {'image': images[check]}
+        if ({key: value for key, value in container.items() if key != 'options'} != expected
+                or container.get('options') not in CONTAINER_OPTIONS or job['runs-on'] != 'ubuntu-24.04'):
+            found.append(f'the job of {check} does not run on ubuntu-24.04 with the container {expected}')
         if job.get('if') not in JOB_CONDITIONS:
             found.append(f'the job of {check} has another condition than the changed files')
     return found
@@ -101,7 +123,7 @@ def get(path: str) -> Any:
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
             return json.load(answer)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise NotAccepted(f"GitHub's answer could not be read: {error}") from error
 
 
@@ -129,7 +151,9 @@ def accepted_run(commit: str, get: Callable[[str], Any]) -> dict:
     for run in runs:
         if run['status'] != 'completed':
             raise NotAccepted(f"GitHub is still running the tests: {run['html_url']}")
-    newest = max(runs, key=lambda run: run['run_number'])
+    # Only a release branch downloads the dependencies again. A later run of the
+    # same commit on another branch skips that and would not be complete.
+    newest = max(runs, key=lambda run: (str(run['head_branch']).startswith('release/'), run['run_number']))
     for run in runs:
         for attempt in range(1, run['run_attempt'] + 1):
             last = run is newest and attempt == run['run_attempt']
@@ -169,9 +193,11 @@ def check(root: Path) -> dict:
     commit, tree = git(root, 'rev-parse', 'HEAD', 'HEAD^{tree}').split()
     try:
         # BaseLoader keeps the key `on` a string; the other loaders read it as True.
-        found = workflow_problems(yaml.load(git(root, 'show', f'{commit}:{WORKFLOW}'), Loader=yaml.BaseLoader))
-    except (yaml.YAMLError, AttributeError, KeyError, TypeError) as error:
-        raise NotAccepted(f'{WORKFLOW} could not be read: {error!r}') from error
+        found = workflow_problems(yaml.load(git(root, 'show', f'{commit}:{WORKFLOW}'), Loader=yaml.BaseLoader),
+                                  step_images(root, commit))
+    except (yaml.YAMLError, subprocess.CalledProcessError, RuntimeError, AttributeError, KeyError, TypeError,
+            ValueError) as error:
+        raise NotAccepted(f'{WORKFLOW} or the files of the release check could not be read: {error!r}') from error
     if found:
         raise NotAccepted(f'{WORKFLOW} does not run every check: ' + '; '.join(found))
     return {'status': 'passed', 'source': 'github', 'commit': commit, 'tree': tree, **judge(commit, get)}

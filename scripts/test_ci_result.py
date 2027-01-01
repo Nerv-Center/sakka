@@ -1,8 +1,11 @@
 """`just check release` takes GitHub's result for a commit only when it is complete."""
 from contextlib import redirect_stderr, redirect_stdout
+import http.client
 import io
 import json
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -12,8 +15,9 @@ from unittest import mock
 import urllib.error
 
 import _github_result
+import _release_clone
 from _ci_pipeline import CHECKS
-from _github_result import NotAccepted, STEP_NAMES, judge
+from _github_result import NotAccepted, STEP_NAMES, judge, step_images
 from _pre_push import verified_trees
 from _release_clone import problems
 from test_pre_push import CODEBERG_SSH_URL, fake_codeberg
@@ -40,7 +44,7 @@ class Answers:
         repository = {"full_name": "Nerv-Center/sakka"}
         return {"id": number, "run_number": number, "run_attempt": attempt, "path": ".github/workflows/tests.yml", "event": "push",
                 "head_sha": COMMIT, "status": "completed", "conclusion": "success", "html_url": f"https://github.com/run/{number}",
-                "repository": repository, "head_repository": repository}
+                "repository": repository, "head_repository": repository, "head_branch": "release/1.0.0"}
 
     @staticmethod
     def passed() -> list[dict]:
@@ -141,6 +145,14 @@ class JudgeTests(unittest.TestCase):
         second_run(lambda _: None)(answers)
         self.assertEqual("https://github.com/run/2", judge(COMMIT, answers.get)["run"])
 
+    def test_the_run_of_the_release_branch_counts_when_the_commit_is_on_another_branch_too(self):
+        # The later run finds the dependencies in the cache and skips the download.
+        answers = Answers()
+        answers.runs.append({**Answers.run(2), "head_branch": "feat/a"})
+        answers.jobs[2, 1] = Answers.passed()
+        next(job for job in answers.jobs[2, 1] if job["name"] == "job of fetch-cargo")["steps"][1]["conclusion"] = "skipped"
+        self.assertEqual("https://github.com/run/1", judge(COMMIT, answers.get)["run"])
+
     def test_an_answer_in_another_form_is_refused(self):
         for answer in ([], {}, {"total_count": 1, "workflow_runs": [{}]}, {"total_count": 2, "workflow_runs": [Answers.run(1)]}):
             with self.subTest(answer=answer), self.assertRaises(NotAccepted):
@@ -148,7 +160,7 @@ class JudgeTests(unittest.TestCase):
 
     def test_a_failed_request_is_refused(self):
         failures = (urllib.error.HTTPError("url", 403, "rate limit exceeded", {}, io.BytesIO()), urllib.error.URLError("no network"),
-                    TimeoutError("timed out"), ConnectionResetError("reset"))
+                    TimeoutError("timed out"), ConnectionResetError("reset"), http.client.IncompleteRead(b""))
         for failure in failures:
             with self.subTest(failure=failure), mock.patch("urllib.request.urlopen", side_effect=failure):
                 with self.assertRaisesRegex(NotAccepted, "GitHub"):
@@ -189,6 +201,7 @@ class CloneTests(unittest.TestCase):
             run["head_sha"] = commit
         output = io.StringIO()
         with (mock.patch("_github_result.get", lambda path: answers.get(path.replace(commit, COMMIT))),
+              mock.patch("_github_result.step_images", return_value={}),
               mock.patch("_github_result.workflow_problems", return_value=[]), redirect_stdout(output), redirect_stderr(output)):
             return _github_result.main(self.root), output.getvalue()
 
@@ -220,10 +233,23 @@ class CloneTests(unittest.TestCase):
         self.assertIn("web/a.ts", output)
 
     def test_the_workflow_of_the_commit_is_examined(self):
+        def output() -> str:
+            with redirect_stderr(io.StringIO()) as printed, mock.patch("_github_result.step_images", return_value={}):
+                self.assertEqual(1, _github_result.main(self.root))
+            return printed.getvalue()
+
         # The fixture's workflow file holds no workflow.
-        with redirect_stderr(io.StringIO()) as output:
-            self.assertEqual(1, _github_result.main(self.root))
-        self.assertIn("tests.yml", output.getvalue())
+        self.assertIn("tests.yml", output())
+        self.git("rm", "-q", ".github/workflows/tests.yml")
+        self.git("commit", "-q", "--no-verify", "-m", "two")
+        self.assertIn("tests.yml", output())
+
+    def test_the_bump_stops_in_another_clone(self):
+        with mock.patch("_release_clone.ROOT", self.root), redirect_stderr(io.StringIO()) as output:
+            self.assertEqual(0, _release_clone.main())
+            self.git("config", "--unset", "core.hooksPath")
+            self.assertEqual(1, _release_clone.main())
+        self.assertIn("just install hooks", output.getvalue())
 
     def test_the_clone_has_one_worktree(self):
         self.assertEqual([], problems(self.root))
@@ -279,6 +305,8 @@ class ReleaseTests(unittest.TestCase):
                 head = done("rev-parse", "HEAD")
                 answers.runs[0]["head_sha"] = head
                 with (mock.patch("_github_result.get", lambda path: answers.get(path.replace(head, COMMIT))),
+                      # Without Woodpecker's files the hook asks for no secrets.
+                      mock.patch("_github_result.step_images", lambda root, commit: step_images(ROOT, "HEAD")),
                       redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
                     return _github_result.main(clone)
 
@@ -294,8 +322,9 @@ class ReleaseTests(unittest.TestCase):
             done("commit", "-q", "--amend", "--no-edit")
             done("push", "-q", str(remote), "main")
             done("remote", "add", "codeberg", CODEBERG_SSH_URL)
-            push = ("push", "--atomic", "codeberg", "main", "refs/tags/1.0.0")
-            self.assertIn(f"git {' '.join(push[:-1])} \"refs/tags/{{{{version}}}}\"", (ROOT / "justfile").read_text(encoding="utf-8"))
+            # The recipe names the tag's commit, so it cannot send the tag alone.
+            recipe = re.search(r"^push version:\n    git (.+)$", (ROOT / "justfile").read_text(encoding="utf-8"), re.M)
+            push = shlex.split(recipe[1].replace("{{version}}", "1.0.0"))
 
             done("switch", "-q", "-c", "release/1.0.0")
             commit("1.0.0")
@@ -314,11 +343,8 @@ class ReleaseTests(unittest.TestCase):
             done("tag", "-a", "1.0.0", "-m", "1.0.0")
             done("push", "-q", "codeberg", "release/1.0.0")
             self.assertEqual(0, check(Answers()))
-            done("switch", "-q", "main")
-            done("merge", "-q", "--ff-only", "release/1.0.0")
-
             # Somebody else moved main: neither main nor the tag arrives.
-            before = done("rev-parse", "main~2")
+            before = done("rev-parse", "main")
             other = done("commit-tree", "-p", before, "-m", "other", f"{before}^{{tree}}")
             done("push", "-q", str(remote), f"{other}:refs/heads/main")
             self.assertNotEqual(0, git(*push).returncode)
@@ -326,7 +352,7 @@ class ReleaseTests(unittest.TestCase):
             done("push", "-q", "--force", str(remote), f"{before}:refs/heads/main")
 
             done(*push)
-            self.assertEqual(done("rev-parse", "main"), published()["refs/heads/main"])
+            self.assertEqual(done("rev-parse", "release/1.0.0"), published()["refs/heads/main"])
             self.assertEqual(done("rev-parse", "1.0.0"), published()["refs/tags/1.0.0"])
 
     def test_the_bump_starts_only_in_a_release_clone_and_runs_no_check(self):

@@ -211,16 +211,22 @@ def prepare_results(source: Path, evidence: Path) -> Path:
     return results
 
 
-def put_back_tracked_files(source: Path, evidence: Path) -> None:
-    """Undo what a run changed in the source's tracked files, keeping the difference.
+def put_back_tracked_files(source: Path, evidence: Path) -> str | None:
+    """Undo what a run changed in the source's tracked files; what was wrong, if anything.
 
     A check that compares a generated file leaves the new one behind when it
-    fails, and the next run refuses a source with changed files.
+    fails, and the next run refuses a source with changed files. In a run that
+    passed, a later check may have tested the changed files.
     """
-    changes = git(source, 'diff', '--binary', 'HEAD')
-    if changes:
+    try:
+        changes = git(source, 'diff', '--binary', 'HEAD')
+        if not changes:
+            return None
         (evidence / 'changed-files.patch').write_bytes(changes)
         git(source, 'reset', '-q', '--hard', 'HEAD')
+    except (OSError, subprocess.CalledProcessError) as error:
+        return f'Files the run changed in {source} could not be put back: {error}'
+    return 'The run changed tracked files; see changed-files.patch'
 
 
 def run(repo: Path, config: dict) -> int:
@@ -246,6 +252,7 @@ def run(repo: Path, config: dict) -> int:
         result_file = evidence / 'result.json'
         result_file.write_text(json.dumps(record, indent=2))
         code = 1
+        staged = False
         try:
             tree = snapshot(repo, archive)
             workflows = tree_workflows(repo, tree)
@@ -259,27 +266,25 @@ def run(repo: Path, config: dict) -> int:
             preserve_linker_config(source, evidence)
             commit = stage_snapshot(source, archive, tree)
             archive.unlink()
-            try:
-                results = prepare_results(source, evidence)
-                print(f'Checking {version}, source tree {tree}\nEvidence: {evidence}', flush=True)
-                with podman_service(cache, evidence, env) as address:
-                    command = [str(cli), '--disable-update-check', 'exec', '--backend-engine', 'docker',
-                        '--backend-docker-host', 'unix://' + address, '--backend-docker-api-version', '1.41',
-                        '--backend-docker-limit-cpu-quota', '800000', '--backend-docker-limit-mem', '21474836480',
-                        '--env', 'CARGO_BUILD_JOBS=4', '--env', 'RUST_TEST_THREADS=8',
-                        '--pipeline-event', 'tag', '--commit-ref', 'refs/tags/' + version,
-                        '--commit-branch', 'main', '--commit-sha', commit,
-                        '--commit-message', 'Local release validation', '--repo', '0xdev/sakka',
-                        '--repo-path', str(source)]
-                    code = run_woodpecker(command, source, pipeline, env)
-                if code:
-                    raise RuntimeError(f'Woodpecker failed with exit {code}; see pipeline.log')
-                record['browser'] = verify_results(results)
-                from _ci_image import verify_container
-                record['container'] = verify_container(source, commit, evidence,
-                    lambda command, log: run_pipeline(command, source, log, 600, env), env)
-            finally:
-                put_back_tracked_files(source, evidence)
+            staged = True
+            results = prepare_results(source, evidence)
+            print(f'Checking {version}, source tree {tree}\nEvidence: {evidence}', flush=True)
+            with podman_service(cache, evidence, env) as address:
+                command = [str(cli), '--disable-update-check', 'exec', '--backend-engine', 'docker',
+                    '--backend-docker-host', 'unix://' + address, '--backend-docker-api-version', '1.41',
+                    '--backend-docker-limit-cpu-quota', '800000', '--backend-docker-limit-mem', '21474836480',
+                    '--env', 'CARGO_BUILD_JOBS=4', '--env', 'RUST_TEST_THREADS=8',
+                    '--pipeline-event', 'tag', '--commit-ref', 'refs/tags/' + version,
+                    '--commit-branch', 'main', '--commit-sha', commit,
+                    '--commit-message', 'Local release validation', '--repo', '0xdev/sakka',
+                    '--repo-path', str(source)]
+                code = run_woodpecker(command, source, pipeline, env)
+            if code:
+                raise RuntimeError(f'Woodpecker failed with exit {code}; see pipeline.log')
+            record['browser'] = verify_results(results)
+            from _ci_image import verify_container
+            record['container'] = verify_container(source, commit, evidence,
+                lambda command, log: run_pipeline(command, source, log, 600, env), env)
             check_candidate(repo, tree, evidence / 'verify.tar')
             record['status'] = 'passed'
             print('All release checks, Chromium tests and container runtime checks passed', flush=True)
@@ -289,6 +294,11 @@ def run(repo: Path, config: dict) -> int:
             code = code or 1
         finally:
             archive.unlink(missing_ok=True)
+            problem = put_back_tracked_files(source, evidence) if staged else None
+            if problem:
+                record.update(status='failed', error='\n'.join(filter(None, [record.get('error'), problem])))
+                print(problem, file=sys.stderr)
+                code = code or 1
             record['exit_code'] = code
             result_file.write_text(json.dumps(record, indent=2))
         return code

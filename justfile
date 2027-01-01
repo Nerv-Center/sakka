@@ -145,11 +145,11 @@ loadtest *args:
 # ─── publish ────────────────────────────────────────────────────────────
 # `origin` is fetch-only (its push URL is disabled), so `codeberg` is the real
 # push remote. The version's tag starts the release on Codeberg. `--atomic`:
-# either both arrive or neither.
+# either both arrive or neither. main becomes the tag's commit.
 
 # Publish a release: push main and the version's tag to the codeberg remote.
 push version:
-    git push --atomic codeberg main "refs/tags/{{version}}"
+    git push --atomic codeberg "refs/tags/{{version}}^{commit}:refs/heads/main" "refs/tags/{{version}}"
 
 # `just install hooks` points git at .githooks: pre-commit refuses private
 # signing keys, pre-push refuses Codeberg pushes of main and release tags

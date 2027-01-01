@@ -22,22 +22,26 @@ from _ci_snapshot import git
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE = '/workspace'
+TIMEOUT = 600
 
 
 def build_command(root: Path, commit: str) -> list[str]:
     workflow = yaml.safe_load((root / '.woodpecker/main.yml').read_text(encoding='utf-8'))
     step = assembly_step(workflow['steps']['publish-image'])
+    # Woodpecker reads a name without a registry as one of Docker Hub.
+    image = 'docker.io/' + step['image'].removeprefix('docker.io/')
     return ['podman', 'run', '--rm', '--volume', f'{root}:{WORKSPACE}', '--workdir', WORKSPACE,
             '--env', f'CI_WORKSPACE={WORKSPACE}', '--env', f'CI_COMMIT_SHA={commit}',
-            '--entrypoint', '/bin/sh', step['image'], '-ec', '\n'.join(step['commands'])]
+            '--entrypoint', '/bin/sh', image, '-ec', '\n'.join(step['commands'])]
 
 
 def execute(command: list[str], log: Path) -> int:
     """Run a command into its log file, and print the log."""
-    with log.open('wb') as output:
-        code = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, timeout=600).returncode
-    print(f'{log.name}, exit code {code}:\n{log.read_text(encoding="utf-8", errors="replace")}', flush=True)
-    return code
+    try:
+        with log.open('wb') as output:
+            return subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, timeout=TIMEOUT).returncode
+    finally:
+        print(f'{log.name}:\n{log.read_text(encoding="utf-8", errors="replace")}', flush=True)
 
 
 def main() -> int:
