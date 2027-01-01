@@ -159,6 +159,10 @@ async fn later_settings_patch_wins_after_import() {
             "filesystem-recovery",
             &project.to_string_lossy(),
         );
+        let (refreshed, finish_import) = crate::api::auth::credential_race_tests::install(
+            "settings-import-refreshed",
+            &state.project_dir.to_string_lossy(),
+        );
         let import = post_request(
             "/admin/settings/import",
             Some(&session),
@@ -186,10 +190,31 @@ async fn later_settings_patch_wins_after_import() {
         let patch = tokio::spawn(router.oneshot(patch));
         let queued = timeout(HANG_LIMIT, next_writer_queued(&project)).await;
         resume.send(()).unwrap();
+        timeout(HANG_LIMIT, refreshed)
+            .await
+            .expect("the import did not publish its crawler settings")
+            .unwrap();
+        let counts = gate_observe::counts(&project);
+        let imported_flags = state.crawler_cache.read().await.flags;
+        let imported_mode = state.collection_observer.config().mode;
+        finish_import.send(()).unwrap();
         let (import, patch) = timeout(HANG_LIMIT, async { tokio::join!(import, patch) })
             .await
             .expect("the import and queued PATCH did not finish");
         queued.expect("the PATCH did not queue behind the import");
+        assert_eq!(
+            counts.exclusive_held, 1,
+            "v{version} import released its guard before refresh"
+        );
+        assert_eq!(
+            counts.exclusive_waiting, 1,
+            "v{version} PATCH overtook the import refresh"
+        );
+        assert_eq!(
+            serde_json::to_value(imported_flags).unwrap(),
+            serde_json::to_value(CrawlerFlags::from_policy(CrawlerPolicy::Lockdown)).unwrap(),
+        );
+        assert_eq!(imported_mode, ObservationMode::Off);
         let import = import.unwrap().unwrap();
         assert_eq!(import.status(), StatusCode::OK, "v{version} import");
         let body = to_bytes(import.into_body(), 4096).await.unwrap();

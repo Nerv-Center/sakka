@@ -459,6 +459,12 @@ pub async fn import_settings(
         if let Err(error) = crate::serve::crawler_observer::refresh_config(&state).await {
             tracing::warn!(%error, "imported observation settings; retaining last known runtime configuration until refresh succeeds");
         }
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause(
+            "settings-import-refreshed",
+            &state.project_dir.to_string_lossy(),
+        )
+        .await;
         drop(guard);
 
         // An import can silently write any subset of the reputation/geoip keys
