@@ -57,6 +57,70 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.31 - 2027-01-01
+#### Features
+- (**media**) say at start that video previews are off - (7334a5c) - 0xdev
+- (**web**) say when another user is signed in - (f8097b1) - 0xdev
+- accept GitHub's result as the release check - (5ba5815) - 0xdev
+#### Bug Fixes
+- (**api**) end the queue's event stream when the server stops - (13ddaa6) - 0xdev
+- (**build**) keep root's terminal from the hooks of another account - (9f73433) - 0xdev
+- (**cli**) name the lock file that cannot be opened - (ac9065a) - 0xdev
+- (**cli**) run root's commands as the account of the site - (9d098ce) - 0xdev
+- (**cli**) refuse links in the places that init writes to - (18a5673) - 0xdev
+- (**cli**) write a site name with quotes as valid TOML - (f0ce597) - 0xdev
+- (**cli**) keep the files of a site when init runs again - (cd52cae) - 0xdev
+- (**config**) keep root from following links of other accounts - (4142508) - 0xdev
+- (**config**) close .secrets.toml to other accounts - (f6a715e) - 0xdev
+- (**config**) keep a secret typed into sakka.toml when its save fails - (828ccfb) - 0xdev
+- (**db**) queue the remaining records of a site build - (d80f575) - 0xdev
+- (**db**) close the SQLite databases to other accounts - (4ce16ad) - 0xdev
+- (**db**) queue the writes of a site build - (c665228) - 0xdev
+- (**db**) queue content writes with the other SQLite writers - (a50089c) - 0xdev
+- (**deploy**) accept -e sakka_skip_runtime=false - (c1c51d7) - 0xdev
+- (**deploy**) leave Sakka stopped on a server that got no token - (69eb808) - 0xdev
+- (**deploy**) close the site folder to other accounts on the server - (83ce597) - 0xdev
+- (**deploy**) show a new API token before Sakka starts again - (abff46b) - 0xdev
+- (**deploy**) let open requests finish when the container stops - (82ea8c4) - 0xdev
+- (**deploy**) leave the site to the container's user on later runs - (6e6f478) - 0xdev
+- (**deploy**) give Podman user IDs for the Sakka container - (fdc8ec3) - 0xdev
+- (**engine**) make room for 4096 connections on systemd's file limit - (2b0507f) - 0xdev
+- (**web**) let "Try again" ask again after signing in - (b195498) - 0xdev
+- (**web**) remove unsaved notes and wiki text at sign-out - (e944712) - 0xdev
+- (**web**) name the page's user in every request - (fd7a541) - 0xdev
+- (**web**) fetch the queue again when its event stream is back - (1f3e93b) - 0xdev
+- (**web**) open the queue's event stream again after an error answer - (4a62306) - 0xdev
+- leave links into private spaces out of public pages and exports - (905d10c) - 0xdev
+- accept only the known database beside GitHub's checks - (615657b) - 0xdev
+- examine the variables and containers of GitHub's checks too - (4e51edd) - 0xdev
+- put back the files a local release check changed - (0c7a3e1) - 0xdev
+#### Documentation
+- (**changelog**) correct the upgrade note on readable secrets - (cdf0799) - 0xdev
+- give the readable site folder its own upgrade note - (a779407) - 0xdev
+#### Tests
+- (**api**) fail the crash tests when the author stops saving - (d414551) - 0xdev
+- (**api**) save every post before the delete of the crash tests - (0f0a949) - 0xdev
+- (**builder**) accept custom CSS that is written before the first poll - (ea34c77) - 0xdev
+- (**deploy**) cover how the role makes and replaces the API token - (ccd0d3a) - 0xdev
+- (**deploy**) check that Podman keeps its range of user IDs - (2124a5b) - 0xdev
+- (**deploy**) let the Ansible role's Molecule test start - (9c20141) - 0xdev
+- (**media**) fail when a video tool starts outside an upload - (b2203db) - 0xdev
+- (**web**) open the preview before checking its stored copy - (8f0eddd) - 0xdev
+- (**web**) choose files only when the Media page takes them - (75c06aa) - 0xdev
+- run the s3 tests apart from the other binary tests - (eb9ca8b) - 0xdev
+#### Continuous Integration
+- retry a stalled download and find every s3 test - (9ac41ad) - 0xdev
+- split the longest Windows job and make its downloads safer - (c673e69) - 0xdev
+#### Refactoring
+- (**content**) move the reading of space settings out of the graph - (39772d6) - 0xdev
+- (**engine**) wait for the stop signal in one way - (db097a7) - 0xdev
+- (**engine**) name the stop signal after what it does - (12d648b) - 0xdev
+#### Miscellaneous Chores
+- merge 1.0.0-rc.30 into the next release - (11d9dda) - 0xdev
+#### Style
+- (**themes**) join two rules for the post body - (993c4de) - 0xdev
+
+- - -
 ## 1.0.0-rc.30 - 2027-01-01
 #### Features
 - (**api**) page visible log entries across four sources - (20fbf13) - 0xdev
