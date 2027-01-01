@@ -5,7 +5,14 @@ use std::time::Duration;
 
 #[tokio::test]
 async fn session_revocation_waits_for_the_admitted_user_transaction() {
-    for kind in ["token", "user", "expired"] {
+    // PostgreSQL's clean-up does not wait; see
+    // `the_clean_up_leaves_out_an_account_in_use`.
+    let kinds: &[&str] = if cfg!(feature = "postgres") {
+        &["token", "user"]
+    } else {
+        &["token", "user", "expired"]
+    };
+    for &kind in kinds {
         let tmp = tempfile::tempdir().unwrap();
         let pool = crate::test_support::concurrent_pool(tmp.path()).await;
         let user = make_user(&pool).await;
@@ -58,4 +65,42 @@ async fn session_revocation_waits_for_the_admitted_user_transaction() {
         );
         crate::test_support::cleanup(pool).await;
     }
+}
+
+/// While a transaction holds one account, the clean-up removes the expired
+/// sessions of the others and ends. The next run removes the rest.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn the_clean_up_leaves_out_an_account_in_use() {
+    let pool = test_database().await;
+    let free = make_user(&pool).await;
+    let held = crate::users::create(&pool, "held", "$2b$hash", crate::users::Role::User)
+        .await
+        .unwrap();
+    for user in [free, held] {
+        create(&pool, &format!("session-{user}"), user, -1)
+            .await
+            .unwrap();
+    }
+    let owners = async || -> Vec<i64> {
+        sqlx::query_scalar("SELECT user_id FROM sessions")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let mut authority = crate::begin_write(&pool).await.unwrap();
+    assert!(
+        crate::grant_authority::lock_user(&mut authority, held)
+            .await
+            .unwrap()
+    );
+    tokio::time::timeout(crate::test_support::HANG_LIMIT, delete_expired(&pool))
+        .await
+        .expect("the clean-up waits for the account in use")
+        .unwrap();
+    assert_eq!(owners().await, [held]);
+    authority.commit().await.unwrap();
+    delete_expired(&pool).await.unwrap();
+    assert!(owners().await.is_empty());
+    crate::test_support::cleanup(pool).await;
 }

@@ -62,6 +62,7 @@ struct CapabilityHashesResp {
     hashes: Vec<String>,
 }
 
+pub(crate) mod log_jobs;
 mod status;
 pub use status::{HubClaimState, HubJobState, claim_check, job_status};
 
@@ -94,11 +95,19 @@ pub async fn submit(hub_url: &str, submit_key: &str, spec: HubSubmit) -> Result<
 // exposes the hub to the browser. Sakka enriches the returned rows with its own
 // byte-plane data before rendering.
 
-/// Blocking GET of the hub's admin queue (`GET {hub}/admin/jobs`).
-fn list_jobs_blocking(hub_url: &str, admin_key: &str) -> Result<HubAdminJobsResponse> {
+/// Blocking GET of the hub's admin queue (`GET {hub}/admin/jobs`). `limit`
+/// covers the whole call.
+fn list_jobs_blocking(
+    hub_url: &str,
+    admin_key: &str,
+    limit: Duration,
+) -> Result<HubAdminJobsResponse> {
     let url = format!("{}/admin/jobs", hub_url.trim_end_matches('/'));
     let resp: HubAdminJobsResponse = request_agent()
         .get(&url)
+        .config()
+        .timeout_global(Some(limit))
+        .build()
         .header("authorization", &format!("Bearer {admin_key}"))
         .call()
         .context("list jobs from baitai-hub failed")?
@@ -112,7 +121,7 @@ fn list_jobs_blocking(hub_url: &str, admin_key: &str) -> Result<HubAdminJobsResp
 pub async fn list_jobs(hub_url: &str, admin_key: &str) -> Result<HubAdminJobsResponse> {
     let hub_url = hub_url.to_string();
     let admin_key = admin_key.to_string();
-    tokio::task::spawn_blocking(move || list_jobs_blocking(&hub_url, &admin_key))
+    tokio::task::spawn_blocking(move || list_jobs_blocking(&hub_url, &admin_key, HUB_CALL_TIMEOUT))
         .await
         .context("baitai-hub list-jobs task panicked")?
 }

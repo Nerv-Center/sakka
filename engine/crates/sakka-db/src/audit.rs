@@ -171,35 +171,6 @@ impl PostEntry<'_> {
     }
 }
 
-/// Lock `user_id`'s account row until `tx` ends and return the id an audit
-/// row written in `tx` names: `None` when the account is already deleted,
-/// which is the value the row's `ON DELETE SET NULL` key would have taken.
-///
-/// A write authorized before its transaction (a media claim) can commit after
-/// its account was deleted, and its row must not name the missing account.
-/// Call this before the transaction touches any row the account delete's
-/// cascade updates: the delete locks the account row first, so on PostgreSQL
-/// taking it later, at the audit insert's key check, deadlocks with it.
-///
-/// It takes a [`crate::WriteTransaction`]: on SQLite the lock is the
-/// transaction's own `BEGIN IMMEDIATE` write lock, and the read is plain.
-pub(crate) async fn lock_actor(
-    tx: &mut crate::WriteTransaction,
-    user_id: Option<i64>,
-) -> Result<Option<i64>> {
-    let Some(user_id) = user_id else {
-        return Ok(None);
-    };
-    #[cfg(feature = "postgres")]
-    let sql = "SELECT id FROM users WHERE id = $1 FOR KEY SHARE";
-    #[cfg(feature = "sqlite")]
-    let sql = "SELECT id FROM users WHERE id = $1";
-    Ok(sqlx::query_scalar(crate::sq(sql))
-        .bind(user_id)
-        .fetch_optional(&mut ***tx)
-        .await?)
-}
-
 /// Record an audit row inside the caller's transaction, so it commits with
 /// the write it describes or not at all.
 pub async fn log_in(

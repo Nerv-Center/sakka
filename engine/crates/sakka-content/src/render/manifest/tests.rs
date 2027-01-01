@@ -813,3 +813,37 @@ accepts_image = true
     assert_eq!(m.heroes["focus"].slots.len(), 2);
     assert!(m.hero_decorators["rune"].accepts_image);
 }
+
+#[test]
+fn load_rejects_a_token_file_outside_the_theme_or_a_parent_outside_the_themes() {
+    let dir = tmp_dir("outside_paths");
+    let load = |manifest: &str| {
+        fs::write(dir.join("theme.toml"), manifest).unwrap();
+        ThemeManifest::load(&dir)
+    };
+    for manifest in [
+        "tokens = '../tokens.json'",
+        "tokens = 'data/../../tokens.json'",
+        "tokens = '/tokens.json'",
+        "tokens = 'C:tokens.json'",
+        "tokens = 'C:\\tokens.json'",
+        "tokens = '..\\tokens.json'",
+        "tokens = ''",
+        "inherits = '..'",
+        "inherits = '../outside'",
+        "inherits = 'base/nested'",
+        "inherits = '/outside'",
+        "inherits = 'C:outside'",
+        "inherits = ''",
+    ] {
+        assert!(load(manifest).is_err(), "{manifest}");
+    }
+    for manifest in [
+        "tokens = 'tokens.json'",
+        "tokens = 'data/tokens.v2.json'",
+        "inherits = 'vanilla-base'",
+    ] {
+        assert!(load(manifest).unwrap().is_some(), "{manifest}");
+    }
+    fs::remove_dir_all(&dir).ok();
+}

@@ -1,23 +1,34 @@
 //! The identifier rule: a name safe as an unescaped CSS ID selector and as a
 //! single path segment. Section IDs, style keys and content addresses all use
-//! it. The site build checks every space, category, post and page address
-//! against it when it loads, so every write that sets or changes an address
-//! checks it first. Callers get the reason a value fails, to name it in errors.
-//! Slugs made from titles and names are cut to fit with [`cut_slug`]. Content
-//! stored before these checks that still breaks the rule is left out of the
-//! build and reported as an [`InvalidAddress`].
+//! it. A content address must also not be a name Windows gives to a device: a
+//! Windows host cannot hold a folder under it. The site build checks every
+//! space, category, post and page address against both when it loads, so every
+//! write that sets or changes an address checks them first. Callers get the
+//! reason a value fails, to name it in errors. Slugs made from titles and names
+//! are cut to fit with [`cut_slug`]. Content stored before these checks that
+//! still breaks a rule is left out of the build and reported as an
+//! [`InvalidAddress`].
 
 /// The longest identifier, in bytes. Identifiers are ASCII, so this is also
 /// the longest in characters.
 pub const MAX_IDENTIFIER_LEN: usize = 96;
 
-/// Why a value is not an identifier. `Display` gives the rule it broke, worded
-/// to follow a field name: "Slug must be at most 96 characters".
+/// The longest name the usual file systems store, in bytes.
+pub const MAX_FILE_NAME_LEN: usize = 255;
+
+/// What a write answers for a name [`is_device_name`] refuses.
+pub const RESERVED_NAME: &str = "This name is reserved";
+
+/// Why a value is not an identifier, or not one an address may use. `Display`
+/// gives the rule it broke, worded to follow a field name: "Slug must be at
+/// most 96 characters".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdentifierError {
     Empty,
     InvalidCharacter,
     TooLong,
+    /// Only [`check_address_part`] reports this.
+    Reserved,
 }
 
 impl std::fmt::Display for IdentifierError {
@@ -28,6 +39,7 @@ impl std::fmt::Display for IdentifierError {
                 f.write_str("may contain only letters A-Z and a-z, digits, hyphens and underscores")
             }
             Self::TooLong => write!(f, "must be at most {MAX_IDENTIFIER_LEN} characters"),
+            Self::Reserved => f.write_str("is a reserved name"),
         }
     }
 }
@@ -53,8 +65,66 @@ pub fn check_identifier(value: &str) -> Result<(), IdentifierError> {
     Ok(())
 }
 
-/// The part of a post address that breaks the identifier rule. `Display`
-/// names the part and the rule: "Category must be at most 96 characters".
+/// Whether Windows opens a device under `name`, whatever folder it is in: the
+/// name of a device in any case, alone or before a dot, also with spaces after
+/// it. A port may have its number in superscript.
+pub fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("");
+    let stem = stem.trim_end_matches(' ').to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || port.is_some_and(|number| {
+        let mut digits = number.chars();
+        matches!(
+            digits.next(),
+            Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')
+        ) && digits.next().is_none()
+    })
+}
+
+/// Whether Windows opens something else than a file or folder called `name`: a
+/// device, or the entry without the dots and spaces at the end of the name.
+pub fn is_windows_alias(name: &str) -> bool {
+    is_device_name(name) || name.ends_with(['.', ' '])
+}
+
+/// Whether `name` is the name of one file or folder on this host, so joining it
+/// to a folder stays directly inside that folder: no separator, no `.` or `..`,
+/// no colon, which Windows reads as a drive or a stream, and at most
+/// [`MAX_FILE_NAME_LEN`] bytes. On Windows it is also not an alias
+/// ([`is_windows_alias`]).
+pub fn is_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name.len() <= MAX_FILE_NAME_LEN
+        && !name.contains(['/', '\\', ':', '\0'])
+        && !(cfg!(windows) && is_windows_alias(name))
+}
+
+/// Check a space, category, post or page name: [`check_identifier`], and not a
+/// device name. Section IDs and style keys are never folders, so they keep
+/// [`check_identifier`].
+pub fn check_address_part(value: &str) -> Result<(), IdentifierError> {
+    check_identifier(value)?;
+    if is_device_name(value) {
+        return Err(IdentifierError::Reserved);
+    }
+    Ok(())
+}
+
+/// Whether `value` passes [`check_address_part`].
+pub fn valid_address_part(value: &str) -> bool {
+    check_address_part(value).is_ok()
+}
+
+/// The part of a post address that breaks a rule. `Display` names the part and
+/// the rule, "Category must be at most 96 characters", or is
+/// [`RESERVED_NAME`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddressError {
     pub part: &'static str,
@@ -63,18 +133,21 @@ pub struct AddressError {
 
 impl std::fmt::Display for AddressError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}", self.part, self.error)
+        match self.error {
+            IdentifierError::Reserved => f.write_str(RESERVED_NAME),
+            error => write!(f, "{} {error}", self.part),
+        }
     }
 }
 
 impl std::error::Error for AddressError {}
 
 /// Check a post address the way the site build does: space, category and
-/// slug must each pass [`check_identifier`]. The first part that fails is
+/// slug must each pass [`check_address_part`]. The first part that fails is
 /// reported.
 pub fn check_address(space: &str, category: &str, slug: &str) -> Result<(), AddressError> {
     for (part, value) in [("Space", space), ("Category", category), ("Slug", slug)] {
-        check_identifier(value).map_err(|error| AddressError { part, error })?;
+        check_address_part(value).map_err(|error| AddressError { part, error })?;
     }
     Ok(())
 }
@@ -99,7 +172,8 @@ pub fn slug_from_name(name: &str) -> String {
 
 /// The slug that replaces a stored `slug` breaking the rule: cut with
 /// [`cut_slug`] when every character is allowed, so its case is kept, and
-/// made with [`slug_from_name`] otherwise. `None` when nothing is left.
+/// made with [`slug_from_name`] otherwise. A device name gets a number, as an
+/// address another post holds does. `None` when nothing is left.
 pub fn repaired_slug(slug: &str) -> Option<String> {
     let repaired = if slug
         .bytes()
@@ -109,6 +183,9 @@ pub fn repaired_slug(slug: &str) -> Option<String> {
     } else {
         slug_from_name(slug)
     };
+    if is_device_name(&repaired) {
+        return Some(format!("{repaired}-2"));
+    }
     (!repaired.is_empty()).then_some(repaired)
 }
 
@@ -142,7 +219,7 @@ pub fn cut_slug_to(slug: &str, limit: usize) -> &str {
 }
 
 /// A stored space, category or post the site build left out because its slug
-/// breaks the identifier rule.
+/// fails [`check_address_part`].
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct InvalidAddress {
     /// The address as stored: `space`, `space/category` or
@@ -262,6 +339,52 @@ mod tests {
     }
 
     #[test]
+    fn a_file_name_stays_inside_its_folder() {
+        for name in [
+            "theme.toml",
+            "a b",
+            "caf\u{e9}",
+            ".hidden",
+            "v1..2",
+            "con-2",
+        ] {
+            assert!(is_file_name(name), "{name:?}");
+        }
+        for name in ["", ".", "..", "a/b", "/a", "a\\b", "C:a", "a:b", "a\0b"] {
+            assert!(!is_file_name(name), "{name:?}");
+        }
+        assert!(is_file_name(&"w".repeat(MAX_FILE_NAME_LEN)));
+        assert!(!is_file_name(&"w".repeat(MAX_FILE_NAME_LEN + 1)));
+    }
+
+    #[test]
+    fn a_name_windows_opens_as_something_else_is_a_file_name_only_elsewhere() {
+        for name in [
+            "CON",
+            "nul.css",
+            "nul .css",
+            "CONIN$",
+            "conout$",
+            "com\u{b9}.css",
+            "LPT\u{b2}",
+            "style.css.",
+            "style.css ",
+        ] {
+            assert!(is_windows_alias(name), "{name:?}");
+            assert_eq!(is_file_name(name), !cfg!(windows), "{name:?}");
+        }
+        for name in [
+            "console.css",
+            "conin",
+            "com\u{b9}0",
+            "com\u{bc}",
+            "comb.css",
+        ] {
+            assert!(!is_windows_alias(name), "{name:?}");
+        }
+    }
+
+    #[test]
     fn a_cut_inside_a_character_moves_back_to_its_start() {
         assert_eq!(cut_slug_to(&"é".repeat(10), 5), "éé");
     }
@@ -285,6 +408,38 @@ mod tests {
                 .to_string(),
             "Slug may contain only letters A-Z and a-z, digits, hyphens and underscores"
         );
+    }
+
+    #[test]
+    fn a_device_name_is_an_identifier_but_not_an_address() {
+        for name in ["con", "Prn", "AUX", "nul", "com1", "LPT9"] {
+            assert_eq!(check_identifier(name), Ok(()), "{name}");
+            assert_eq!(
+                check_address_part(name),
+                Err(IdentifierError::Reserved),
+                "{name}"
+            );
+            assert_eq!(
+                check_address("news", name, "entry")
+                    .unwrap_err()
+                    .to_string(),
+                "This name is reserved",
+                "{name}"
+            );
+        }
+        for name in ["console", "com", "com0", "com10", "con-2", "auxiliary"] {
+            assert_eq!(check_address_part(name), Ok(()), "{name}");
+        }
+        assert_eq!(
+            InvalidAddress::new("news/con".to_owned(), IdentifierError::Reserved).reason,
+            "slug is a reserved name"
+        );
+    }
+
+    #[test]
+    fn a_device_name_is_repaired_with_a_number() {
+        assert_eq!(repaired_slug("con").as_deref(), Some("con-2"));
+        assert_eq!(repaired_slug("Aux!").as_deref(), Some("aux-2"));
     }
 
     #[test]

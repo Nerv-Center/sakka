@@ -1,0 +1,399 @@
+# sakka's Linux tests, for every branch pushed to Codeberg.
+#
+# Codeberg pushes a copy of this repository to GitHub, whose runners are free
+# for public repositories. The steps of `just check release` run here through
+# scripts/_ci_step.py, which reads a step's commands and environment from
+# .woodpecker/ and ci/release-check.yml. Left out are the arm64 build, the SBOM
+# and the assembly of the release's image, which no test here reads.
+# check-windows runs the Rust tests and clippy on Windows; no step of the
+# release check does.
+#
+# main runs everything. Only the hook of `just install hooks` keeps an unchecked
+# main from being pushed, and a clone without it or a merge on Codeberg's web
+# page runs no hook.
+#
+# These jobs only test: they need no secret, and nothing is released or
+# published from here.
+name: tests
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+# A new push to a branch ends the run of the one before it.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Says what the branch changes: `rust` for anything the Rust checks read,
+  # `code` for anything but documentation. Without a difference to compare,
+  # everything runs: for main, for a branch with the files of its merge base,
+  # and for a branch that has no merge base with main.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      rust: ${{ steps.compare.outputs.rust }}
+      code: ${{ steps.compare.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The step test-engine also runs the tests of scripts/, which read
+      # .githooks, just/secret.py, minisign.pub, the browser specs and the web
+      # package's manifest and lockfile. A sakka-css test compares
+      # web/e2e/data/css-standard.json with the generated standard. The web
+      # checks read engine/schema, engine/scaffold and
+      # engine/src/api/components.rs, so they run for a Rust change as well.
+      - id: compare
+        run: |
+          rust=true
+          code=true
+          base="$(git merge-base origin/main HEAD || true)"
+          if [ -n "$base" ] && ! git diff --quiet "$base" HEAD; then
+            if git diff --quiet "$base" HEAD -- engine Cargo.toml Cargo.lock rust-toolchain.toml .cargo clippy.toml \
+                deny.toml supply-chain scripts '.woodpecker*' .github ci .githooks just minisign.pub \
+                web/e2e web/package.json web/pnpm-lock.yaml; then
+              rust=false
+            fi
+            if [ "$rust" = false ] && git diff --quiet "$base" HEAD -- . ':(exclude,glob)*.md' ':(exclude)docs'; then
+              code=false
+            fi
+          fi
+          echo "rust=$rust code=$code"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # Downloads the dependencies once for all other jobs. The cache keeps them
+  # until Cargo.lock changes: those of main for every branch, those of a branch
+  # for its own later pushes.
+  fetch-cargo:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: rust:1.100.0-bookworm
+    timeout-minutes: 75
+    env:
+      # crates.io and Codeberg sometimes answer with server errors for longer
+      # than Cargo's default of three retries.
+      CARGO_NET_RETRY: "20"
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      - id: sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/ci-cargo-sources.zip
+          key: cargo-sources-${{ hashFiles('Cargo.lock', 'scripts/_cargo_snapshot.py') }}
+      - if: steps.sources.outputs.cache-hit != 'true'
+        run: python3 scripts/_cargo_snapshot.py prepare
+      # A Windows machine does not find a cache that a Linux container saved.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-sources
+          path: target/ci-cargo-sources.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # The editor's two WASM modules, which the web tests and the frontend use.
+  build-editor:
+    needs: [changes, fetch-cargo]
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - step: build-editor-syntax
+            output: target/editor-syntax
+          - step: build-post-file
+            output: target/post-file
+    runs-on: ubuntu-24.04
+    container:
+      image: rust:1.100.0-bookworm
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - &step_runner
+        run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3 python3-yaml
+      # The checkout belongs to another user than the container's, and git
+      # refuses to read such a repository.
+      - &trust_checkout
+        run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
+      - &download_sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/ci-cargo-sources.zip
+          key: cargo-sources-${{ hashFiles('Cargo.lock', 'scripts/_cargo_snapshot.py') }}
+          fail-on-cache-miss: true
+      - run: python3 scripts/_ci_step.py ${{ matrix.step }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.step }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # The frontend, which the build of sakka embeds.
+  build-web:
+    needs: [changes, build-editor]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: node:22
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *step_runner
+      - *trust_checkout
+      - &download_editor_syntax
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-editor-syntax
+          path: target/editor-syntax
+      - &download_post_file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-post-file
+          path: target/post-file
+      - run: python3 scripts/_ci_step.py build-web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-web
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # sakka and Tinymist as a release ships them, for the browser tests.
+  build-release:
+    needs: [changes, fetch-cargo, build-web]
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - step: build-amd64
+            output: dist/sakka-linux-x86_64
+          - step: build-tinymist
+            output: dist/tinymist-sakka-linux-x86_64
+    runs-on: ubuntu-24.04
+    container:
+      image: rust:1.100.0-bookworm
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *step_runner
+      - *trust_checkout
+      - *download_sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-web
+          path: web/dist
+      - run: python3 scripts/_ci_step.py ${{ matrix.step }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.step }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 1
+
+  test-browser:
+    needs: [changes, build-release]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: node:22
+      options: --init
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *step_runner
+      - *trust_checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-amd64
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-tinymist
+          path: dist
+      # An artifact does not keep the permission to execute a file.
+      - run: chmod +x dist/sakka-linux-x86_64
+      - run: python3 scripts/_ci_step.py test-browser
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-browser-report
+          path: |
+            .local-ci-results/browser.json
+            web/test-results
+          include-hidden-files: true
+          retention-days: 3
+
+  test-web:
+    needs: [changes, build-editor]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: node:22
+      options: --init
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *step_runner
+      - *trust_checkout
+      - *download_editor_syntax
+      - *download_post_file
+      - run: python3 scripts/_ci_step.py test-web
+      # It uses the node_modules that test-web installed, and runs after a
+      # failure too, so that one run shows the failures of both.
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/_ci_step.py test-editor-browser
+      # Only the browser tests write this folder.
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-editor-browser-report
+          path: web/test-results
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # The steps test-engine-bins, test-engine-no-features and those named after a
+  # group of the binaries' unit tests build on test-engine in the local check.
+  # Here each step has a machine of its own, which compiles sakka first.
+  check-rust:
+    needs: [changes, fetch-cargo]
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        step:
+          - check-format
+          - check-clippy
+          - check-clippy-local
+          - audit-deps
+          - test-engine
+          - test-engine-no-features
+          - test-engine-bins
+          - test-engine-read-access-walk
+          - test-engine-write-after-revocation
+          - test-engine-write-after-cancellation
+    runs-on: ubuntu-24.04
+    container:
+      image: rust:1.100.0-bookworm
+      # GitHub starts the container with tail as its first process, which never
+      # clears dead orphans from the process table. --init starts one that does.
+      options: --init
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *step_runner
+      - *trust_checkout
+      - *download_sources
+      - run: python3 scripts/_ci_step.py ${{ matrix.step }}
+
+  # Each command builds what it needs on a machine of its own.
+  check-windows:
+    needs: [changes, fetch-cargo]
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        command:
+          - _tests.py engine --no-bin-tests
+          - _tests.py engine --bin-tests read-access-walk
+          - _tests.py engine --bin-tests write-after-cancellation
+          - _tests.py engine --bin-tests write-after-revocation
+          - _tests.py engine --bin-tests other
+          - _tests.py no-features
+          - _clippy.py
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      # The machine has four CPUs and 16 GB. scripts/_test_workers.py reads the
+      # limits of Linux only and would choose one worker.
+      RUST_TEST_THREADS: "4"
+      # Nothing is built twice here, so incremental data would only take space.
+      CARGO_INCREMENTAL: "0"
+      # The machine's OpenSSL, linked statically as with vcpkg: the tests start
+      # isolated processes, which would have to find a DLL.
+      OPENSSL_INCLUDE_DIR: C:\Program Files\OpenSSL\include
+      OPENSSL_LIB_DIR: C:\Program Files\OpenSSL\lib\VC\x64\MD
+      OPENSSL_LIBS: libssl_static:libcrypto_static
+      OPENSSL_STATIC: "1"
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cargo-sources
+          path: target
+      # rav1d, the AVIF decoder, assembles part of its code with nasm.
+      - shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 5 --retry-all-errors -o nasm.zip \
+            https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip
+          echo "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7 *nasm.zip" | sha256sum -c
+          python -m zipfile -e nasm.zip .
+          cygpath -w "$PWD/nasm-3.02" >> "$GITHUB_PATH"
+      - run: rustup component add clippy
+      - run: python scripts/_cargo_snapshot.py restore
+      # The default folder for temporary files has a short name (RUNNER~1),
+      # which the same folder's canonical path does not have.
+      - env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: python scripts/${{ matrix.command }}
+      - if: ${{ !cancelled() }}
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
+  check-postgres:
+    needs: [changes, fetch-cargo]
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        step:
+          - test-engine-postgres
+          - test-database-postgres
+          - test-engine-postgres-bins
+          - test-engine-postgres-read-access-walk
+          - test-engine-postgres-write-after-revocation
+          - test-engine-postgres-write-after-cancellation
+    runs-on: ubuntu-24.04
+    container:
+      image: rust:1.100.0-bookworm
+      options: --init
+    # The settings of the postgres service in .woodpecker/postgres.yml, which
+    # says why each is there.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sakka
+          POSTGRES_PASSWORD: sakka
+          POSTGRES_DB: sakka_test
+        command: >-
+          postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          -c dynamic_shared_memory_type=mmap -c max_connections=360
+        # The job's steps start when this passes.
+        options: >-
+          --health-cmd "pg_isready -U sakka -d sakka_test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    timeout-minutes: 180
+    steps:
+      - *checkout
+      - *step_runner
+      - *trust_checkout
+      - *download_sources
+      - run: python3 scripts/_ci_step.py ${{ matrix.step }}

@@ -1,10 +1,63 @@
-//! Real-router regression for backend catalog disclosure through upload errors.
+//! Upload authorization, storage disclosure and local video processing.
 
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
+
+#[test]
+fn local_video_opt_in_is_exact_and_cannot_override_enforced_mode() {
+    use super::local_video_tools_allowed;
+    use baitai_media::confine::SandboxMode::{BestEffort, Enforced, Off};
+    use std::ffi::OsStr;
+
+    let enabled = Some(OsStr::new("1"));
+    for mode in [Off, BestEffort] {
+        assert!(!local_video_tools_allowed(false, mode, None));
+        for value in ["", "0", "true", "1 "] {
+            let value = Some(OsStr::new(value));
+            assert!(!local_video_tools_allowed(false, mode, value));
+        }
+        assert!(local_video_tools_allowed(false, mode, enabled));
+    }
+    assert!(!local_video_tools_allowed(false, Enforced, enabled));
+    for mode in [Off, BestEffort, Enforced] {
+        assert!(local_video_tools_allowed(true, mode, None));
+    }
+}
+
+#[tokio::test]
+async fn video_upload_queues_the_worker_independently_of_local_tools() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let state = crate::api::rbac_http_test::make_state(tmp.path()).await;
+    let video = sakka_db::media::MediaRow {
+        filename: "clip.mp4".into(),
+        content_type: "video/mp4".into(),
+        size: 8,
+        sha256: "clip-original".into(),
+        uploaded_at: 1,
+        uploaded_by: None,
+        backend: "local".into(),
+        is_private: false,
+        probe_json: None,
+    };
+    sakka_db::media::upsert(&state.pool, &video).await.unwrap();
+
+    let work = super::queue_encodes(&state, 0, None, &video).await;
+    let jobs = sakka_db::baitai_jobs::list_recent(&state.pool, 2)
+        .await
+        .unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].kind, "video");
+    assert_eq!(jobs[0].media_filename, video.filename);
+
+    let enforced =
+        baitai_media::confine::sandbox_mode() == baitai_media::confine::SandboxMode::Enforced;
+    let opted_in = std::env::var("SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS").as_deref() == Ok("1");
+    let local = cfg!(target_os = "linux") || (opted_in && !enforced);
+    assert_eq!((work.thumbnail, work.probe), (local, local));
+}
 
 struct ObservedBody {
     rx: tokio::sync::mpsc::Receiver<Result<axum::body::Bytes, std::io::Error>>,

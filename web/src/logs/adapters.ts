@@ -1,19 +1,13 @@
-/**
- * Pure adapters turning the four backend log-ish feeds into LogEntry[].
- *
- * No API calls, no side effects — each function is a straight data mapping
- * from its source response shape to the shared LogEntry model. Anything
- * that varies per-category (summary wording, severity mapping, which
- * action a row supports) lives here so the logs page only ever renders
- * LogEntry and interprets LogAction descriptors.
- */
-import type { AuditEntry, ConnectionLogResponse, HoneypotListResponse, BaitaiJobsResponse } from '@/api/types'
+/** Maps the server's ordered logs to translated rows and action descriptors. */
+import type { LogRow } from '@/api/logs'
+import type { AuditEntry } from '@/api/types'
 import type { CrawlerObservation } from '@/api/types'
 import { CrawlerObservation as CrawlerObservationSchema } from '@/api/generated'
 import { FormatRegistry } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
-import { toMillis } from './logEntry'
-import type { LogEntry, LogDetailField, LogSeverity } from './logEntry'
+import type { LogEntry, LogDetailField } from './logEntry'
+
+type LogContent = Omit<LogEntry, 'category' | 'at' | 'severity'>
 
 /** Minimal translator the copy-authoring adapters accept, so they stay pure
  *  (no vue-i18n import, no global lookup) while the summary/action wording
@@ -70,7 +64,7 @@ function auditActor(row: AuditEntry, t: TranslateFn): string {
   return auditUserLabel(row, t) ?? (row.ip_addr || t('pages.logsPage.noRecordedUser'))
 }
 
-function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: TranslateFn): LogEntry {
+function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: TranslateFn): LogContent {
   let summary: string
   if (finding.reason === 'unverified_crawler') {
     summary = t('pages.logsPage.observation.unverifiedCrawler')
@@ -112,16 +106,12 @@ function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: Tr
 
   return {
     id: `audit:${row.id}`,
-    at: toMillis(row.created_at),
-    category: 'audit',
-    severity: 'info',
     actor: finding.account_id == null ? finding.ip
       : row.user_id === finding.account_id ? auditActor(row, t)
       : t('pages.logsPage.userById', { id: finding.account_id }),
     summary,
     detail,
     actions: [],
-    searchText: `${row.action} ${finding.reason}`,
   }
 }
 
@@ -211,7 +201,7 @@ function scopeLabel(type: unknown, value: unknown, t: TranslateFn): string {
   return value == null || value === '' ? typeText : `${typeText}: ${detailValueText(value)}`
 }
 
-function genericAuditEntry(row: AuditEntry, t: TranslateFn): LogEntry {
+function genericAuditEntry(row: AuditEntry, t: TranslateFn): LogContent {
   const resourceId = row.resource_id ?? ''
   const isToken = TOKEN_HASH.test(resourceId)
   // The item a sentence names is the last path segment of the resource
@@ -248,32 +238,36 @@ function genericAuditEntry(row: AuditEntry, t: TranslateFn): LogEntry {
 
   return {
     id: `audit:${row.id}`,
-    at: toMillis(row.created_at),
-    category: 'audit',
-    severity: 'info',
     actor: auditActor(row, t),
     summary,
     detail,
     actions: [],
-    searchText: [row.action, row.resource_type, row.resource_id, row.detail].filter(Boolean).join(' '),
   }
 }
 
-export function auditToLogEntries(rows: AuditEntry[], t: TranslateFn): LogEntry[] {
-  return rows.map((row): LogEntry => {
-    if (row.action === 'crawler.observation') {
-      const finding = parseCrawlerObservation(row.detail)
-      if (finding) return observationLogEntry(row, finding, t)
+export function logRowsToLogEntries(rows: LogRow[], t: TranslateFn): LogEntry[] {
+  return rows.map(row => {
+    const { category, at, severity } = row
+    const base = { category, at, severity }
+    switch (row.category) {
+      case 'audit':
+        return { ...base, ...auditContent(row.audit, t) }
+      case 'firewall':
+        return { ...base, ...firewallContent(row.firewall, t) }
+      case 'honeypot':
+        return { ...base, ...honeypotContent(row.honeypot, t) }
+      case 'encode':
+        return { ...base, ...encodeContent(row.encode, t) }
     }
-    return genericAuditEntry(row, t)
   })
 }
 
-function firewallSeverity(reason: string): LogSeverity {
-  if (reason === 'tor' || reason === 'reputation') return 'error'
-  if (reason === 'vpn') return 'warning'
-  if (reason === 'geo') return 'notice'
-  return 'warning'
+function auditContent(row: AuditEntry, t: TranslateFn): LogContent {
+  if (row.action === 'crawler.observation') {
+    const finding = parseCrawlerObservation(row.detail)
+    if (finding) return observationLogEntry(row, finding, t)
+  }
+  return genericAuditEntry(row, t)
 }
 
 /** ", N hits" suffix shared by the firewall + honeypot summaries, appended
@@ -282,27 +276,21 @@ function hitsSuffix(hits: number, t: TranslateFn): string {
   return hits > 1 ? `, ${t('pages.logsPage.summary.hits', { n: hits })}` : ''
 }
 
-export function connectionLogToLogEntries(res: ConnectionLogResponse, t: TranslateFn): LogEntry[] {
-  return res.entries.map((row): LogEntry => {
-    const detail: LogDetailField[] = [{ label: t('pages.logsPage.fields.reason'), value: row.reason }]
-    if (row.score != null) detail.push({ label: t('pages.logsPage.fields.score'), value: String(row.score) })
-    detail.push({ label: t('pages.logsPage.fields.provider'), value: row.provider })
-    if (row.country != null) detail.push({ label: t('pages.logsPage.fields.country'), value: row.country })
-    detail.push({ label: t('pages.logsPage.fields.hits'), value: String(row.hits) })
-    detail.push({ label: t('pages.logsPage.fields.firstSeen'), value: row.first_seen })
+function firewallContent(row: Extract<LogRow, { category: 'firewall' }>['firewall'], t: TranslateFn): LogContent {
+  const detail: LogDetailField[] = [{ label: t('pages.logsPage.fields.reason'), value: row.reason }]
+  if (row.score != null) detail.push({ label: t('pages.logsPage.fields.score'), value: String(row.score) })
+  detail.push({ label: t('pages.logsPage.fields.provider'), value: row.provider })
+  if (row.country != null) detail.push({ label: t('pages.logsPage.fields.country'), value: row.country })
+  detail.push({ label: t('pages.logsPage.fields.hits'), value: String(row.hits) })
+  detail.push({ label: t('pages.logsPage.fields.firstSeen'), value: row.first_seen })
 
-    return {
-      id: `firewall:${row.id}`,
-      at: toMillis(row.last_seen),
-      category: 'firewall',
-      severity: firewallSeverity(row.reason),
-      actor: row.ip,
-      summary: t('pages.logsPage.summary.firewallBlocked', { reason: row.reason }) + hitsSuffix(row.hits, t),
-      detail,
-      actions: [{ type: 'move-to-allowlist', ip: row.ip }],
-      searchText: '',
-    }
-  })
+  return {
+    id: `firewall:${row.id}`,
+    actor: row.ip,
+    summary: t('pages.logsPage.summary.firewallBlocked', { reason: row.reason }) + hitsSuffix(row.hits, t),
+    detail,
+    actions: [{ type: 'move-to-allowlist', ip: row.ip }],
+  }
 }
 
 /** unix seconds -> "YYYY-MM-DD HH:MM:SS" UTC, matching the firewall adapter's
@@ -312,12 +300,9 @@ function formatUtcDateTime(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toISOString().replace('T', ' ').slice(0, 19)
 }
 
-export function honeypotToLogEntries(res: HoneypotListResponse, t: TranslateFn): LogEntry[] {
-  return res.entries.map((row): LogEntry => ({
+function honeypotContent(row: Extract<LogRow, { category: 'honeypot' }>['honeypot'], t: TranslateFn): LogContent {
+  return {
     id: `honeypot:${row.ip}`,
-    at: toMillis(row.last_seen),
-    category: 'honeypot',
-    severity: 'warning',
     actor: row.ip,
     summary: t('pages.logsPage.summary.honeypotTripped') + hitsSuffix(row.hits, t),
     detail: [
@@ -327,41 +312,30 @@ export function honeypotToLogEntries(res: HoneypotListResponse, t: TranslateFn):
       { label: t('pages.logsPage.fields.lastSeen'), value: formatUtcDateTime(row.last_seen) },
     ],
     actions: [{ type: 'unblock-honeypot', ip: row.ip }],
-    searchText: '',
-  }))
+  }
 }
 
-const ENCODE_TERMINAL_STATUSES = new Set(['done', 'failed', 'canceled'])
+function encodeContent(job: Extract<LogRow, { category: 'encode' }>['encode'], t: TranslateFn): LogContent {
+  const detail: LogDetailField[] = [
+    { label: t('pages.logsPage.fields.kind'), value: job.kind },
+    { label: t('pages.logsPage.fields.status'), value: job.status },
+    { label: t('pages.logsPage.fields.attempts'), value: String(job.attempts) },
+  ]
+  // error_log is the per-attempt failure history; only its last entry
+  // (the most recent attempt) is relevant to a terminal job's row.
+  const errorLog = job.error_log
+  const lastError = errorLog && errorLog.length > 0 ? errorLog[errorLog.length - 1] : undefined
+  if (lastError) {
+    detail.push({ label: t('pages.logsPage.fields.stage'), value: lastError.stage })
+    detail.push({ label: t('pages.logsPage.fields.error'), value: lastError.summary })
+  }
 
-export function encodeToLogEntries(res: BaitaiJobsResponse, t: TranslateFn): LogEntry[] {
-  return res.jobs
-    .filter((job) => ENCODE_TERMINAL_STATUSES.has(job.status))
-    .map((job): LogEntry => {
-      const detail: LogDetailField[] = [
-        { label: t('pages.logsPage.fields.kind'), value: job.kind },
-        { label: t('pages.logsPage.fields.status'), value: job.status },
-        { label: t('pages.logsPage.fields.attempts'), value: String(job.attempts) },
-      ]
-      // error_log is the per-attempt failure history; only its last entry
-      // (the most recent attempt) is relevant to a terminal job's row.
-      const errorLog = job.error_log
-      const lastError = errorLog && errorLog.length > 0 ? errorLog[errorLog.length - 1] : undefined
-      if (lastError) {
-        detail.push({ label: t('pages.logsPage.fields.stage'), value: lastError.stage })
-        detail.push({ label: t('pages.logsPage.fields.error'), value: lastError.summary })
-      }
-
-      return {
-        id: `encode:${job.id}`,
-        at: toMillis(job.completed_at ?? job.created_at),
-        category: 'encode',
-        severity: job.status === 'failed' ? 'error' : job.status === 'canceled' ? 'notice' : 'info',
-        actor: job.media_filename,
-        summary: t('pages.logsPage.summary.encodeJob', { id: job.id, status: job.status })
-          + (job.status === 'failed' && job.last_error ? ` — ${job.last_error}` : ''),
-        detail,
-        actions: [{ type: 'link', label: t('pages.logsPage.summary.viewInEncoder'), to: '/admin/baitai' }],
-        searchText: '',
-      }
-    })
+  return {
+    id: `encode:${job.id}`,
+    actor: job.media_filename,
+    summary: t('pages.logsPage.summary.encodeJob', { id: job.id, status: job.status })
+      + (job.status === 'failed' && job.last_error ? ` — ${job.last_error}` : ''),
+    detail,
+    actions: [{ type: 'link', label: t('pages.logsPage.summary.viewInEncoder'), to: '/admin/baitai' }],
+  }
 }

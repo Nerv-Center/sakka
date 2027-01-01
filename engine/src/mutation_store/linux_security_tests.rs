@@ -123,3 +123,67 @@ fn finishing_a_file_for_a_destination_without_a_parent_is_an_error() {
     let error = crate::project_lock::linux::finish_file(&file, Path::new("")).unwrap_err();
     assert!(error.to_string().contains("parent"), "{error}");
 }
+
+#[test]
+fn attribute_names_may_be_shorter_than_the_size_reported_for_them() {
+    // overlayfs counts its own attributes in the size and leaves them out of
+    // the list, for a file with other attributes and for one without.
+    for listed in [&b"system.posix_acl_access\0user.note\0"[..], b""] {
+        let names = crate::project_lock::linux::attribute_names(|buffer| {
+            if buffer.is_empty() {
+                return Ok(listed.len() + 20);
+            }
+            buffer[..listed.len()].copy_from_slice(listed);
+            Ok(listed.len())
+        })
+        .unwrap();
+        let names: Vec<_> = names
+            .iter()
+            .flat_map(|name| name.to_bytes_with_nul())
+            .copied()
+            .collect();
+        assert_eq!(names, listed);
+    }
+}
+
+#[test]
+fn only_a_filesystem_without_extended_attributes_may_refuse_the_names() {
+    let refused = |code: i32| {
+        crate::project_lock::linux::attribute_names(move |_| {
+            Err(std::io::Error::from_raw_os_error(code).into())
+        })
+    };
+    assert!(refused(libc::EOPNOTSUPP).unwrap().is_empty());
+    assert!(refused(libc::EACCES).is_err());
+}
+
+#[test]
+fn names_that_cannot_be_read_after_their_size_are_an_error() {
+    // Taking them for no names would drop an ACL from the replacement. The
+    // kernel answers ERANGE when the list grew between the two calls.
+    for code in [libc::ERANGE, libc::EOPNOTSUPP] {
+        let error = crate::project_lock::linux::attribute_names(|buffer| {
+            if buffer.is_empty() {
+                return Ok(20);
+            }
+            Err(std::io::Error::from_raw_os_error(code).into())
+        })
+        .unwrap_err();
+        let error = error.downcast_ref::<std::io::Error>().unwrap();
+        assert_eq!(error.raw_os_error(), Some(code));
+    }
+}
+
+#[test]
+fn a_list_of_names_without_its_last_nul_is_an_error() {
+    let listed = b"user.note";
+    let error = crate::project_lock::linux::attribute_names(|buffer| {
+        if buffer.is_empty() {
+            return Ok(listed.len());
+        }
+        buffer.copy_from_slice(listed);
+        Ok(listed.len())
+    })
+    .unwrap_err();
+    assert!(error.to_string().contains("inventory"), "{error}");
+}

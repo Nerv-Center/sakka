@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { type DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { ChromePicker } from 'vue-color'
 import {
   getSpace, updateSpace, getSettings, listSpaces, listCategories,
   listSpacePermissions, listUsers, getThemeAssignments, listGitRemotes,
-  listPosts, createCategory, deleteCategory, listCategoryDeletions, keepCategory,
+  listPosts, createCategory, updateCategory, deleteCategory, countCategoryDeletion, listCategoryDeletions, keepCategory,
 } from '@/api/client'
 import { listMediaBackends } from '@/api/media'
 import messages from '@/i18n/messages'
@@ -16,6 +17,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import App from '@/App.vue'
 import SpaceEditorPage from './SpaceEditorPage.vue'
@@ -24,7 +26,7 @@ vi.mock('@/api/client', () => ({
   getSpace: vi.fn(), updateSpace: vi.fn(), getSettings: vi.fn(),
   listSpaces: vi.fn(), listCategories: vi.fn(), listPosts: vi.fn(),
   getMySpacePermission: vi.fn(async () => null), listPostsLight: vi.fn(async () => []),
-  createCategory: vi.fn(), updateCategory: vi.fn(), deleteCategory: vi.fn(),
+  createCategory: vi.fn(), updateCategory: vi.fn(), deleteCategory: vi.fn(), countCategoryDeletion: vi.fn(),
   listSpacePermissions: vi.fn(), setSpacePermission: vi.fn(), deleteSpacePermission: vi.fn(),
   listUsers: vi.fn(), getThemeAssignments: vi.fn(), listGitRemotes: vi.fn(),
   listCategoryDeletions: vi.fn(), stopCategoryDeletion: vi.fn(), resumeCategoryDeletion: vi.fn(), keepCategory: vi.fn(),
@@ -183,8 +185,10 @@ describe('space editor category delete', () => {
   })
 
   beforeEach(() => {
-    vi.mocked(listCategories).mockResolvedValue([general, travel, reviews])
+    vi.mocked(listCategories).mockResolvedValue([{ ...general }, { ...travel }, { ...reviews }])
     vi.mocked(listPosts).mockResolvedValue([])
+    vi.mocked(countCategoryDeletion).mockImplementation(async (_space, category) =>
+      category === 'reviews' ? { posts: 0, drafts: 0 } : { posts: 48213, drafts: 0 })
   })
 
   type Wrapper = Awaited<ReturnType<typeof render>>
@@ -344,10 +348,21 @@ describe('space editor category delete', () => {
     vi.mocked(deleteCategory).mockRejectedValue(new Error('Gateway Timeout'))
     const wrapper = await render()
     await deleteButton(wrapper, 'reviews').trigger('click')
+    await flushPromises()
     wrapper.findComponent(ConfirmModal).vm.$emit('confirm')
     await flushPromises()
     expect(wrapper.findComponent(ConfirmModal).props('error')).toBe('Gateway Timeout')
     expect(pageErrors(wrapper)).toEqual([])
+  })
+
+  it('a category whose only posts are drafts opens the delete dialog with their count', async () => {
+    vi.mocked(countCategoryDeletion).mockResolvedValue({ posts: 0, drafts: 3 })
+    const wrapper = await render()
+    await deleteButton(wrapper, 'reviews').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(ConfirmModal).exists()).toBe(false)
+    expect(wrapper.findComponent(DeleteCategoryModal).props('count')).toEqual({ posts: 0, drafts: 3 })
+    expect(countCategoryDeletion).toHaveBeenCalledWith('notes', 'reviews')
   })
 
   it('a delete that started although its request failed closes the dialog and shows the row\'s progress', async () => {
@@ -375,6 +390,7 @@ describe('space editor category delete', () => {
     vi.mocked(deleteCategory).mockResolvedValue({ deletion: deletion('running', { category: 'reviews', moved_to_general: 0, remaining: 0, phase: 'records' }) })
     const wrapper = await render()
     await deleteButton(wrapper, 'reviews').trigger('click')
+    await flushPromises()
     wrapper.findComponent(ConfirmModal).vm.$emit('confirm')
     await flushPromises()
     expect(wrapper.findComponent(ConfirmModal).exists()).toBe(false)
@@ -429,6 +445,355 @@ describe('space editor category delete', () => {
     expect(row(wrapper, 'travel').text()).not.toContain('Delete stopped')
     expect(row(wrapper, 'travel').text()).toContain('28,713 posts')
     expect(deleteButton(wrapper, 'travel').exists()).toBe(true)
+  })
+
+  describe('a refused category action', () => {
+    const reason = 'Move non-post files out of the category before deleting it'
+    const card = (wrapper: Wrapper) => wrapper.findAllComponents(SectionCard)
+      .find(section => section.find('h3').text() === t('pages.spaceEditorPage.sectionCategories'))!
+    const alerts = (wrapper: Wrapper) => card(wrapper).findAll('[role="alert"]')
+
+    async function openForm(wrapper: Wrapper) {
+      await card(wrapper).findAll('button').find(b => b.text() === t('pages.spaceEditorPage.new'))!.trigger('click')
+      return card(wrapper).get(`input[placeholder="${t('pages.spaceEditorPage.placeholderCategoryName')}"]`)
+    }
+
+    async function refuseDelete(wrapper: Wrapper) {
+      vi.mocked(countCategoryDeletion).mockRejectedValueOnce(new Error(reason))
+      await deleteButton(wrapper, 'travel').trigger('click')
+      await flushPromises()
+    }
+
+    it('shows its reason between the heading and the new category form, and nowhere else', async () => {
+      const wrapper = await render()
+      await openForm(wrapper)
+      await refuseDelete(wrapper)
+      expect(pageErrors(wrapper)).toEqual([reason])
+      expect(alerts(wrapper).map(alert => alert.text())).toEqual([expect.stringContaining(reason)])
+      const alert = alerts(wrapper)[0]!.element
+      expect(alert.previousElementSibling!.querySelector('h3')).not.toBeNull()
+      expect(alert.nextElementSibling!.querySelector('input')).not.toBeNull()
+      await alerts(wrapper)[0]!.get('button').trigger('click')
+      expect(pageErrors(wrapper)).toEqual([])
+    })
+
+    it('brings its reason into view once it is shown', async () => {
+      const original = Element.prototype.scrollIntoView
+      const scrolled: unknown[] = []
+      Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+        scrolled.push([this.isConnected && this.textContent!.includes(reason), options])
+      }
+      try {
+        await refuseDelete(await render())
+        expect(scrolled).toEqual([[true, { block: 'nearest' }]])
+      } finally {
+        Element.prototype.scrollIntoView = original
+      }
+    })
+
+    it('is gone when the next category action starts', async () => {
+      const wrapper = await render()
+      await refuseDelete(wrapper)
+      expect(alerts(wrapper)).toHaveLength(1)
+      vi.mocked(countCategoryDeletion).mockReturnValue(deferred<never>().promise)
+      await deleteButton(wrapper, 'reviews').trigger('click')
+      expect(alerts(wrapper)).toHaveLength(0)
+    })
+
+    const actions: Record<string, (wrapper: Wrapper) => Promise<unknown> | void> = {
+      create: async (wrapper) => {
+        const name = await openForm(wrapper)
+        await name.setValue('Work')
+        await name.trigger('keydown', { key: 'Enter' })
+      },
+      rename: async (wrapper) => {
+        await row(wrapper, 'travel').get('button[title="Click to rename"]').trigger('click')
+        const name = row(wrapper, 'travel').get('input')
+        await name.setValue('Trips')
+        await name.trigger('keydown', { key: 'Enter' })
+      },
+      icon: async (wrapper) => {
+        await row(wrapper, 'travel').get('.cat-icon-btn').trigger('click')
+        wrapper.getComponent(MediaPickerModal).vm.$emit('select', '/media/plane.png')
+      },
+      colour: async (wrapper) => {
+        await row(wrapper, 'travel').get('.cat-color-swatch').trigger('click')
+        wrapper.getComponent(ChromePicker).vm.$emit('update:modelValue', '#112233')
+      },
+    }
+    it.each(Object.keys(actions))('shows a failed %s in the card and not at the top of the page', async (action) => {
+      vi.mocked(createCategory).mockRejectedValue(new Error('refused'))
+      vi.mocked(updateCategory).mockRejectedValue(new Error('refused'))
+      const wrapper = await render()
+      await actions[action]!(wrapper)
+      await flushPromises()
+      expect(pageErrors(wrapper)).toEqual(['refused'])
+      expect(alerts(wrapper)).toHaveLength(1)
+    })
+
+    it.each(['icon', 'colour'])('takes back a refused %s', async (action) => {
+      vi.mocked(listCategories).mockResolvedValue([general, { ...travel, icon: 'old.png', color: '#00ff00' }, reviews] as never)
+      vi.mocked(updateCategory).mockRejectedValue(new Error('refused'))
+      const wrapper = await render()
+      const look = () => row(wrapper, 'travel').get('.cat-color-swatch').attributes('style') + row(wrapper, 'travel').get('.cat-icon-btn').html()
+      const before = look()
+      await actions[action]!(wrapper)
+      expect(look()).not.toBe(before)
+      await flushPromises()
+      expect(look()).toBe(before)
+    })
+
+    it('shows a failed list after a finished delete in the card', async () => {
+      vi.useFakeTimers()
+      try {
+        vi.mocked(listCategoryDeletions).mockResolvedValueOnce([deletion('running')]).mockResolvedValue([deletion('finished')])
+        const wrapper = await render()
+        vi.mocked(listCategories).mockRejectedValue(new Error('offline'))
+        await vi.advanceTimersByTimeAsync(2000)
+        await flushPromises()
+        expect(pageErrors(wrapper)).toEqual(['offline'])
+        expect(alerts(wrapper)).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(['the request', 'the new list'])('shows a failed Keep category in the card: %s', async (failed) => {
+      vi.mocked(listCategoryDeletions).mockResolvedValue([deletion('stopped', { stop_reason: 'stopped_by', stop_detail: 'Mira' })])
+      vi.mocked(keepCategory).mockResolvedValue(deletion('kept'))
+      const wrapper = await render()
+      if (failed === 'the request') vi.mocked(keepCategory).mockRejectedValue(new Error('refused'))
+      else vi.mocked(listCategories).mockRejectedValue(new Error('refused'))
+      await row(wrapper, 'travel').findAll('button').find(b => b.text() === 'Keep category')!.trigger('click')
+      await flushPromises()
+      expect(pageErrors(wrapper)).toEqual(['refused'])
+      expect(alerts(wrapper)).toHaveLength(1)
+    })
+  })
+
+  // Dragging in the color picker changes the color many times a second.
+  it('saves one color at a time and the newest one last', async () => {
+    const saves: ReturnType<typeof deferred<unknown>>[] = []
+    vi.mocked(updateCategory).mockImplementation((() => {
+      saves.push(deferred())
+      return saves.at(-1)!.promise
+    }) as never)
+    const wrapper = await render()
+    await row(wrapper, 'travel').get('.cat-color-swatch').trigger('click')
+    const pick = (hex: string) => wrapper.getComponent(ChromePicker).vm.$emit('update:modelValue', hex)
+    pick('#110000')
+    pick('#220000')
+    pick('#330000')
+    expect(vi.mocked(updateCategory).mock.calls).toEqual([['notes', 'travel', { color: '#110000' }]])
+    saves[0]!.resolve({ ...travel, color: '#110000' })
+    await flushPromises()
+    expect(row(wrapper, 'travel').get<HTMLElement>('.cat-color-swatch').element.style.background).toBe('#330000')
+    expect(vi.mocked(updateCategory).mock.calls.slice(1)).toEqual([['notes', 'travel', { color: '#330000' }]])
+    saves[1]!.resolve({ ...travel, color: '#330000' })
+    await flushPromises()
+    expect(updateCategory).toHaveBeenCalledTimes(2)
+  })
+
+  it('puts the cursor into the name field of a new category', async () => {
+    const wrapper = await render()
+    await wrapper.findAll('button').find(b => b.text() === t('pages.spaceEditorPage.new'))!.trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.getAttribute('placeholder')).toBe(t('pages.spaceEditorPage.placeholderCategoryName'))
+  })
+
+  describe('renaming a category', () => {
+    async function openRename() {
+      const wrapper = await render()
+      await row(wrapper, 'travel').get('button[title="Click to rename"]').trigger('click')
+      const name = row(wrapper, 'travel').get<HTMLInputElement>('input')
+      return { wrapper, name }
+    }
+    /** A browser takes the focus from the field when it removes it. */
+    async function press(name: Omit<DOMWrapper<HTMLInputElement>, 'exists'>, key: string) {
+      const field = name.element
+      await name.trigger('keydown', { key })
+      field.dispatchEvent(new FocusEvent('blur'))
+      await flushPromises()
+    }
+
+    it('puts the cursor into the field with the name selected', async () => {
+      const { name } = await openRename()
+      expect(document.activeElement).toBe(name.element)
+      expect(name.element.value.slice(name.element.selectionStart!, name.element.selectionEnd!)).toBe('Travel')
+    })
+
+    it('saves the name once on Enter', async () => {
+      vi.mocked(updateCategory).mockResolvedValueOnce({ ...travel, slug: 'trips', name: 'Trips' } as never)
+        .mockRejectedValue(new Error('not found'))
+      const { wrapper, name } = await openRename()
+      await name.setValue('Trips')
+      await press(name, 'Enter')
+      expect(updateCategory).toHaveBeenCalledTimes(1)
+      expect(row(wrapper, 'trips').text()).toContain('Trips')
+      expect(pageErrors(wrapper)).toEqual([])
+    })
+
+    it('keeps the old name on Escape', async () => {
+      const { wrapper, name } = await openRename()
+      await name.setValue('Trips')
+      await press(name, 'Escape')
+      expect(updateCategory).not.toHaveBeenCalled()
+      expect(row(wrapper, 'travel').text()).toContain('Travel')
+    })
+
+    it('saves the name when the field loses the focus', async () => {
+      vi.mocked(updateCategory).mockResolvedValue({ ...travel, name: 'Trips' } as never)
+      const { name } = await openRename()
+      await name.setValue('Trips')
+      await name.trigger('blur')
+      expect(vi.mocked(updateCategory).mock.calls).toEqual([['notes', 'travel', { name: 'Trips' }]])
+    })
+  })
+
+  // The numbers of moved posts include drafts, the counts in the list do not.
+  it('takes the counts after a delete from the server', async () => {
+    vi.mocked(deleteCategory).mockResolvedValue({ moved_to_general: 5, moved_to_target: 0 } as never)
+    const wrapper = await render()
+    await deleteButton(wrapper, 'travel').trigger('click')
+    await flushPromises()
+    vi.mocked(listCategories).mockResolvedValue([{ ...general, post_count: 214 }, reviews])
+    wrapper.getComponent(DeleteCategoryModal).vm.$emit('confirm', [])
+    await flushPromises()
+    expect(row(wrapper, 'travel').exists()).toBe(false)
+    expect(row(wrapper, 'general').text()).toContain('214 posts')
+  })
+
+  // Listing the categories of a large space takes a while.
+  describe('a list that was read before a change', () => {
+    async function deleteWithSlowList() {
+      vi.mocked(deleteCategory).mockResolvedValue({ moved_to_general: 1, moved_to_target: 0 } as never)
+      const wrapper = await render()
+      const slow = deferred<unknown>()
+      vi.mocked(listCategories).mockReturnValueOnce(slow.promise as never)
+      await deleteButton(wrapper, 'travel').trigger('click')
+      await flushPromises()
+      wrapper.getComponent(DeleteCategoryModal).vm.$emit('confirm', [])
+      await flushPromises()
+      const slugs = () => wrapper.findAll('[data-testid^="category-row-"]')
+        .map(r => r.attributes('data-testid')!.replace('category-row-', ''))
+      return { wrapper, slow, slugs }
+    }
+    const work = { slug: 'work', name: 'Work', post_count: 0 }
+    async function create(wrapper: Wrapper) {
+      vi.mocked(createCategory).mockResolvedValue(work as never)
+      await wrapper.findAll('button').find(b => b.text() === t('pages.spaceEditorPage.new'))!.trigger('click')
+      const name = wrapper.get(`input[placeholder="${t('pages.spaceEditorPage.placeholderCategoryName')}"]`)
+      await name.setValue('Work')
+      await name.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+    }
+
+    it('does not remove a category created since', async () => {
+      const { wrapper, slow, slugs } = await deleteWithSlowList()
+      await create(wrapper)
+      vi.mocked(listCategories).mockResolvedValue([general, reviews, work])
+      slow.resolve([general, reviews])
+      await flushPromises()
+      expect(slugs()).toEqual(['general', 'reviews', 'work'])
+    })
+
+    it('does not show a created category twice', async () => {
+      const { wrapper, slow, slugs } = await deleteWithSlowList()
+      slow.resolve([general, reviews, work])
+      await flushPromises()
+      await create(wrapper)
+      expect(slugs()).toEqual(['general', 'reviews', 'work'])
+    })
+
+    it('does not bring back the old name of a category renamed since', async () => {
+      const { wrapper, slow, slugs } = await deleteWithSlowList()
+      const critique = { ...reviews, slug: 'critique', name: 'Critique' }
+      vi.mocked(updateCategory).mockResolvedValue(critique as never)
+      await row(wrapper, 'reviews').get('button[title="Click to rename"]').trigger('click')
+      await row(wrapper, 'reviews').get('input').setValue('Critique')
+      await row(wrapper, 'reviews').get('input').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      vi.mocked(listCategories).mockResolvedValue([general, critique])
+      slow.resolve([general, reviews])
+      await flushPromises()
+      expect(slugs()).toEqual(['general', 'critique'])
+    })
+
+    it('does not bring back an empty category deleted since', async () => {
+      const { wrapper, slow, slugs } = await deleteWithSlowList()
+      await deleteButton(wrapper, 'reviews').trigger('click')
+      await flushPromises()
+      wrapper.findAllComponents(ConfirmModal).at(-1)!.vm.$emit('confirm')
+      await flushPromises()
+      vi.mocked(listCategories).mockResolvedValue([general])
+      slow.resolve([general, reviews])
+      await flushPromises()
+      expect(slugs()).toEqual(['general'])
+    })
+  })
+
+  describe('icon and color saves that overlap', () => {
+    type Save = { change: object, resolve: (row: unknown) => void, reject: (reason: Error) => void }
+    async function withPendingSaves() {
+      const saves: Save[] = []
+      vi.mocked(updateCategory).mockImplementation(((_space: string, _category: string, change: object) =>
+        new Promise((resolve, reject) => { saves.push({ change, resolve, reject }) })) as never)
+      const wrapper = await render()
+      const pickIcon = async (file: string) => {
+        await row(wrapper, 'travel').get('.cat-icon-btn').trigger('click')
+        wrapper.getComponent(MediaPickerModal).vm.$emit('select', `/media/${file}`)
+        await flushPromises()
+      }
+      return { wrapper, saves, pickIcon }
+    }
+
+    it('saves the newer value although the older one was refused', async () => {
+      const { wrapper, saves, pickIcon } = await withPendingSaves()
+      await pickIcon('a.png')
+      await pickIcon('b.png')
+      saves[0]!.reject(new Error('refused'))
+      await flushPromises()
+      expect(saves.map(save => save.change)).toEqual([{ icon: 'a.png' }, { icon: 'b.png' }])
+      saves[1]!.resolve({ ...travel, icon: 'b.png' })
+      await flushPromises()
+      expect(row(wrapper, 'travel').get('.cat-icon-btn').html()).toContain('b.png')
+      expect(pageErrors(wrapper)).toEqual([])
+    })
+
+    it('keeps the reason of a refused icon when a color is saved', async () => {
+      const { wrapper, saves, pickIcon } = await withPendingSaves()
+      await row(wrapper, 'travel').get('.cat-color-swatch').trigger('click')
+      wrapper.getComponent(ChromePicker).vm.$emit('update:modelValue', '#112233')
+      await pickIcon('a.png')
+      saves[1]!.reject(new Error('refused'))
+      await flushPromises()
+      saves[0]!.resolve({ ...travel, color: '#112233' })
+      await flushPromises()
+      expect(pageErrors(wrapper)).toEqual(['refused'])
+    })
+  })
+
+  it('opens the delete dialog only for the category pressed last', async () => {
+    const counts = { travel: deferred<{ posts: number, drafts: number }>(), general: null, reviews: deferred<{ posts: number, drafts: number }>() }
+    vi.mocked(countCategoryDeletion).mockImplementation((_space, category) => counts[category as 'travel']!.promise)
+    const wrapper = await render()
+    await deleteButton(wrapper, 'travel').trigger('click')
+    await deleteButton(wrapper, 'reviews').trigger('click')
+    counts.travel.resolve({ posts: 3, drafts: 0 })
+    await flushPromises()
+    expect(wrapper.findComponent(DeleteCategoryModal).exists()).toBe(false)
+    counts.reviews.resolve({ posts: 1, drafts: 0 })
+    await flushPromises()
+    expect(wrapper.getComponent(DeleteCategoryModal).props('category')).toMatchObject({ slug: 'reviews' })
+  })
+
+  it('a failed save shows its error at the top of the page and not next to the categories', async () => {
+    vi.mocked(updateSpace).mockRejectedValue(new Error('offline'))
+    const wrapper = await render()
+    await wrapper.get(nameInput).setValue('Diary')
+    await saveChanges(wrapper)
+    expect(pageErrors(wrapper)).toEqual(['offline'])
+    expect(wrapper.findAllComponents(SectionCard).some(section => section.findComponent(ErrorBanner).exists())).toBe(false)
   })
 })
 

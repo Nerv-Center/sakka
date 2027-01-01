@@ -134,6 +134,9 @@ impl From<DocumentError> for AuthoringError {
                 "unsupported_source",
                 message,
             ),
+            DocumentError::Storage(error) if sakka_db::is_unstorable_text(&error) => {
+                Self::invalid("The post contains a NUL character, which cannot be stored.")
+            }
             DocumentError::Storage(_) => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "unavailable",

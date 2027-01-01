@@ -73,6 +73,7 @@ mime_guess         = { workspace = true, optional = true }
 webauthn-rs        = { workspace = true, optional = true }
 uuid               = { workspace = true, optional = true }
 bs58               = { workspace = true, optional = true }
+base64             = { version = "0.22", optional = true }
 url                = { workspace = true, optional = true }
 ureq               = { workspace = true, optional = true, features = ["json"] }
 totp-rs            = { version = "5", features = ["otpauth"], optional = true }
@@ -148,6 +149,7 @@ serve = [
     "dep:webauthn-rs",
     "dep:uuid",
     "dep:bs58",
+    "dep:base64",
     "dep:url",
     "dep:ureq",
     "dep:totp-rs",

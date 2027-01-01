@@ -2,9 +2,11 @@
 //! Native execution and transport limits are owned by the confined session.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -12,6 +14,8 @@ use axum::response::{IntoResponse, Response};
 
 use serde::Serialize;
 
+use crate::api::auth_quota::{AttemptBudget, Refusal};
+use crate::api::instance_token;
 use crate::api::network_boundary::{open_without_credential, sent_by_this_machine};
 use crate::serve::AppState;
 mod framing;
@@ -48,6 +52,7 @@ pub async fn lsp_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
     crate::api::RequestOrigin(origin): crate::api::RequestOrigin,
+    Extension(attempts): Extension<AttemptBudget>,
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
@@ -77,9 +82,10 @@ pub async fn lsp_ws_handler(
             )
                 .into_response();
         };
-        match authenticate_lsp_token(&state, origin, token).await {
-            Some(a) => a,
-            None => {
+        match authenticate_lsp_token(&state, origin, attempts, token).await {
+            Err(refusal) => return refusal.into_response(),
+            Ok(Some(a)) => a,
+            Ok(None) => {
                 return (
                     StatusCode::UNAUTHORIZED,
                     serde_json::json!({ "error": "invalid or missing token" }).to_string(),
@@ -216,11 +222,15 @@ impl LspAuth {
 ///
 /// Plain user session tokens are intentionally rejected — see the
 /// comment in [`lsp_ws_handler`].
-pub(crate) async fn authenticate_lsp_token(
+///
+/// A credential that is no ticket spends one of the address's `attempts` at
+/// the instance token.
+pub(super) async fn authenticate_lsp_token(
     state: &AppState,
     origin: sakka_db::admission::Origin,
+    attempts: AttemptBudget,
     token: &str,
-) -> Option<LspAuth> {
+) -> Result<Option<LspAuth>, Refusal> {
     let hash = crate::api::auth::sha256_hex(token);
     let ticket = {
         let mut tickets = state.lsp_tickets.lock().await;
@@ -228,7 +238,7 @@ pub(crate) async fn authenticate_lsp_token(
     };
     if let Some(ticket) = ticket {
         if ticket.expiry <= std::time::Instant::now() {
-            return None;
+            return Ok(None);
         }
         let scope = LspAuth::Space {
             user_id: ticket.user_id,
@@ -236,30 +246,20 @@ pub(crate) async fn authenticate_lsp_token(
             credential_hash: ticket.credential_hash,
             origin,
         };
-        return scope.currently_allowed(&state.pool).await.then_some(scope);
+        return Ok(scope.currently_allowed(&state.pool).await.then_some(scope));
     }
-    if let Some(hash_pw) = state.api_token_hash.as_deref() {
-        let hash_pw = hash_pw.to_owned();
-        let token = token.to_owned();
-        let ok =
-            tokio::task::spawn_blocking(move || super::auth::verify_password(&token, &hash_pw))
-                .await
-                .unwrap_or(false);
-        if ok
-            && matches!(
-                sakka_db::admission::access(
-                    &state.pool,
-                    origin,
-                    sakka_db::admission::Presented::Instance
-                )
-                .await,
-                Ok(sakka_db::admission::Access::Granted(_))
+    let ip = origin.client().unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    let operator = instance_token::verify(state, attempts, ip, token).await?
+        && matches!(
+            sakka_db::admission::access(
+                &state.pool,
+                origin,
+                sakka_db::admission::Presented::Instance
             )
-        {
-            return Some(LspAuth::Operator);
-        }
-    }
-    None
+            .await,
+            Ok(sakka_db::admission::Access::Granted(_))
+        );
+    Ok(operator.then_some(LspAuth::Operator))
 }
 
 /// Where the resolved tinymist binary came from.

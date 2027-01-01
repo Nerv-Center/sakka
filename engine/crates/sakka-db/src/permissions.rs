@@ -77,12 +77,20 @@ pub async fn set_authorized(
 }
 
 pub async fn get(pool: &Pool, user_id: i64, space_slug: &str) -> Result<Option<SpacePermission>> {
+    get_with(pool, user_id, space_slug).await
+}
+
+pub(crate) async fn get_with(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    user_id: i64,
+    space_slug: &str,
+) -> Result<Option<SpacePermission>> {
     let row = sqlx::query_as::<_, SpacePermission>(crate::sq(
         "SELECT * FROM space_permissions WHERE user_id = $1 AND space_slug = $2",
     ))
     .bind(user_id)
     .bind(space_slug)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(row)
 }

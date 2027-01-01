@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use sakka_content::config::{
-    SiteConfig, SiteOverrides, effective_default_theme, effective_home_theme,
+    SiteConfig, SiteOverrides, effective_default_theme, effective_home_theme, stored_default_theme,
 };
 
 /// The site's default theme and the theme its homepage renders with.
@@ -23,9 +23,7 @@ impl SiteThemes {
     /// build renders. Callers that already hold both use this.
     pub(crate) fn from(config: &SiteConfig, overrides: &SiteOverrides) -> Self {
         Self::from_values(
-            overrides
-                .default_theme
-                .as_deref()
+            stored_default_theme(overrides.default_theme.as_deref())
                 .or(config.default_theme.as_deref()),
             overrides
                 .homepage_theme
@@ -74,7 +72,7 @@ pub(crate) async fn resolve(
         Err(error) => return Err(error.into()),
     };
     Ok(SiteThemes::from_values(
-        default_setting.as_deref().or(toml.default_theme.as_deref()),
+        stored_default_theme(default_setting.as_deref()).or(toml.default_theme.as_deref()),
         homepage_setting
             .as_deref()
             .or(toml.homepage_theme.as_deref()),
@@ -83,11 +81,22 @@ pub(crate) async fn resolve(
     .await)
 }
 
-/// Whether `themes_dir/<theme>` is a directory.
+/// Whether `themes_dir` holds a folder spelled exactly `theme`. The name is
+/// looked up in the folder's listing, so a path to somewhere else is not a
+/// theme, and neither is another spelling that a filesystem which ignores
+/// letter case would open.
 pub(crate) async fn theme_exists(themes_dir: &Path, theme: &str) -> bool {
-    tokio::fs::metadata(themes_dir.join(theme))
-        .await
-        .is_ok_and(|meta| meta.is_dir())
+    let Ok(mut entries) = tokio::fs::read_dir(themes_dir).await else {
+        return false;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if entry.file_name().to_str() == Some(theme) {
+            return tokio::fs::metadata(entry.path())
+                .await
+                .is_ok_and(|meta| meta.is_dir());
+        }
+    }
+    false
 }
 
 /// The site's default theme (see [`resolve`]).
@@ -229,6 +238,36 @@ homepage_theme = \"editorial\"
                 homepage: "harbour".into()
             }
         );
+    }
+
+    /// The sign-in page reads files of the default theme for everyone, so a
+    /// value stored before writes checked it must not name a folder elsewhere.
+    /// The theme of `sakka.toml` applies instead, here and in the site build.
+    #[tokio::test]
+    async fn a_stored_default_theme_that_is_a_path_is_not_used() {
+        let tmp = project("default_theme = \"terminal\"\n", THEMES);
+        std::fs::create_dir_all(tmp.path().join("content")).unwrap();
+        let pool = sakka_db::test_support::pool().await;
+        let outside = tmp.path().join("content").to_string_lossy().into_owned();
+        for path in ["..", "../content", "terminal/../../content", &outside] {
+            sakka_db::settings::set(&pool, SITE_DEFAULT_THEME, path)
+                .await
+                .unwrap();
+            assert_eq!(
+                default_theme(&pool, tmp.path()).await.unwrap(),
+                "terminal",
+                "{path}"
+            );
+            let mut config = SiteConfig::load(tmp.path()).unwrap();
+            let overrides = sakka_db::settings::get_site_overrides(&pool).await.unwrap();
+            assert_eq!(
+                SiteThemes::from(&config, &overrides).default,
+                "terminal",
+                "{path}"
+            );
+            config.apply_overrides(&overrides);
+            assert_eq!(config.theme(), "terminal", "{path}");
+        }
     }
 
     /// An empty homepage theme in sakka.toml means "unset", as an empty

@@ -57,6 +57,11 @@ pub(super) const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         method: Method::GET,
+        path: "/admin/logs",
+        auth: Admin,
+    },
+    RoutePolicy {
+        method: Method::GET,
         path: "/admin/audit/user/{id}",
         auth: Admin,
     },

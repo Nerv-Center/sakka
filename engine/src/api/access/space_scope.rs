@@ -1,6 +1,6 @@
 //! The caller's standing in one space, resolved once per request.
 //!
-//! [`SpaceScope::resolve`] is the only constructor. It answers a space that
+//! [`SpaceScope::resolve`] answers a space that
 //! does not exist and a private space the caller holds no role in with the
 //! same [`space_hidden`] error, so no route can tell the two apart. Role
 //! checks on a resolved scope ([`SpaceScope::require`]) answer 403 only for a
@@ -57,35 +57,48 @@ impl SpaceScope {
     ) -> Result<Option<SpaceScope>, ApiError> {
         let Some(space) = sakka_db::spaces::get(pool, slug)
             .await
-            .map_err(|e| ApiError::internal_fault(format!("space lookup failed: {e}")))?
+            .map_err(|e| ApiError::database_fault("space lookup failed", e))?
         else {
             return Ok(None);
         };
-        let role = match user {
+        let permission = match user {
             Some(user) => sakka_db::permissions::get(pool, user.id, slug)
                 .await
-                .map_err(|e| ApiError::internal_fault(format!("permissions lookup failed: {e}")))?
-                .and_then(|permission| SpaceRole::from_str(&permission.role)),
+                .map_err(|e| ApiError::database_fault("permissions lookup failed", e))?,
             None => None,
         };
-        let readable_without_role = space.visibility.is_readable_without_role();
-        if !readable_without_role && role.is_none() {
-            return Ok(None);
-        }
+        let scope = Self::from_facts(user, slug, Some(space), permission);
         #[cfg(test)]
-        if let Some(user) = user {
+        if scope.is_some()
+            && let Some(user) = user
+        {
             crate::api::write_after_revocation::check_point(
                 "access::SpaceScope::resolve",
                 &user.username,
             )
             .await;
         }
-        Ok(Some(SpaceScope {
+        Ok(scope)
+    }
+
+    /// Resolve already-read facts, including those from a request's log transaction.
+    pub(super) fn from_facts(
+        user: Option<&AuthUser>,
+        slug: &str,
+        space: Option<sakka_db::spaces::SpaceRow>,
+        permission: Option<sakka_db::permissions::SpacePermission>,
+    ) -> Option<Self> {
+        let readable_without_role = space?.visibility.is_readable_without_role();
+        let role = permission.and_then(|permission| SpaceRole::from_str(&permission.role));
+        if !readable_without_role && role.is_none() {
+            return None;
+        }
+        Some(Self {
             slug: slug.to_owned(),
             readable_without_role,
             role,
             system_admin: user.is_some_and(crate::api::access::is_system_admin),
-        }))
+        })
     }
 
     /// Check `need` against the resolved role. Read always passes: a resolved

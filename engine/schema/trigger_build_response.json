@@ -78,7 +78,7 @@
       ]
     },
     "InvalidAddress": {
-      "description": "A stored space, category or post the site build left out because its slug\nbreaks the identifier rule.",
+      "description": "A stored space, category or post the site build left out because its slug\nfails [`check_address_part`].",
       "type": "object",
       "properties": {
         "address": {

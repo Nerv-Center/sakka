@@ -8,7 +8,7 @@
 use crate::api::settings_manifest::{
     SettingDef, SettingFlag, SettingScope, SettingType, Store, accent_color, base_url,
     base_url_without_trailing_slash, card_animation, card_label, card_source, json_array,
-    mac_config, media_filename, positive_integer, sections_shape, space_name,
+    mac_config, media_filename, nav_links, positive_integer, sections_shape, space_name,
     zero_or_min_allowance,
 };
 
@@ -193,7 +193,7 @@ pub static MANIFEST: &[SettingDef] = &[
         section: "branding",
         ty: SettingType::Json,
         flags: &[SettingFlag::RebuildRequired],
-        validate: Some(json_array),
+        validate: Some(nav_links),
         legacy_field: Some("nav_links"),
         ..BASE
     },

@@ -113,8 +113,16 @@ test('custom crawler policy persists and the UI shows the server-generated robot
 })
 
 test('the direct honeypot Logs destination applies its filter and renders a real empty state', async ({ page }) => {
-  await page.route('**/api/admin/honeypot?limit=500', async route => {
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ entries: [], total: 0 }) })
+  await page.route('**/api/admin/logs?*', async route => {
+    const query = new URL(route.request().url()).searchParams
+    expect(query.get('category')).toBe('honeypot')
+    expect(query.get('days')).toBe('30')
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({
+      response,
+      json: { ...body, entries: [], total: 0, next_cursor: null, totals: { ...body.totals, honeypot: 0 } },
+    })
   })
 
   await page.goto(LOGS_PATH)

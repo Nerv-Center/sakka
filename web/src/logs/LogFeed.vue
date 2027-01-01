@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUiDates } from '@/composables/useUiDates'
 import DataTable from '@/components/ui/DataTable.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'
-import { useTableSort, type ColumnDef } from '@/composables/useDataTable'
+import type { ColumnDef } from '@/composables/useDataTable'
 import { LOG_CATEGORIES, categoryLabelKey } from './logEntry'
 import type { LogEntry, LogAction, LogCategory, LogSeverity } from './logEntry'
 
 const props = withDefaults(defineProps<{
   entries: LogEntry[]
   pendingEntryIds?: string[]
+  order: 'desc' | 'asc'
+  emptyText?: string
 }>(), {
   pendingEntryIds: () => [],
 })
 
 const emit = defineEmits<{
   action: [payload: { action: LogAction; entry: LogEntry }]
+  'update:order': [order: 'desc' | 'asc']
 }>()
 
 const { t } = useI18n()
@@ -25,12 +28,15 @@ const { dateTime } = useUiDates()
 const columns = computed<ColumnDef[]>(() => [
   { key: 'at', label: t('ui.logFeed.time') },
   { key: 'severity', label: t('pages.logsPage.severity'), sortable: false },
-  { key: 'category', label: t('pages.logsPage.category') },
-  { key: 'actor', label: t('ui.logFeed.actor') },
-  { key: 'summary', label: t('ui.logFeed.message') },
+  { key: 'category', label: t('pages.logsPage.category'), sortable: false },
+  { key: 'actor', label: t('ui.logFeed.actor'), sortable: false },
+  { key: 'summary', label: t('ui.logFeed.message'), sortable: false },
 ])
-const { sort, toggleSort, sorted } = useTableSort(toRef(props, 'entries'), { column: 'at', direction: 'desc' })
 const entryKey = (entry: LogEntry) => entry.id
+
+function toggleOrder() {
+  emit('update:order', props.order === 'desc' ? 'asc' : 'desc')
+}
 
 // Keep expansion attached to an entry when sorting or filtering the table.
 const expanded = ref(new Set<string>())
@@ -78,12 +84,12 @@ function absoluteTime(at: number): string {
 
 <template>
   <DataTable
-    :rows="sorted"
+    :rows="entries"
     :columns="columns"
-    :sort="sort"
+    :sort="{ column: 'at', direction: order }"
     :key-fn="entryKey"
     :expanded="expanded"
-    @sort="toggleSort"
+    @sort="toggleOrder"
     @toggle-expand="toggle"
   >
     <template v-if="$slots.toolbar" #toolbar>
@@ -177,7 +183,10 @@ function absoluteTime(at: number): string {
     </template>
 
     <template #empty>
-      <EmptyState data-testid="log-empty" compact>{{ t('ui.logFeed.empty') }}</EmptyState>
+      <div v-if="$slots.empty">
+        <slot name="empty" />
+      </div>
+      <EmptyState v-else data-testid="log-empty" compact>{{ emptyText ?? t('ui.logFeed.empty') }}</EmptyState>
     </template>
   </DataTable>
 </template>

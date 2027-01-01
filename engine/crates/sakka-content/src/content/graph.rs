@@ -9,7 +9,7 @@ use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
 
 use crate::config::SiteConfig;
-use crate::identifier::{InvalidAddress, check_identifier};
+use crate::identifier::{InvalidAddress, check_address_part};
 
 use super::category::CategoryConfig;
 use super::frontmatter::{Frontmatter, parse_frontmatter_file};
@@ -188,7 +188,7 @@ impl ContentGraph {
             }
             // A name stored before writes checked the rule costs that space,
             // not the build.
-            if let Err(error) = check_identifier(&slug) {
+            if let Err(error) = check_address_part(&slug) {
                 invalid_addresses.push(InvalidAddress::new(slug.clone(), error));
                 continue;
             }
@@ -272,7 +272,7 @@ impl ContentGraph {
                 if cat_slug.starts_with('.') || cat_slug.starts_with('_') {
                     continue;
                 }
-                if let Err(error) = check_identifier(&cat_slug) {
+                if let Err(error) = check_address_part(&cat_slug) {
                     invalid_addresses
                         .push(InvalidAddress::new(format!("{slug}/{cat_slug}"), error));
                     continue;
@@ -320,7 +320,7 @@ impl ContentGraph {
                         .and_then(|n| n.to_str())
                         .ok_or_else(|| anyhow!("Invalid post filename"))?
                         .to_string();
-                    if let Err(error) = check_identifier(&post_slug) {
+                    if let Err(error) = check_address_part(&post_slug) {
                         invalid_addresses.push(InvalidAddress::new(
                             format!("{slug}/{cat_slug}/{post_slug}"),
                             error,

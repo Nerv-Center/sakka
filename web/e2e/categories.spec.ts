@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import { apiFetch, seedPost, deletePost } from './_helpers'
+import { PUBLICATION_SHOWN } from './support/post-page'
 
 // Category CRUD lives on the instance-admin space console at
 // /admin/spaces/:slug (the SpaceEditorPage). The storageState session is the
@@ -73,18 +74,16 @@ test.describe.serial('Categories in Space Editor', () => {
     const catRow = page.locator('.divide-y > div').filter({ hasText: 'Has Posts' })
     await catRow.locator('[title="Delete category"]').click()
 
-    // Post picker modal should show
-    await expect(page.getByText('1 post will be redistributed')).toBeVisible()
+    // Post picker modal should show; without a selection every post goes to General
     await expect(page.getByText('Test Post In Category')).toBeVisible()
-
-    // Without selecting anything, all posts go to General
-    await expect(page.getByText(/will be moved to General/)).toBeVisible()
+    await expect(page.getByText('1 post will be moved to General.')).toBeVisible()
 
     // Click Move & delete
     await page.getByRole('button', { name: 'Move & delete' }).click()
 
-    // Wait for modal to close, then category should be gone from the list
-    await expect(page.getByRole('button', { name: 'Has Posts' })).not.toBeVisible({ timeout: 5000 })
+    // The delete waits while the seeded post is still being published, so the
+    // category can stay in the list for that long.
+    await expect(page.getByRole('button', { name: 'Has Posts' })).not.toBeVisible(PUBLICATION_SHOWN)
   })
 
   test.afterAll(async () => {

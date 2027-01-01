@@ -25,7 +25,9 @@ mod export {
     use crate::api::baitai_admin_handler::{CancelResponse, RetryResponse};
     use crate::api::build_handler::{PreviewResult, TriggerBuildResponse};
     use crate::api::bundles::{BundleInfo, FrozenResponse};
-    use crate::api::categories::{CategoryDeleteResponse, CategoryDeletionStarted, CategoryInfo};
+    use crate::api::categories::{
+        CategoryDeleteResponse, CategoryDeletionCount, CategoryDeletionStarted, CategoryInfo,
+    };
     use crate::api::components::{ComponentConfigState, ComponentInfo};
     use crate::api::crawlers_handler::{
         CanaryVerifyResponse, CrawlerObservationStatus, RobotsPreviewResponse,
@@ -256,6 +258,10 @@ mod export {
                 "category_deletion_started",
                 schema_for_root::<CategoryDeletionStarted>(),
             ),
+            (
+                "category_deletion_count",
+                schema_for_root::<CategoryDeletionCount>(),
+            ),
             ("category_deletion", schema_for_root::<CategoryDeletion>()),
             ("trashed_post", schema_for_root::<TrashedPost>()),
             ("tag_info", schema_for_root::<TagInfo>()),
@@ -404,6 +410,10 @@ mod export {
             (
                 "honeypot_list_response",
                 schema_for_root::<HoneypotListResponse>(),
+            ),
+            (
+                "logs_response",
+                schema_for_root::<crate::api::logs_handler::LogsResponse>(),
             ),
             (
                 "robots_preview_response",

@@ -138,6 +138,25 @@ pub(crate) async fn first_save(
     .map_err(|error| DocumentError::Storage(error.into()))?
     .map_err(file_read_error)?;
     let raw = String::from_utf8(bytes).map_err(|_| DocumentError::InvalidLegacy)?;
+    if body.document.metadata.cover.is_some() {
+        // A file that does not parse is refused by the save below.
+        let raw = raw.clone();
+        let in_file = tokio::task::spawn_blocking(move || {
+            SourceEnvelope::parse(raw)
+                .ok()
+                .and_then(|envelope| envelope.metadata().cover.clone())
+        })
+        .await
+        .map_err(|error| DocumentError::Storage(error.into()))?;
+        super::require_new_cover(
+            &state,
+            &user,
+            &location.space,
+            in_file.as_deref(),
+            &body.document,
+        )
+        .await?;
+    }
     let explicit = body.kind == store::SaveKind::Explicit;
     let credential = writer(&state, &user, &headers)?;
     // The save and its contributor row run in a task the request does not

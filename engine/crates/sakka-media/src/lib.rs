@@ -150,12 +150,22 @@ fn missing(cause: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> anyhow
     std::io::Error::new(std::io::ErrorKind::NotFound, cause).into()
 }
 
-/// Whether `error`, from [`MediaBackend::get`], says that the storage does not
-/// have the file. After any other error it may have it.
+/// Whether `error`, from [`MediaBackend::get`] or [`MediaBackend::rename`], says
+/// that the storage does not have the file. After any other error it may have
+/// it.
 pub fn is_missing(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<std::io::Error>()
-        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    let not_found = |error: &anyhow::Error| {
+        error
+            .downcast_ref::<std::io::Error>()
+            .filter(|error| error.kind() == std::io::ErrorKind::NotFound)
+            .map(|error| error.get_ref().is_some())
+    };
+    match error.downcast_ref() {
+        // A rename also touches the folder of the new name. The system's own
+        // error can be about that one; only [`missing`] adds a cause.
+        Some(UploadNewError::Rejected(cause)) => not_found(cause) == Some(true),
+        _ => not_found(error).is_some(),
+    }
 }
 
 /// The error of a read that a remote storage does not permit, with its text.

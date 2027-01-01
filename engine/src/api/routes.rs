@@ -1,23 +1,24 @@
 //! Registers API routes and their authentication and request limits.
 
 use crate::api::{
-    AUTH_BURST, ApiState, WRITE_BURST, addons, api_tokens_handler, audit_handler, auth,
-    baitai_admin_handler, baitai_control_handler, baitai_handler, build_handler, bundles,
-    categories, components, crawlers_handler, effective_burst, encoding_handler, firewall_handler,
-    git_handler, git_remotes_handler, health_handler, honeypot_handler, investigations,
-    invitations_handler, layout, lib_handler, lsp, media, media_cap_handler, media_config, oidc,
-    operator_access, packages, pages_handler, password_handler, permissions_handler,
-    post_access_handler, post_contributors_handler, post_shares_handler, posts, preview_handler,
-    profile_handler, remix_handler, settings, settings_scoped, snippets,
-    space_customization_policy_handler, space_invite_policy_handler, space_role_handler, spaces,
-    stats, tags, theme_assignments_handler, theme_configs_handler, themes, totp_handler, trash,
-    unauthorized_response, upload_allowance_handler, user_profile_handler, users_handler,
-    webauthn_handler,
+    AUTH_BURST, ApiError, ApiState, WRITE_BURST, addons, api_tokens_handler, audit_handler, auth,
+    auth_quota::AttemptBudget, baitai_admin_handler, baitai_control_handler, baitai_handler,
+    build_handler, bundles, categories, components, crawlers_handler, effective_burst,
+    encoding_handler, firewall_handler, git_handler, git_remotes_handler, health_handler,
+    honeypot_handler, investigations, invitations_handler, layout, lib_handler, lsp, media,
+    media_cap_handler, media_config, oidc, operator_access, packages, pages_handler,
+    password_handler, permissions_handler, post_access_handler, post_contributors_handler,
+    post_shares_handler, posts, preview_handler, profile_handler, remix_handler, settings,
+    settings_scoped, snippets, space_customization_policy_handler, space_invite_policy_handler,
+    space_role_handler, spaces, stats, tags, theme_assignments_handler, theme_configs_handler,
+    themes, totp_handler, trash, unauthorized_response, upload_allowance_handler,
+    user_profile_handler, users_handler, webauthn_handler,
 };
 use axum::{
-    Router,
+    Extension, Router,
     http::{HeaderValue, Method, Request, header},
     middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use kiban::{limits::RateLimit, server::ProtectedApp};
@@ -29,15 +30,15 @@ pub fn router(state: ApiState) -> Router {
 }
 
 pub(crate) fn protected_router(state: ApiState) -> ProtectedApp {
-    let quota_burst = effective_burst(state.dev_mode, AUTH_BURST);
-    build_api(state, quota_burst)
+    let attempts = AttemptBudget::of(&state);
+    build_api(state, attempts)
 }
 #[cfg(test)]
 pub(super) fn router_with_auth_quota_burst(state: ApiState, quota_burst: u32) -> Router {
-    build_api(state, quota_burst).into_router()
+    build_api(state, AttemptBudget(quota_burst)).into_router()
 }
 
-fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
+fn build_api(state: ApiState, attempts: AttemptBudget) -> ProtectedApp {
     let auth_governor = RateLimit::new(
         state.trusted_proxies.clone(),
         Duration::from_secs(90),
@@ -79,7 +80,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             },
         ))
         .layer(middleware::from_fn_with_state(
-            (state.clone(), quota_burst),
+            (state.clone(), attempts),
             crate::api::auth_quota::admit,
         ))
         .layer(auth_governor.layer());
@@ -105,7 +106,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             },
         ))
         .layer(middleware::from_fn_with_state(
-            (state.clone(), quota_burst),
+            (state.clone(), attempts),
             crate::api::auth_quota::admit,
         ))
         .layer(auth_governor.layer());
@@ -127,7 +128,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
             },
         ))
         .layer(middleware::from_fn_with_state(
-            (state.clone(), quota_burst),
+            (state.clone(), attempts),
             crate::api::auth_quota::admit,
         ))
         .layer(auth_governor.layer());
@@ -188,8 +189,25 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         // WebSocket connections cannot carry the Authorization header
         .route("/lsp", get(lsp::lsp_ws_handler));
 
+    // Changes to an account that ask for its password again. Each counts as a
+    // sign-in attempt, or whoever holds a session could try passwords here.
+    let password_checks = Router::new()
+        .route(
+            "/auth/password",
+            axum::routing::put(password_handler::change_password_handler),
+        )
+        .route(
+            "/auth/totp",
+            axum::routing::delete(totp_handler::delete_totp),
+        )
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), attempts),
+            crate::api::auth_quota::admit,
+        ));
+
     // Write routes require auth
     let protected = Router::new()
+        .merge(password_checks)
         .route("/auth/capabilities", get(operator_access::capabilities))
         .route("/media/backends", get(media::list_backends))
         .route("/spaces", post(spaces::create))
@@ -201,6 +219,10 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route(
             "/spaces/{space}/categories/{slug}",
             axum::routing::put(categories::update).delete(categories::delete),
+        )
+        .route(
+            "/spaces/{space}/categories/{slug}/deletion/count",
+            get(categories::count_deletion),
         )
         .route(
             "/spaces/{space}/categories/{slug}/deletion/stop",
@@ -581,6 +603,7 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route("/admin/settings/export", get(settings::export_settings))
         .route("/admin/settings/import", post(settings::import_settings))
         .route("/admin/audit", get(audit_handler::list))
+        .route("/admin/logs", get(super::logs_handler::list))
         .route("/admin/audit/user/{id}", get(audit_handler::list_for_user))
         .route(
             "/admin/audit/resource",
@@ -745,10 +768,6 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .merge(crate::api::space_pages::routes())
         .merge(crate::api::space_navigation::routes())
         .merge(crate::api::tag_lists::routes())
-        .route(
-            "/auth/password",
-            axum::routing::put(password_handler::change_password_handler),
-        )
         .route("/admin/users", get(users_handler::list))
         .route(
             "/admin/users/{id}/role",
@@ -888,10 +907,6 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .route(
             "/auth/totp/setup/confirm",
             post(totp_handler::setup_confirm),
-        )
-        .route(
-            "/auth/totp",
-            axum::routing::delete(totp_handler::delete_totp),
         );
 
     // These sub-routers are merged OUTSIDE `protected`, so the `enforce_policy`
@@ -921,6 +936,17 @@ fn build_api(state: ApiState, quota_burst: u32) -> ProtectedApp {
         .layer(middleware::from_fn_with_state(
             state.clone(),
             crate::api::mutation::read_sources,
-        ));
-    crate::api::web_config::protect_api(routes, state, maintenance, Some(write_governor))
+        ))
+        .layer(middleware::from_fn(refuse_nul_in_path))
+        .layer(Extension(attempts));
+    crate::api::web_config::protect_api(routes, state, attempts, maintenance, Some(write_governor))
+}
+
+/// Answer 400 to a path with an encoded NUL character. Nothing has such a name,
+/// and PostgreSQL ends the lookup of one with an error.
+async fn refuse_nul_in_path(request: Request<axum::body::Body>, next: Next) -> Response {
+    if request.uri().path().contains("%00") {
+        return ApiError::bad_request("The address contains a NUL character.").into_response();
+    }
+    next.run(request).await
 }

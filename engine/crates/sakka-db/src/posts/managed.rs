@@ -716,6 +716,24 @@ pub async fn read_move_row_in(
     .await
 }
 
+/// The slugs of the posts at `space`/`category` whose index row is a draft,
+/// so readers have no version of them. A category delete keeps the index row
+/// of an editor-managed post, so this row says whether the moved post is one.
+pub async fn draft_slugs_in_category_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+) -> Result<HashSet<String>, sqlx::Error> {
+    let slugs: Vec<String> = sqlx::query_scalar(sq(
+        "SELECT slug FROM posts WHERE space=$1 AND category=$2 AND draft=TRUE",
+    ))
+    .bind(space)
+    .bind(category)
+    .fetch_all(conn)
+    .await?;
+    Ok(slugs.into_iter().collect())
+}
+
 /// Draft source supplies a fileless move's response without replacing its index.
 /// The caller holds current content-write authority for this address.
 pub async fn read_move_draft_source_in(

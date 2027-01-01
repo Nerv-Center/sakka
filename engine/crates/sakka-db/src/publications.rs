@@ -281,6 +281,31 @@ async fn activated_in(tx: &mut sqlx::Transaction<'_, Db>, id: &str) -> Result<bo
     Ok(activated != 0)
 }
 
+/// Lock the space `op` publishes in until `tx` ends, as weakly as the foreign
+/// key checks of its rows do. A change of the space's policies and a change of
+/// who may read one of its drafts lock the space first, then the build state or
+/// the post. Publishing changes those before its foreign keys are checked, so
+/// it asks for the space here, while it holds nothing the others need.
+#[cfg(feature = "postgres")]
+async fn lock_space_of(tx: &mut sqlx::Transaction<'_, Db>, op: &Operation) -> Result<()> {
+    let space = match op.resource_kind.as_str() {
+        "post" => {
+            "SELECT h.space FROM post_document_heads h
+               JOIN post_publication_resources r ON r.post_id=h.post_id WHERE r.id=$1"
+        }
+        "space_page" => "SELECT space_slug FROM space_pages WHERE id=$1",
+        "space_navigation" => "SELECT space_slug FROM space_navigation WHERE id=$1",
+        "space_portal" => "SELECT space_slug FROM space_portals WHERE id=$1",
+        _ => return Ok(()),
+    };
+    let sql = format!("SELECT slug FROM spaces WHERE slug IN ({space}) FOR KEY SHARE");
+    sqlx::query(crate::sq(&sql))
+        .bind(op.resource_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// Finalize the immutable request, never today's draft. The output generation
 /// must already be active and the caller must still own its writer lock.
 pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
@@ -293,6 +318,8 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
         return Ok(None);
     }
     ensure!(op.status == "building", "Publication was not building");
+    #[cfg(feature = "postgres")]
+    lock_space_of(&mut tx, &op).await?;
     if op.resource_kind == "post" {
         let succeeded = posts::promote(&mut tx, &op).await?;
         sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))

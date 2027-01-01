@@ -69,7 +69,7 @@ pub(crate) async fn free_address_in(
     Err(DocumentError::Limit)
 }
 
-/// Move a post leaving the trash whose slug alone breaks the identifier rule
+/// Move a post leaving the trash whose slug alone keeps it out of the build
 /// to its repaired slug, the way a location change moves it, so its post ID
 /// and reference key stay. Another post at the repaired slug makes it take
 /// the next numbered address. A draft that follows its title keeps following
@@ -79,10 +79,10 @@ pub(crate) async fn repair_slug_in(
     tx: &mut Tx<'_>,
     head: &mut Head,
 ) -> Result<bool, DocumentError> {
-    use sakka_content::identifier::{repaired_slug, valid_identifier};
-    if !valid_identifier(&head.space)
-        || !valid_identifier(&head.category)
-        || valid_identifier(&head.slug)
+    use sakka_content::identifier::{repaired_slug, valid_address_part};
+    if !valid_address_part(&head.space)
+        || !valid_address_part(&head.category)
+        || valid_address_part(&head.slug)
     {
         return Ok(false);
     }

@@ -48,7 +48,7 @@ async fn require_post_author(
     crate::api::access::require_space_read(state, Some(auth_user), space).await?;
     let author_id = sakka_db::posts::find_author_id(&state.pool, space, category, slug)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("author lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("author lookup failed", e))?;
     if author_id == Some(auth_user.id) {
         Ok(())
     } else {
@@ -69,7 +69,7 @@ pub async fn list_shares(
 
     let users = sakka_db::post_shares::list_users_for_post(&state.pool, &space, &category, &slug)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("list shares failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("list shares failed", e))?;
     Ok(Json(
         users
             .into_iter()
@@ -94,7 +94,7 @@ pub async fn add_share(
 
     let target = sakka_db::users::find_by_username(&state.pool, &body.username)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("user lookup failed: {e}")))?
+        .map_err(|e| ApiError::database_fault("user lookup failed", e))?
         .ok_or_else(|| ApiError::not_found(format!("User '{}' not found", body.username)))?;
 
     if target.id == auth_user.id {
@@ -115,7 +115,7 @@ pub async fn add_share(
         target.id,
     )
     .await
-    .map_err(|e| ApiError::internal_fault(format!("add share failed: {e}")))?;
+    .map_err(|e| ApiError::database_fault("add share failed", e))?;
     match outcome {
         sakka_db::post_shares::AuthorShareOutcome::Granted => {}
         sakka_db::post_shares::AuthorShareOutcome::CredentialRevoked => {
@@ -151,7 +151,7 @@ pub async fn remove_share(
 
     let target = sakka_db::users::find_by_username(&state.pool, &username)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("user lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("user lookup failed", e))?;
     if target.is_some() {
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause("draft-share-remove", &auth_user.username)
@@ -169,7 +169,7 @@ pub async fn remove_share(
         target.map(|row| row.id),
     )
     .await
-    .map_err(|e| ApiError::internal_fault(format!("remove share failed: {e}")))?;
+    .map_err(|e| ApiError::database_fault("remove share failed", e))?;
     match outcome {
         sakka_db::post_shares::AuthorShareOutcome::Granted => {}
         sakka_db::post_shares::AuthorShareOutcome::CredentialRevoked => {

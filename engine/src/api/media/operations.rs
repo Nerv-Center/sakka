@@ -20,8 +20,12 @@ pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::Rea
         .map_err(ApiError::internal_fault)
 }
 
-/// Where the files made from `filename` can be stored.
+/// Where the files made from `filename` can be stored. None are made from a
+/// version of another file.
 fn variant_paths(filename: &str) -> Vec<String> {
+    if sakka_media::is_variant_path(filename) {
+        return Vec::new();
+    }
     let images = sakka_media::variants::image_variant_paths(filename);
     let mut paths: Vec<_> = images.all().into_iter().map(str::to_owned).collect();
     paths.push(sakka_media::variants::thumbnail_path(filename));
@@ -75,8 +79,8 @@ pub(super) fn presenting_hash(
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "Credential revoked".into()))
 }
 
-/// Recheck a site admin without a write transaction, for a batch that ended
-/// with nothing to write: 401 when the presented credential is revoked or
+/// Recheck a site admin without a write transaction, for a caller that writes
+/// nothing: 401 when the presented credential is revoked or
 /// the account is gone, 403 when the account is no longer a site admin.
 /// `presenting_hash` is `None` for the global token, which always passes.
 pub(super) async fn require_current_admin(
@@ -213,6 +217,15 @@ pub(super) async fn rename_failed(
         _ if backend.rename_copies() => claim.finish_unchanged_except(to).await,
         _ => Ok(()),
     }
+}
+
+/// The answer to a move that failed in its storage with `error`. A file that is
+/// not there gets the text of one the user may not see.
+pub(super) fn rename_error(error: anyhow::Error) -> ApiError {
+    if sakka_media::is_missing(&error) {
+        return ApiError::not_found("Media file not found");
+    }
+    error.into()
 }
 
 /// End the claim of a move to `to` that the database did not record, before

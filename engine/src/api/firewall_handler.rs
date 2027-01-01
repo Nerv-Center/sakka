@@ -170,6 +170,7 @@ pub async fn move_to_allow(
     headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    check_address(&payload.ip)?;
     let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;
@@ -188,6 +189,11 @@ pub async fn move_to_allow(
 async fn refresh_firewall_snapshot(state: &AppState) -> Result<(), ApiError> {
     state.firewall_gate().reload().await?;
     Ok(())
+}
+
+/// Refuse a rule for something that is not an address, with the reason.
+fn check_address(ip: &str) -> Result<(), ApiError> {
+    sakka_db::firewall::validate_ip_or_cidr(ip).map_err(ApiError::bad_request)
 }
 
 #[derive(Deserialize)]
@@ -238,6 +244,7 @@ pub async fn add_allowlist(
     headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    check_address(&payload.ip)?;
     let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;
@@ -294,6 +301,7 @@ pub async fn add_blocklist(
     headers: HeaderMap,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
+    check_address(&payload.ip)?;
     let mut writer =
         crate::api::settings_scoped::begin_current_admin_write(&state, &actor, &headers, false)
             .await?;

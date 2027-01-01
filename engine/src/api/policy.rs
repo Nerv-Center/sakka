@@ -371,3 +371,22 @@ mod media_route_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod logs_route_tests {
+    use super::*;
+
+    #[test]
+    fn logs_route_has_the_level_of_every_source_route() {
+        let level = lookup(&Method::GET, "/admin/logs");
+        assert_eq!(level, Some(AuthLevel::Admin));
+        for source in [
+            "/admin/audit",
+            "/admin/firewall/log",
+            "/admin/honeypot",
+            "/admin/baitai/jobs",
+        ] {
+            assert_eq!(lookup(&Method::GET, source), level, "{source}");
+        }
+    }
+}

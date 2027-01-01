@@ -214,7 +214,7 @@ pub fn new(project_dir: &Path, kind: NewKind) -> Result<()> {
 /// fit and checked against the rule the site build applies.
 fn name_slug(name: &str) -> Result<String> {
     let slug = sakka_content::identifier::slug_from_name(name);
-    sakka_content::identifier::check_identifier(&slug)
+    sakka_content::identifier::check_address_part(&slug)
         .map_err(|error| anyhow!("Slug made from '{name}' {error}"))?;
     Ok(slug)
 }
@@ -285,7 +285,7 @@ fn new_post(project_dir: &Path, path: &str, title: &str) -> Result<()> {
     let space_slug = parts[0];
     let category_slug = parts[1];
     for (part, value) in [("Space", space_slug), ("Category", category_slug)] {
-        sakka_content::identifier::check_identifier(value)
+        sakka_content::identifier::check_address_part(value)
             .map_err(|error| anyhow!("{part} '{value}' {error}"))?;
     }
     let post_slug = name_slug(title)?;

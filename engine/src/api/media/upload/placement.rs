@@ -67,7 +67,7 @@ impl Destinations {
         let home = home_space(&state.pool, &scoped_name)
             .await
             .map_err(|error| {
-                ApiError::internal_fault(format!("space lookup for an upload failed: {error}"))
+                ApiError::database_fault("space lookup for an upload failed", error)
             })?;
         let is_private = home.is_private;
 

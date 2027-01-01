@@ -14,6 +14,9 @@
 //! whose request changes something posts in another space reference declares
 //! that space, and its control run may change none of that space's files.
 //!
+//! `name_walk.rs` sends the same fixtures names a filesystem reads as another
+//! file and fails on any that reaches one.
+//!
 //! Check points are `#[cfg(test)]` hooks called after the start-of-request
 //! gate and at the end of the engine helpers that read the database to decide
 //! authority. None sits inside a held write transaction or write queue,
@@ -45,11 +48,14 @@ macro_rules! shards {
     };
 }
 
+mod access_loss;
+mod archive_stream;
 mod audit_failure;
 mod cancellation;
 pub(in crate::api) mod check_points;
 mod cover_scope;
 mod coverage;
+mod event_stream;
 mod fixtures;
 mod fixtures_access;
 mod fixtures_operations;
@@ -65,8 +71,10 @@ mod fixtures_tag_lists;
 mod fixtures_theme_details;
 mod git_scan;
 mod harness;
+mod held_upload;
 #[cfg(feature = "postgres")]
 mod lock_watch;
+mod name_walk;
 mod opener_check_points;
 pub(in crate::api) mod origin_check;
 mod restore;

@@ -44,6 +44,11 @@ async fn test_delete_expired_removes_only_expired() {
     let uid = make_user(&pool).await;
     create(&pool, "valid-tok", uid, 3600).await.unwrap();
     create(&pool, "expired-tok", uid, -1).await.unwrap();
+    // A session from before accounts existed belongs to nobody.
+    sqlx::query("INSERT INTO sessions (token, created_at, expires_at) VALUES ('old', 1, 2)")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     delete_expired(&pool).await.unwrap();
 
@@ -55,6 +60,11 @@ async fn test_delete_expired_removes_only_expired() {
         find_for_user(&pool, "expired-tok").await.unwrap().is_none(),
         "expired session must be removed"
     );
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
 }
 
 /// Multiple sessions must be independent — one does not leak into another.

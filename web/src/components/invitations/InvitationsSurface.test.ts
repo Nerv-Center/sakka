@@ -270,6 +270,13 @@ describe('New invitation dialog', () => {
     expect(dialog.text()).toContain('This space (Tech)')
   })
 
+  it('offers a link or an email address, and nothing else', async () => {
+    const w = await mountSurface(null)
+    await button(w, 'New invitation')!.trigger('click')
+    const delivery = w.get('dialog .tab-group').findAll('button').map(b => b.text())
+    expect(delivery).toEqual(['Link', 'Email'])
+  })
+
   it('links the identity hint to its input', async () => {
     const w = await mountSurface(null)
     await button(w, 'New invitation')!.trigger('click')

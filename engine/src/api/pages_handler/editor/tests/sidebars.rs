@@ -226,6 +226,66 @@ async fn contextual_sidebar_owner_conflicts_return_actionable_409() {
 }
 
 #[tokio::test]
+async fn previewing_a_sidebar_where_it_is_not_assigned_is_refused_with_the_reason() {
+    use sakka_content::{
+        page_document::PageDocument,
+        sidebar_document::{SidebarDraft, SidebarTarget},
+    };
+    let (tmp, state, token) = app().await;
+    sakka_db::test_support::seed(&state.pool).await;
+    let theme = tmp.path().join("themes/news");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::fs::write(theme.join("theme.toml"), "[regions]\nsidebar=true\n").unwrap();
+    std::fs::create_dir_all(tmp.path().join("content/game/general")).unwrap();
+    sakka_db::theme_assignments::set(&state.pool, "space.game", "news")
+        .await
+        .unwrap();
+    let draft = SidebarDraft {
+        title: "Links".into(),
+        document: PageDocument {
+            theme: Some("news".into()),
+            ..Default::default()
+        },
+        targets: vec![SidebarTarget::Space {
+            slug: "game".into(),
+        }],
+    };
+    sakka_db::sidebars::create(&state.pool, "links", &draft)
+        .await
+        .unwrap();
+    let router = crate::api::router(state);
+    for (route, reason) in [
+        (
+            serde_json::json!({"kind": "page", "slug": "release"}),
+            "Choose an assigned page",
+        ),
+        (
+            serde_json::json!({"kind": "archive", "slug": "other"}),
+            "Choose an assigned space",
+        ),
+        (
+            serde_json::json!({"kind": "article", "path": "game/general/absent"}),
+            "Public article not found",
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/admin/sidebars/links/preview",
+                &token,
+                serde_json::json!({"draft": draft, "route": route}),
+            ))
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = json(response).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{route}: {body}");
+        assert_eq!(body["error"], reason, "{route}");
+    }
+}
+
+#[tokio::test]
 async fn sidebar_targets_include_unlisted_spaces_but_exclude_private_spaces() {
     let (tmp, state, token) = app().await;
     let theme = tmp.path().join("themes/news");

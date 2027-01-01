@@ -266,7 +266,13 @@ pub async fn begin_batch(pool: &Pool, id: i64) -> Result<BatchStart<'_>> {
         tx.rollback().await?;
         return Ok(BatchStart::LostAccess(row));
     };
-    if !crate::grant_authority::lock_user(&mut tx, user_id).await? {
+    // A disabled account keeps its roles, so those do not tell.
+    let enabled = crate::grant_authority::lock_user(&mut tx, user_id).await?
+        && !sqlx::query_scalar::<_, bool>(sq("SELECT disabled FROM users WHERE id=$1"))
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !enabled {
         tx.rollback().await?;
         return Ok(BatchStart::LostAccess(row));
     }

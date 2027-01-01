@@ -121,7 +121,7 @@ pub async fn user_space_role(
 ) -> Result<Option<SpaceRole>, ApiError> {
     let perm = sakka_db::permissions::get(&state.pool, auth_user.id, space_slug)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("space_permissions lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("space_permissions lookup failed", e))?;
 
     let role = perm.and_then(|p| SpaceRole::from_str(&p.role));
     #[cfg(test)]
@@ -207,17 +207,13 @@ pub(crate) async fn can_view_private_media(
     row: &sakka_db::media::MediaRow,
 ) -> bool {
     let Some(space_slug) = sakka_media::scoped_prefix(filename) else {
-        return matches!(
-            (auth_user, row.uploaded_by),
-            (Some(u), Some(uid)) if u.id == uid,
-        );
+        return may_read_private_row(auth_user, row, None);
     };
     if auth_user.is_none() {
         return false;
     }
-    // Any role in a private space, a write role in a readable one.
     let allowed = match SpaceScope::lookup(&state.pool, auth_user, space_slug).await {
-        Ok(Some(scope)) => scope.may_read_private_media(),
+        Ok(Some(scope)) => may_read_private_row(auth_user, row, Some(&scope)),
         Ok(None) | Err(_) => false,
     };
     #[cfg(test)]
@@ -227,6 +223,44 @@ pub(crate) async fn can_view_private_media(
     allowed
 }
 
+/// The private-file rule. In a space: any role in a private space, a write
+/// role in a readable one. Outside every space (`scope` is `None`): the
+/// uploader only.
+fn may_read_private_row(
+    auth_user: Option<&AuthUser>,
+    row: &sakka_db::media::MediaRow,
+    scope: Option<&SpaceScope>,
+) -> bool {
+    match scope {
+        Some(scope) => scope.may_read_private_media(),
+        None => matches!(
+            (auth_user, row.uploaded_by),
+            (Some(user), Some(owner_id)) if user.id == owner_id
+        ),
+    }
+}
+
+/// Which rule keeps a media file from a reader.
+enum MediaRefusal {
+    Space,
+    PrivateFile,
+}
+
+/// The media read rule. `scope` is the reader's standing in the file's space:
+/// `None` for a file outside every space, `Some(None)` for a hidden space.
+fn media_refusal(
+    auth_user: &AuthUser,
+    row: Option<&sakka_db::media::MediaRow>,
+    scope: Option<Option<&SpaceScope>>,
+) -> Option<MediaRefusal> {
+    if matches!(scope, Some(None)) {
+        return Some(MediaRefusal::Space);
+    }
+    let row = row.filter(|row| row.is_private)?;
+    (!may_read_private_row(Some(auth_user), row, scope.flatten()))
+        .then_some(MediaRefusal::PrivateFile)
+}
+
 /// Apply the same space and private-row gates as `/media` before issuing a
 /// worker capability or serving an encoded derivative of a source file.
 pub(crate) async fn require_media_source_read(
@@ -234,12 +268,7 @@ pub(crate) async fn require_media_source_read(
     auth_user: &AuthUser,
     row: &sakka_db::media::MediaRow,
 ) -> Result<(), ApiError> {
-    if let Some(space) = sakka_media::scoped_prefix(&row.filename) {
-        require_space_read(state, Some(auth_user), space).await?;
-    }
-    if row.is_private && !can_view_private_media(state, Some(auth_user), &row.filename, row).await {
-        return Err(ApiError::not_found("Media file not found"));
-    }
+    require_media_read(state, auth_user, &row.filename, Some(row)).await?;
     #[cfg(test)]
     passed("access::require_media_source_read", Some(auth_user)).await;
     Ok(())
@@ -254,12 +283,56 @@ pub(crate) async fn require_media_filename_read(
 ) -> Result<(), ApiError> {
     if let Some(row) = row {
         require_media_source_read(state, auth_user, row).await?;
-    } else if let Some(space) = sakka_media::scoped_prefix(filename) {
-        require_space_read(state, Some(auth_user), space).await?;
+    } else {
+        require_media_read(state, auth_user, filename, None).await?;
     }
     #[cfg(test)]
     passed("access::require_media_filename_read", Some(auth_user)).await;
     Ok(())
+}
+
+async fn require_media_read(
+    state: &Arc<AppState>,
+    auth_user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> Result<(), ApiError> {
+    let scope = match sakka_media::scoped_prefix(filename) {
+        Some(space) => Some(SpaceScope::lookup(&state.pool, Some(auth_user), space).await?),
+        None => None,
+    };
+    #[cfg(test)]
+    if matches!(scope, Some(Some(_))) {
+        passed("access::require_space_read", Some(auth_user)).await;
+    }
+    match media_refusal(auth_user, row, scope.as_ref().map(Option::as_ref)) {
+        None => Ok(()),
+        Some(MediaRefusal::Space) => Err(space_scope::space_hidden()),
+        Some(MediaRefusal::PrivateFile) => Err(ApiError::not_found("Media file not found")),
+    }
+}
+
+/// Apply the media read gate using the log request's database connection.
+pub(crate) async fn media_filename_visible_in(
+    reader: &mut sakka_db::logs::LogReader,
+    auth_user: &AuthUser,
+    filename: &str,
+    row: Option<&sakka_db::media::MediaRow>,
+) -> anyhow::Result<bool> {
+    let filename = row.map_or(filename, |row| row.filename.as_str());
+    let scope = match sakka_media::scoped_prefix(filename) {
+        Some(slug) => {
+            let (space, permission) = reader.space_access(auth_user.id, slug).await?;
+            Some(SpaceScope::from_facts(
+                Some(auth_user),
+                slug,
+                space,
+                permission,
+            ))
+        }
+        None => None,
+    };
+    Ok(media_refusal(auth_user, row, scope.as_ref().map(Option::as_ref)).is_none())
 }
 
 /// A cover must resolve to a file the writer can read, in the page's space,
@@ -459,10 +532,10 @@ pub async fn discoverable_post_keys_in_space(
         .collect();
     let authors = sakka_db::posts::find_author_ids(&state.pool, &author_keys)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("author batch lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("author batch lookup failed", e))?;
     let shares = sakka_db::post_shares::shared_keys_for_user(&state.pool, space, user.id)
         .await
-        .map_err(|e| ApiError::internal_fault(format!("post_shares batch lookup failed: {e}")))?;
+        .map_err(|e| ApiError::database_fault("post_shares batch lookup failed", e))?;
 
     for (category, slug) in restricted {
         let is_author = authors

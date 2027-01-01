@@ -96,23 +96,43 @@ pub(super) fn scan_category(source: &FsPath, config: &FsPath) -> Result<Vec<Stri
     Ok(slugs)
 }
 
-pub(super) fn check_destinations(
+/// The files looked up for a taken address, with the thread that looked.
+#[cfg(test)]
+pub(super) static LOOKED_UP_ON: std::sync::Mutex<Vec<(PathBuf, std::thread::ThreadId)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Stops at the first post whose address in the folder it moves to is taken.
+/// A category can hold any number of posts and each needs a file lookup, so
+/// the lookups run on the blocking pool.
+pub(super) async fn check_destinations(
     slugs: &[String],
     selected: &HashSet<String>,
     target: &FsPath,
     general: &FsPath,
 ) -> Result<(), StopReason> {
-    for slug in slugs {
-        let directory = if selected.contains(slug) {
-            target
-        } else {
-            general
-        };
-        if directory.join(format!("{slug}.typ")).exists() {
-            return Err(StopReason::AddressInUse(slug.clone()));
-        }
-    }
-    Ok(())
+    let files: Vec<_> = slugs
+        .iter()
+        .map(|slug| {
+            let directory = if selected.contains(slug) {
+                target
+            } else {
+                general
+            };
+            (slug.clone(), directory.join(format!("{slug}.typ")))
+        })
+        .collect();
+    let taken = crate::blocking::run(move || {
+        files.into_iter().find(|(_, file)| {
+            #[cfg(test)]
+            LOOKED_UP_ON
+                .lock()
+                .unwrap()
+                .push((file.clone(), std::thread::current().id()));
+            file.exists()
+        })
+    })
+    .await;
+    taken.map_or(Ok(()), |(slug, _)| Err(StopReason::AddressInUse(slug)))
 }
 
 pub(super) async fn ensure_general_in(

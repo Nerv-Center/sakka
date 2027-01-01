@@ -26,6 +26,13 @@ class CargoSnapshotTests(unittest.TestCase):
         self.lock = self.root / 'Cargo.lock'
         self.lock.write_text('fixture')
         self.fetch = self.enterContext(mock.patch.object(subprocess, 'run'))
+        # Time passes only while the script sleeps.
+        self.clock = 0.0
+        self.enterContext(mock.patch.object(snapshot.time, 'monotonic', lambda: self.clock))
+        self.enterContext(mock.patch.object(snapshot.time, 'sleep', self.pass_time))
+
+    def pass_time(self, seconds):
+        self.clock += seconds
 
     def test_only_dependency_inputs_travel_between_jobs(self):
         wanted = ['git/db/repo/HEAD', 'registry/index/crates/.cache/a', 'registry/cache/crates/a.crate']
@@ -61,6 +68,17 @@ class CargoSnapshotTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             snapshot.prepare(self.root, self.home)
         self.assertFalse(self.archive.exists())
+        self.assertEqual(snapshot.FETCH_MINUTES * 60, self.clock)
+
+    def test_a_failed_fetch_is_tried_again_with_what_it_downloaded(self):
+        self.home.mkdir()
+        failure = subprocess.CalledProcessError(101, 'cargo')
+        self.fetch.side_effect = [failure, failure, None]
+        snapshot.prepare(self.root, self.home)
+        self.assertTrue(self.archive.is_file())
+        self.assertEqual({str(self.home)}, {call.kwargs['env']['CARGO_HOME'] for call in self.fetch.call_args_list})
+        self.assertEqual(3, self.fetch.call_count)
+        self.assertEqual(2 * snapshot.FETCH_WAIT_SECONDS, self.clock)
 
     def test_missing_stale_truncated_or_unexpected_input_fails(self):
         destination = self.root / 'consumer'

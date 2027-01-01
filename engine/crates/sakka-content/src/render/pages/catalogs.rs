@@ -44,6 +44,10 @@ pub(super) fn load_manifest_chain(themes_dir: &Path, theme: &str) -> Vec<ThemeMa
     let mut seen = std::collections::HashSet::new();
     let mut current = Some(theme.to_string());
     while let Some(name) = current {
+        // The style lists pass the name from their address on to here.
+        if !crate::identifier::is_file_name(&name) {
+            break;
+        }
         if !seen.insert(name.clone()) {
             break; // inheritance cycle — stop walking
         }

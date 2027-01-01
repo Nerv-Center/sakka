@@ -32,6 +32,21 @@ pub fn is_unique_violation(e: &anyhow::Error) -> bool {
     })
 }
 
+/// True when `e` is (or wraps) PostgreSQL's refusal of a text or JSON value that
+/// holds a NUL character, which neither type can store. SQLite stores both.
+pub fn is_unstorable_text(e: &anyhow::Error) -> bool {
+    const CHARACTER_NOT_IN_REPERTOIRE: &str = "22021";
+    const UNTRANSLATABLE_CHARACTER: &str = "22P05";
+    e.chain().any(|source| {
+        source
+            .downcast_ref::<sqlx::Error>()
+            .and_then(|error| error.as_database_error()?.code())
+            .is_some_and(|code| {
+                [CHARACTER_NOT_IN_REPERTOIRE, UNTRANSLATABLE_CHARACTER].contains(&&*code)
+            })
+    })
+}
+
 /// A storage failure may expose only a known authoring conflict to a caller.
 pub enum StorageFailure<'a> {
     Conflict(&'a str),
@@ -85,6 +100,7 @@ pub mod honeypot;
 mod in_memory_tests;
 pub mod investigations;
 pub mod invitations;
+pub mod logs;
 pub mod mac;
 pub mod media;
 pub mod media_cap_revocations;
@@ -101,6 +117,7 @@ pub mod post_contributors;
 pub mod post_documents;
 pub mod post_exports;
 pub mod post_schedules;
+pub mod post_share_links;
 pub mod post_shares;
 #[cfg(test)]
 #[cfg(feature = "postgres")]

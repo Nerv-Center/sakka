@@ -21,6 +21,9 @@
 //! on any change to a table row or project file it does not list as made on
 //! purpose.
 //!
+//! `name_walk.rs` sends each route names a filesystem reads as another file
+//! and fails on any that reads one.
+//!
 //! The walk finds what the seeded items and the listed actors can reach. It
 //! does not cover write routes, WebSocket upgrades, or data this world does
 //! not seed.
@@ -31,6 +34,7 @@ mod existence;
 mod fixtures;
 mod get_writes;
 mod markers;
+mod name_walk;
 mod parity;
 mod public_output;
 mod walk;

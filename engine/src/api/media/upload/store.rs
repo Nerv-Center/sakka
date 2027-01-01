@@ -6,7 +6,7 @@ use crate::api::media::upload::{NewFile, followup, names, queue_encodes};
 use crate::api::{ApiError, auth::AuthUser};
 use crate::serve::AppState;
 use sakka_db::media::{MediaRow, uploads};
-use sakka_media::{MediaEntry, UploadNewError};
+use sakka_media::{MediaBackend, MediaEntry, UploadNewError};
 use std::sync::Arc;
 
 /// Finish storage in an owned task even when its HTTP request disappears.
@@ -24,7 +24,6 @@ pub(super) async fn store_upload(
         limits,
     } = file;
     let user_id = user.id;
-    let requester = user.account_id();
     let site_totals = super::limits::sees_site_totals(user);
     tokio::spawn(async move {
         let backend = state.backend(&original.backend).cloned()
@@ -65,27 +64,32 @@ pub(super) async fn store_upload(
                     ));
                 }
                 uploads::AuthorizedReserve::CredentialRevoked => {
-                    return Err(ApiError::from_auth(
-                        crate::api::auth_core::AuthError::InvalidCredentials,
-                    ));
+                    return Err(refused(uploads::UploadRefusal::CredentialRevoked));
                 }
                 uploads::AuthorizedReserve::ScopeDenied => {
-                    return Err(ApiError::forbidden("no write access to media scope"));
+                    return Err(refused(uploads::UploadRefusal::ScopeDenied));
                 }
                 uploads::AuthorizedReserve::ScopeHidden => {
-                    return Err(ApiError::not_found("Space not found"));
+                    return Err(refused(uploads::UploadRefusal::ScopeHidden));
                 }
             };
             // The space can turn private after the handler chose the storage.
             if row.is_private && !original.is_private && backend.local_directory().is_none() {
                 uploads::reject(claim, previous.as_ref(), &row.filename).await?;
-                return Err(ApiError::conflict(
-                    "The space became private during the upload. Upload the file again.",
-                ));
+                return Err(refused(uploads::UploadRefusal::SpaceBecamePrivate));
             }
             match backend.upload_new(&row.filename, &data, &row.content_type).await {
                 Ok(entry) => {
-                    let (row, claim) = uploads::publish_held(claim, &row, requester).await?;
+                    let local = backend.local_directory().is_some();
+                    let published = uploads::publish_authorized(claim, &row, actor, local).await?;
+                    let (row, claim) = match published {
+                        uploads::AuthorizedPublish::Published(row, claim) => (row, claim),
+                        uploads::AuthorizedPublish::Refused(claim, refusal) => {
+                            discard(backend.as_ref(), claim, previous.as_ref(), &row.filename)
+                                .await?;
+                            return Err(refused(refusal));
+                        }
+                    };
                     let options =
                         queue_encodes(&state, user_id, presenting_hash.as_deref(), &row).await;
                     followup::schedule(
@@ -125,6 +129,43 @@ pub(super) async fn store_upload(
         tracing::error!(%error, "upload task failed");
         ApiError::internal("The upload failed. Try again.")
     })?
+}
+
+/// The answer to an upload that may not be stored or published.
+fn refused(refusal: uploads::UploadRefusal) -> ApiError {
+    match refusal {
+        uploads::UploadRefusal::CredentialRevoked => {
+            ApiError::from_auth(crate::api::auth_core::AuthError::InvalidCredentials)
+        }
+        uploads::UploadRefusal::ScopeDenied => {
+            ApiError::forbidden("no write access to media scope")
+        }
+        uploads::UploadRefusal::ScopeHidden => ApiError::not_found("Space not found"),
+        uploads::UploadRefusal::SpaceBecamePrivate => {
+            ApiError::conflict("The space became private during the upload. Upload the file again.")
+        }
+    }
+}
+
+/// Delete a stored file that was refused before it was published. When it
+/// cannot be deleted, its name stays blocked for reads and later uploads.
+async fn discard(
+    backend: &dyn MediaBackend,
+    claim: uploads::Claim,
+    previous: Option<&MediaRow>,
+    filename: &str,
+) -> anyhow::Result<()> {
+    match backend.delete(filename).await {
+        Ok(()) => uploads::reject(claim, previous, filename).await,
+        Err(error) => {
+            tracing::warn!(
+                %filename,
+                error = %format!("{error:#}"),
+                "An upload was refused but its file could not be deleted; its name stays blocked"
+            );
+            claim.uncertain().await
+        }
+    }
 }
 
 #[cfg(test)]

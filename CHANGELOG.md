@@ -31,9 +31,19 @@
 - Administrators signing in from outside localhost must sign in again with TOTP. Sessions created before this release record no second factor.
 - Requests that a reverse proxy passes on with a forwarding header, such as `X-Forwarded-For`, no longer count as local. With a proxy on the same server, the firewall and the internet sign-in policy now apply to its visitors.
 - An administrator without a second factor can no longer sign in through such a proxy. Stop Sakka and run `sakka setup totp USERNAME` on the server to set one up. The README has the commands for containers.
+- On Windows and macOS, Sakka no longer runs `ffmpeg` and `ffprobe` on uploaded videos, because it cannot confine them there. New videos get no thumbnail. To allow the tools for trusted uploads, set `SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS=1` for the server and restart it.
 - Through such a proxy, the token from `sakka token generate` no longer works, and neither do administrators' API tokens made without a second factor. Use them from localhost, or make a new API token after signing in with a second factor.
 - A development server without an instance token asks for a sign-in, unless you open it at `localhost` or another loopback address. Anywhere else, creating the first administrator needs a setup token.
 - The Ansible role runs Sakka on its own Podman network, `10.89.244.0/24`. The next run restarts Sakka once. If the server already uses that address range, the run stops before it changes Sakka. Set `sakka_network_subnet` and `sakka_network_gateway` then. Sakka can no longer reach containers on other Podman networks, such as a mail server. Connect such a container to the network `sakka` as well, and use its address there.
+- Share links to private posts last at most 30 days. A link also ends when the account that made it is disabled, deleted or loses its administrator role. Links made before the upgrade keep working until they expire. To end all links of a post now, send `POST /api/admin/posts/SPACE/CATEGORY/POST/share/revoke` as an administrator. Check the address first: the answer is the same when no such post exists.
+- Invitations bound to an OAuth or EUID identity no longer work, because registration cannot check the identity. The upgrade ends the open ones. Send a link or an email invitation instead.
+- Posts lose inline styles that can place content outside the post, such as `position` and negative margins, at the next site build. Colours, text styles, spacing and the size of images and videos stay. A theme with a stylesheet of its own must add `.post-body { clip-path: inset(-1.25rem -100vmax -1.25rem -1.25rem); }`, so that a post cannot cover the page around it.
+- Sakka no longer starts when `.secrets.toml` exists but cannot be read. The error names the file.
+- In `theme.toml`, `tokens` must name a file inside the theme's folder and `inherits` the name of another theme. A theme that points anywhere else cannot be used until that is changed.
+- Spaces, categories, posts and pages cannot be named after a Windows device, such as `con` or `nul`. The site build leaves out stored spaces, categories and posts with such a name. Rename them. A stored page with such a name still stops the build until it is deleted.
+- After ten wrong instance tokens from one address, Sakka answers with 429 and allows one more attempt every 90 seconds. Update scripts that still send an old token.
+- Menu links must be a path on the site or start with `https`, `http`, `mailto` or `tel`. Other links stay until the menu is next saved, which is then refused.
+- A cover image in an imported post bundle must be in the media library before the import.
 
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 

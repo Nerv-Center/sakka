@@ -373,7 +373,7 @@ pub async fn reserve(
     };
     match reserve_claimed(row, claim, UploadLimits::default()).await? {
         Reservation::Reserved(claim, previous) => Ok(Some((claim, previous))),
-        Reservation::Taken => Ok(None),
+        Reservation::Taken | Reservation::AccountDeleted => Ok(None),
         Reservation::OverLimit(_) => bail!("upload limit refused a reservation without limits"),
     }
 }
@@ -410,6 +410,7 @@ pub async fn reserve_authorized(
     Ok(match reserve_claimed(&row, claim, limits).await? {
         Reservation::Reserved(claim, previous) => AuthorizedReserve::Reserved(claim, previous, row),
         Reservation::Taken => AuthorizedReserve::Conflict,
+        Reservation::AccountDeleted => AuthorizedReserve::CredentialRevoked,
         Reservation::OverLimit(refusal) => AuthorizedReserve::OverLimit(refusal),
     })
 }
@@ -417,6 +418,8 @@ pub async fn reserve_authorized(
 enum Reservation {
     Reserved(Claim, Option<MediaRow>),
     Taken,
+    /// The uploader's account was deleted after the name was claimed.
+    AccountDeleted,
     OverLimit(LimitRefusal),
 }
 
@@ -425,13 +428,19 @@ async fn reserve_claimed(
     mut claim: Claim,
     limits: UploadLimits,
 ) -> Result<Reservation> {
-    let mut tx = claim.transaction().await?;
+    let (mut tx, uploader) = claim.transaction_naming(row.uploaded_by).await?;
     let previous =
         sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE filename = $1"))
             .bind(&row.filename)
             .fetch_optional(&mut **tx)
             .await
             .context("reading metadata for upload reservation")?;
+    if uploader != row.uploaded_by {
+        claim.release(&mut tx, previous.is_none()).await?;
+        tx.commit().await?;
+        claim.committed();
+        return Ok(Reservation::AccountDeleted);
+    }
     // Files of a deleted upload may still arrive under its name, so a new one
     // could only be private there. A public one gets another name.
     let taken = match previous {
@@ -484,48 +493,43 @@ pub async fn reject(mut claim: Claim, previous: Option<&MediaRow>, filename: &st
     Ok(())
 }
 
-/// Publish matching successful upload metadata, retaining private authority
-/// when a previous request may still complete against the same object key,
-/// unless all of those were public uploads of the same account.
-/// The `media.upload` audit row names `requester`, as in [`publish_held`].
+/// [`publish_held`], ending the claim. For tests that need a stored file.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn publish(claim: Claim, row: &MediaRow, requester: Option<i64>) -> Result<MediaRow> {
     let (row, claim) = publish_held(claim, row, requester).await?;
     claim.finish().await?;
     Ok(row)
 }
 
-/// Publish verified original metadata while retaining its live operation claim
-/// through all derivative and probe work owned by the upload. The upload's
-/// `media.upload` audit row commits with the metadata and names `requester`,
-/// the account that made the upload request (`None` for the instance token).
-/// The row gets the owner its claim recorded: the requester, or nobody when
-/// that account was deleted in the meantime.
+/// [`publish_authorized`] without the check of the uploader, for tests that
+/// need a stored file whose claim is still held. The audit row names
+/// `requester`.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn publish_held(
     mut claim: Claim,
     row: &MediaRow,
     requester: Option<i64>,
 ) -> Result<(MediaRow, Claim)> {
-    let owner_sql = "SELECT uploaded_by FROM media_uploads WHERE filename = $1 AND token = $2";
     let mut tx = crate::begin_write(&claim.pool).await?;
-    // Lock the owner and the audited account before the claim's rows, which
-    // an account delete's cascade also updates; then read the owner again,
-    // cleared if its account was deleted before the lock. The two accounts
-    // are locked lowest id first, the order the expired-session sweep and
-    // other multi-account writes take, so neither waits on the other in turn.
-    let claimed: Option<Option<i64>> = sqlx::query_scalar(crate::sq(owner_sql))
-        .bind(&row.filename)
-        .bind(&claim.token)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let mut accounts: Vec<i64> = claimed.flatten().into_iter().chain(requester).collect();
-    accounts.sort_unstable();
-    accounts.dedup();
-    let mut locked = Vec::new();
-    for account in accounts {
-        locked.extend(crate::audit::lock_actor(&mut tx, Some(account)).await?);
-    }
-    let requester = requester.filter(|id| locked.contains(id));
-    claim.verify(&mut tx).await?;
+    let requester = accounts::lock(&mut tx, &claim.token, requester).await?;
+    let row = write_publication(&mut tx, &claim, row, requester).await?;
+    tx.commit().await?;
+    claim.storage_confirmed();
+    Ok((row, claim))
+}
+
+/// Write the metadata of a stored file and its `media.upload` audit row. The
+/// row gets the owner its claim recorded: the requester, or nobody when that
+/// account was deleted in the meantime. It stays private when an earlier
+/// request may still complete against the same object key, unless all of those
+/// were public uploads of the same account.
+async fn write_publication(
+    tx: &mut sqlx::Transaction<'_, crate::Db>,
+    claim: &Claim,
+    row: &MediaRow,
+    requester: Option<i64>,
+) -> Result<MediaRow> {
+    claim.verify(tx).await?;
     let mut row = row.clone();
     let (uploaded_by, public_upload): (Option<i64>, bool) = sqlx::query_as(crate::sq(
         "SELECT uploaded_by, public_upload FROM media_uploads
@@ -552,7 +556,7 @@ pub async fn publish_held(
     .execute(&mut **tx)
     .await?;
     crate::audit::log_in(
-        &mut tx,
+        tx,
         requester,
         crate::audit::actions::MEDIA_UPLOAD,
         Some("media"),
@@ -561,9 +565,7 @@ pub async fn publish_held(
         None,
     )
     .await?;
-    tx.commit().await?;
-    claim.storage_confirmed();
-    Ok((row, claim))
+    Ok(row)
 }
 
 /// Deny unverified bytes and orphaned objects protected by a tombstone.
@@ -637,11 +639,13 @@ pub async fn blocked_names(pool: &Pool) -> Result<std::collections::HashSet<Stri
     Ok(rows.into_iter().map(|row| row.0).collect())
 }
 
+mod accounts;
 mod actors;
 mod claim;
 mod encodes;
 mod moved_name;
 mod mutation_authority;
+mod publish_authority;
 mod stored_files;
 pub use actors::{MutationPurpose, UploadActor};
 use actors::{current_mutator, current_uploader};
@@ -649,6 +653,7 @@ pub use claim::Claim;
 use claim::active_tokens;
 pub(super) use claim::locally_active;
 pub use mutation_authority::*;
+pub use publish_authority::{AuthorizedPublish, UploadRefusal, publish_authorized};
 pub use stored_files::storage_of_closed_name;
 
 #[cfg(test)]

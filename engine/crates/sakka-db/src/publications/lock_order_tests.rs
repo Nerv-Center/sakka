@@ -1,10 +1,12 @@
 //! PostgreSQL row lock order of writes that take the publication queue: the
 //! queue before the user, as disabling an account locks them. A page draft
-//! needs no queue and does not wait for it.
+//! needs no queue and does not wait for it. A publication that finishes locks
+//! its space before the build state and the post.
 //! SQLite allows one write transaction at a time and has no row locks.
 
 use crate::test_support::{
-    TestWriter, cleanup, hold_publication_queue, operator, pool, wait_until_blocked_by,
+    HANG_LIMIT, TestWriter, cleanup, hold_publication_queue, operator, pool, seed, space_write,
+    wait_until_blocked_by,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -105,5 +107,65 @@ async fn a_page_draft_is_saved_while_the_queue_is_held() {
         () = wait_until_blocked_by(&pool, pid) => panic!("the draft waited for the queue"),
     }
     drop(held);
+    cleanup(pool).await;
+}
+
+/// Finish the publication `id` while another transaction holds `space`, as a
+/// change of its policies and of who may read a draft do. Those then lock the
+/// build state or the post, so the publication must not hold either row while
+/// it waits for the space.
+pub(super) async fn finishes_behind_its_space(pool: &crate::Pool, space: &str, id: &str) {
+    let mut change = crate::begin_write(pool).await.unwrap();
+    let locked = crate::grant_authority::lock_space(&mut change, space).await;
+    assert!(locked.unwrap().is_some());
+    let pid = backend_pid(&mut change).await;
+    let mut finishing = {
+        let (pool, id) = (pool.clone(), id.to_owned());
+        tokio::spawn(async move { crate::publications::succeed(&pool, &id).await.map(|_| ()) })
+    };
+    tokio::select! {
+        () = wait_until_blocked_by(pool, pid) => {}
+        done = &mut finishing => panic!("the publication did not wait for the space: {done:?}"),
+    }
+    for shared in [
+        "SELECT 1 FROM public_build_state FOR UPDATE NOWAIT",
+        "SELECT 1 FROM posts FOR UPDATE NOWAIT",
+    ] {
+        let free = sqlx::query(shared).execute(&mut **change).await;
+        assert!(
+            free.is_ok(),
+            "the waiting publication holds a row of `{shared}`: {free:?}"
+        );
+    }
+    change.commit().await.unwrap();
+    tokio::time::timeout(HANG_LIMIT, finishing)
+        .await
+        .expect("the publication ends")
+        .unwrap()
+        .expect("the publication succeeds");
+}
+
+#[tokio::test]
+async fn a_page_publication_waits_for_its_space_before_it_changes_the_build_state() {
+    let pool = pool().await;
+    seed(&pool).await;
+    let page = space_write(&pool, "game")
+        .await
+        .create_space_page(&sakka_content::space_page::SpacePageDraft::blank(
+            "Characters",
+            "characters",
+        ))
+        .await
+        .unwrap();
+    let op = space_write(&pool, "game")
+        .await
+        .enqueue_space_page_publication(page.key.as_str(), 1, "page-request")
+        .await
+        .unwrap()
+        .unwrap();
+    crate::publications::start(&pool, &op.id, "generation")
+        .await
+        .unwrap();
+    finishes_behind_its_space(&pool, "game", &op.id).await;
     cleanup(pool).await;
 }

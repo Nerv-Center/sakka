@@ -600,27 +600,41 @@ async fn scalability_firewall_mutations_visible_immediately() {
     assert!(!allow_contains(&pool, "172.16.5.10").await.unwrap());
 }
 
-/// Regression: `move_block_to_allow` is atomic — if `allow_add` fails
-/// (e.g. unique constraint), the blocklist removal rolls back too.
+/// Regression: moving an address that is already allowed failed with a server
+/// error and left it on the blocklist. The log keeps its row after a move, so
+/// the same address can be moved again.
+#[tokio::test]
+async fn moving_an_allowed_address_unblocks_it_and_keeps_its_note() {
+    let pool = crate::test_support::firewall_pool().await;
+    let existing = allow_add(&pool, "5.5.5.5", "pre-existing").await.unwrap();
+    block_add(&pool, "5.5.5.5", "flagged").await.unwrap();
+
+    let entry = move_block_to_allow(&pool, "5.5.5.5").await.unwrap();
+
+    assert_eq!(
+        (entry.id, entry.note.as_str()),
+        (existing.id, "pre-existing")
+    );
+    assert!(!block_contains(&pool, "5.5.5.5").await.unwrap());
+    let again = move_block_to_allow(&pool, "5.5.5.5").await.unwrap();
+    assert_eq!(again.id, existing.id);
+    assert!(allow_contains(&pool, "5.5.5.5").await.unwrap());
+}
+
+/// `move_block_to_allow` is atomic: if the allowlist cannot be written, the
+/// address stays blocked.
 #[tokio::test]
 async fn move_block_to_allow_is_atomic() {
     let pool = crate::test_support::firewall_pool().await;
-
-    // Pre-populate: IP already in allowlist + blocklist
-    allow_add(&pool, "5.5.5.5", "pre-existing").await.unwrap();
     block_add(&pool, "5.5.5.5", "flagged").await.unwrap();
+    sqlx::query("DROP TABLE allowlist")
+        .execute(&pool)
+        .await
+        .unwrap();
 
-    // move_block_to_allow fails because IP already in allowlist
-    let result = move_block_to_allow(&pool, "5.5.5.5").await;
-    assert!(result.is_err(), "should fail: IP already in allowlist");
+    assert!(move_block_to_allow(&pool, "5.5.5.5").await.is_err());
 
-    // Transaction rolled back: IP is STILL in the blocklist
-    assert!(
-        block_contains(&pool, "5.5.5.5").await.unwrap(),
-        "IP must remain in blocklist when transaction rolls back"
-    );
-    // IP is still in allowlist (pre-existing entry, untouched)
-    assert!(allow_contains(&pool, "5.5.5.5").await.unwrap());
+    assert!(block_contains(&pool, "5.5.5.5").await.unwrap());
 }
 
 // ── FirewallSnapshot tests ──────────────────────────────────────────

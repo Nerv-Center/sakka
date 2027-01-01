@@ -559,7 +559,9 @@ function manualEncodingLabel(job: BaitaiJobView): string | null {
                   <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailStarted') }}</dt>
                   <dd class="text-admin-fg m-0">{{ formatTs(selectedJob.claimed_at) }}</dd>
                   <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailCompleted') }}</dt>
-                  <dd class="text-admin-fg m-0">{{ formatTs(selectedJob.completed_at) }}</dd>
+                  <dd class="text-admin-fg m-0">{{ selectedJob.completed_at == null && ['done', 'failed', 'canceled'].includes(selectedJob.status)
+                    ? t('pages.baitaiPage.detailNotRecorded')
+                    : formatTs(selectedJob.completed_at) }}</dd>
                   <!-- Live elapsed for the selected job when processing -->
                   <template v-if="selectedJob.status === 'processing' && elapsedByJobId.get(selectedJob.id)">
                     <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailElapsed') }}</dt>

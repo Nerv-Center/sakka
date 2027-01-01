@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::Extension;
@@ -15,6 +16,7 @@ use sakka_auth::{
 #[cfg(test)]
 use sakka_content::config::SiteConfig;
 
+use super::auth_quota::{AttemptBudget, Refusal};
 use super::{ApiError, ClientIp};
 
 #[cfg(test)]
@@ -500,32 +502,42 @@ pub use register::register;
 ///
 /// Returns whether first-time setup is currently allowed. In production,
 /// callers must present the one-time setup token generated on the server;
-/// loopback alone is only trusted when `[server].dev_mode = true`.
-pub async fn bootstrap_status(
+/// loopback alone is only trusted when `[server].dev_mode = true`. A request
+/// whose setup token is checked spends a sign-in attempt, as a registration
+/// with one does.
+pub(super) async fn bootstrap_status(
     State(state): State<Arc<AppState>>,
     Extension(ip): Extension<ClientIp>,
+    Extension(attempts): Extension<AttemptBudget>,
     headers: HeaderMap,
     Query(query): Query<BootstrapQuery>,
-) -> Json<BootstrapStatus> {
+) -> Result<Json<BootstrapStatus>, Refusal> {
     let count = sakka_db::users::count(&state.pool).await.unwrap_or(0);
     if count != 0 {
-        return Json(BootstrapStatus { needs_setup: false });
+        return Ok(Json(BootstrapStatus { needs_setup: false }));
     }
 
     let Ok(config) = crate::site_config::load(&state.project_dir).await else {
-        return Json(BootstrapStatus { needs_setup: false });
+        return Ok(Json(BootstrapStatus { needs_setup: false }));
     };
 
     let dev_local = setup_needs_no_token(config.server.dev_mode, ip.0.as_deref(), &headers);
     let header_token = headers
         .get(SETUP_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok());
-    let presented_token = header_token.or(query.setup_token.as_deref());
+    let presented_token = header_token
+        .or(query.setup_token.as_deref())
+        .filter(|token| !token.trim().is_empty());
+    if config.setup_token_hash.is_some() && presented_token.is_some() {
+        let address = ip.0.as_deref().and_then(|ip| ip.parse().ok());
+        let address = address.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+        attempts.spend_sign_in(&state.pool, address).await?;
+    }
     let token_ok = setup_token_matches(config.setup_token_hash.clone(), presented_token).await;
 
-    Json(BootstrapStatus {
+    Ok(Json(BootstrapStatus {
         needs_setup: dev_local || token_ok,
-    })
+    }))
 }
 
 /// The themed-card payload for an auth page (login / register / invitation):

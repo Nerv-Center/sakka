@@ -159,6 +159,41 @@ pub(crate) fn peak_memory_bytes() -> u64 {
     kib * 1024
 }
 
+/// How long this thread has run on a processor. Unlike a clock, it does not
+/// count the time the thread waited for a core.
+#[cfg(all(windows, feature = "serve"))]
+pub(crate) fn thread_cpu_time() -> std::time::Duration {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Threading::*};
+    let mut times = [FILETIME::default(); 4];
+    let [created, exited, kernel, user] = &mut times;
+    assert_ne!(
+        // SAFETY: the current-thread pseudo handle needs no closing, and the
+        // four times are live out-parameters.
+        unsafe { GetThreadTimes(GetCurrentThread(), created, exited, kernel, user) },
+        0
+    );
+    let ticks =
+        |time: &FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    // The system counts in steps of 100 ns.
+    std::time::Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+}
+#[cfg(all(target_os = "linux", feature = "serve"))]
+pub(crate) fn thread_cpu_time() -> std::time::Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    assert_eq!(
+        // SAFETY: time is a live out-parameter.
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) },
+        0
+    );
+    std::time::Duration::new(
+        time.tv_sec.try_into().unwrap(),
+        time.tv_nsec.try_into().unwrap(),
+    )
+}
+
 pub(crate) fn inherited_canary() -> (tempfile::TempDir, std::fs::File, u64) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("canary");

@@ -46,6 +46,16 @@ impl ApiError {
         )
     }
 
+    /// [`ApiError::internal_fault`] for a failed database statement. `error` stays
+    /// typed, so a statement refused for a text of the request is a 400.
+    pub fn database_fault(what: &'static str, error: impl Into<anyhow::Error>) -> Self {
+        let error = error.into().context(what);
+        if sakka_db::is_unstorable_text(&error) {
+            return Self::from(error);
+        }
+        Self::internal_fault(format!("{error:#}"))
+    }
+
     /// A 503 for a credential the database could not check; the cause goes
     /// to the server log. Not a 401: clients read 401 as signed out, and a
     /// failed lookup says nothing about the credential.
@@ -107,6 +117,13 @@ impl IntoResponse for ApiError {
 impl<E: Into<anyhow::Error>> From<E> for ApiError {
     fn from(err: E) -> Self {
         let err = err.into();
+        // The text came with the request, in its query or its body.
+        if sakka_db::is_unstorable_text(&err) {
+            tracing::warn!("Refused a text with a NUL character: {err:#}");
+            return Self::bad_request(
+                "The request contains a NUL character, which cannot be stored.",
+            );
+        }
         // Log full error (with paths) server-side for debugging
         tracing::error!("API error: {:#}", err);
         // Return generic message — never leak internal paths to clients

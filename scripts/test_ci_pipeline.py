@@ -12,12 +12,12 @@ import _clippy
 import _compile_cache
 from _ci_pipeline import (CHECKS, COMPILE_CACHE, HOSTED, PUBLICATION, RELEASE_CHECK_PATH, REPAIR, WAITS, local_pipeline,
                           verify_results, assembly_step, workflow_name)
-from _database_inputs import ALWAYS, WORKFLOW as DATABASE_WORKFLOW, listed_inputs
 from _test_workers import MAX_WORKERS
 from _tests import ALL_BIN_TESTS, BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_RUNS = {'event': 'manual', 'evaluate': 'COMPILE_CACHE in ["refresh", "check"]'}
+RELEASE_TAG = {'event': 'tag', 'evaluate': 'CI_COMMIT_TAG matches "^[0-9]"'}
 
 
 def load_workflows() -> dict:
@@ -113,26 +113,33 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_codeberg_runs_none_of_the_local_only_steps(self):
         # The heavy server suites and the browser tests ran past Codeberg's
-        # 60-minute limit with everything else (pipeline 229). They run only in
+        # 60-minute limit with everything else (pipeline 229). They run in
         # `just check release`, which reads them from the local-only file, as
         # do sakka-media's s3 clippy run and the tests of sakka without its
         # default features, which each need a build of their own.
         self.assertEqual({'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
+                          'test-engine-write-after-cancellation',
                           'test-engine-no-features',
                           'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
-                          'test-engine-postgres-write-after-revocation', 'test-editor-browser', 'test-browser',
+                          'test-engine-postgres-write-after-revocation',
+                          'test-engine-postgres-write-after-cancellation', 'test-editor-browser', 'test-browser',
                           'check-clippy-local'},
                          set(self.local_only))
         self.assertEqual(set(), set(self.local_only) & set(self.all_steps))
 
-    def test_the_release_check_file_is_outside_woodpecker_and_in_the_rust_paths(self):
-        # Woodpecker reads only .woodpecker/. A change to the local-only file
-        # still runs the scripts tests on Codeberg, which check it.
+    def test_the_release_check_file_is_outside_woodpecker(self):
+        # Woodpecker reads only .woodpecker/.
         self.assertFalse(RELEASE_CHECK_PATH.startswith('.woodpecker'))
         self.assertNotIn('when', self.release_check)
-        for rules in (self.steps['test-engine']['when'], self.postgres['when']):
-            push = [rule for rule in rules if rule['event'] == 'push']
-            self.assertIn('ci/**', push[0]['path']['include'])
+
+    def test_codeberg_runs_only_for_a_release_or_by_hand(self):
+        # GitHub tests every pushed branch (.github/workflows/tests.yml).
+        self.assertEqual([RELEASE_TAG, {'event': 'manual', 'branch': 'main'}, CACHE_RUNS], self.config['when'])
+        self.assertEqual([RELEASE_TAG, CACHE_RUNS], self.postgres['when'])
+        for name, step in self.all_steps.items():
+            with self.subTest(step=name):
+                self.assertLessEqual({rule['event'] for rule in step.get('when', [])}, {'tag', 'manual'})
+                self.assertFalse([dep for dep, optional in dependencies(step) if optional])
 
     def test_sign_cannot_run_without_every_check(self):
         required = required_steps(self.steps, 'sign')
@@ -175,12 +182,9 @@ class ReleaseOrderTests(unittest.TestCase):
         # directory wait for each other's lock.
         tests = {'test-engine-postgres', 'test-database-postgres'}
         restores = {'fetch-postgres-cargo', 'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
-        self.assertEqual([restores, tests, {'check-ci-time'}], stages(self.postgres, 'push'))
         self.assertEqual([restores, tests], stages(self.postgres, 'tag'))
         self.assertEqual([restores, tests, {'upload-compile-cache-postgres'}], stages(self.postgres, 'manual'))
         steps = self.postgres['steps']
-        # A push that skips the database tests does not download their snapshot.
-        self.assertEqual(steps['test-database-postgres']['when'], steps['restore-compile-cache-postgres-database']['when'])
         engine, database = steps['test-engine-postgres'], steps['test-database-postgres']
         self.assertIn('python3 scripts/_tests.py postgres --no-bin-tests', engine['commands'])
         run = runner_arguments(steps)['test-database-postgres']
@@ -190,36 +194,6 @@ class ReleaseOrderTests(unittest.TestCase):
         wait = [command for command in engine['commands'] if 'pg_isready' in command]
         self.assertEqual(1, len(wait))
         self.assertIn(wait[0], database['commands'])
-
-    def test_the_postgres_workflow_runs_when_the_rust_steps_do(self):
-        # Same push and tag filters as the main workflow, and on a push the same
-        # changed paths and [ALL] message as its Rust steps.
-        main_rules = {rule['event']: rule for rule in self.config['when']}
-        rust_rules = {rule['event']: rule for rule in self.steps['test-engine']['when']}
-        rules = {rule['event']: rule for rule in self.postgres['when']}
-        self.assertEqual({'push', 'tag', 'manual'}, set(rules))
-        self.assertEqual(main_rules['tag'], rules['tag'])
-        self.assertEqual(CACHE_RUNS, rules['manual'])
-        self.assertIn(CACHE_RUNS, self.config['when'])
-        self.assertEqual(main_rules['push']['evaluate'], rules['push']['evaluate'])
-        self.assertEqual(rust_rules['push']['path'], rules['push']['path'])
-        self.assertEqual({'event', 'evaluate', 'path'}, set(rules['push']))
-        self.assertEqual('[ALL]', rules['push']['path']['ignore_message'])
-        self.assertIn('.woodpecker/**', rules['push']['path']['include'])
-        self.assertNotIn('.woodpecker.yml', rules['push']['path']['include'])
-
-    def test_the_database_step_runs_on_its_inputs_or_on_all(self):
-        step = self.postgres['steps']['test-database-postgres']
-        include = listed_inputs((ROOT / DATABASE_WORKFLOW).read_text(encoding='utf-8'))
-        self.assertEqual([{'event': 'tag'}, CACHE_RUNS,
-                          {'event': 'push', 'path': {'include': include, 'ignore_message': '[ALL]'}}], step['when'])
-        self.assertEqual(list(ALWAYS), include[-len(ALWAYS):])
-        # ALWAYS holds the build-wide files of the Rust path list.
-        rust_rules = {rule['event']: rule for rule in self.steps['test-engine']['when']}
-        self.assertLessEqual(set(ALWAYS), set(rust_rules['push']['path']['include']))
-        commands = self.steps['test-engine']['commands']
-        self.assertLess(commands.index('python3 scripts/_tests.py engine --no-bin-tests'),
-                        commands.index('python3 scripts/_database_inputs.py --check'))
 
     def test_only_the_upload_step_gets_the_package_token(self):
         # The upload runs after every check and the token reaches no other step.
@@ -272,42 +246,21 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertEqual([], [command for command in audit if command.startswith(('cargo deny', 'cargo audit', 'sh scripts/cargo-vet/audit.sh'))
                               and command not in checks])
 
-    def test_push_starts_its_checks_together(self):
-        self.assertEqual([{'fetch-cargo', 'restore-compile-cache'}, {'build-editor-syntax', 'build-post-file'},
-                          {'check-format', 'check-clippy', 'audit-deps', 'test-engine', 'test-web'},
-                          {'check-ci-time'}],
-                         stages(self.config, 'push'))
-
-    def test_each_workflow_ends_with_its_time_check(self):
-        self.assertEqual({'check-ci-time'}, stages(self.config, 'push')[-1])
+    def test_a_release_ends_with_the_time_check(self):
+        # A release's time includes the PostgreSQL workflow, which main waits for.
         self.assertEqual({'check-ci-time-tag'}, stages(self.config, 'tag')[-1])
-        self.assertEqual({'check-ci-time'}, stages(self.postgres, 'push')[-1])
         self.assertNotIn('check-ci-time-tag', self.postgres['steps'])
-        for workflow in (self.config, self.postgres):
-            steps = workflow['steps']
-            others = {name for stage in stages(workflow, 'push') for name in stage} - {'check-ci-time'}
-            self.assertEqual(others, {name for name, _ in dependencies(steps['check-ci-time'])})
-            # A dependency is optional exactly when a push may skip that step.
-            for name, optional in dependencies(steps['check-ci-time']):
-                with self.subTest(step=name):
-                    self.assertEqual(any('path' in rule for rule in steps[name].get('when', [])), optional)
         tag_steps = {name for stage in stages(self.config, 'tag') for name in stage} - {'check-ci-time-tag'}
         self.assertEqual(tag_steps, required_steps(self.steps, 'check-ci-time-tag'))
-
-    def test_time_budgets(self):
-        # First estimates until measured, then about 1.3 times the slowest
-        # measured run. A change that makes CI faster lowers its budget;
-        # raising one needs the owner's approval.
-        checks = {('main', 'push'): self.steps['check-ci-time'], ('main', 'tag'): self.steps['check-ci-time-tag'],
-                  ('postgres', 'push'): self.postgres['steps']['check-ci-time']}
-        self.assertEqual({('main', 'push'): '40', ('main', 'tag'): '45', ('postgres', 'push'): '40'},
-                         {key: step['environment']['TIME_BUDGET_MINUTES'] for key, step in checks.items()})
-        for (workflow, event), step in checks.items():
-            with self.subTest(workflow=workflow, event=event):
-                self.assertEqual([{'event': event}], step['when'])
-                self.assertEqual('alpine', step['image'])
-                self.assertEqual(['sh scripts/check-ci-time.sh'], step['commands'])
-                self.assertEqual('ignore' if event == 'tag' else None, step.get('failure'))
+        # The first estimate until measured, then about 1.3 times the slowest
+        # measured run. A change that makes CI faster lowers the budget;
+        # raising it needs the owner's approval.
+        step = self.steps['check-ci-time-tag']
+        self.assertEqual('45', step['environment']['TIME_BUDGET_MINUTES'])
+        self.assertEqual([{'event': 'tag'}], step['when'])
+        self.assertEqual('alpine', step['image'])
+        self.assertEqual(['sh scripts/check-ci-time.sh'], step['commands'])
+        self.assertEqual('ignore', step.get('failure'))
 
     def test_clippy_lints_every_feature_set_on_codeberg(self):
         step, format_step = self.steps['check-clippy'], self.steps['check-format']
@@ -361,18 +314,16 @@ class ReleaseOrderTests(unittest.TestCase):
         # 24-CPU agent, and requests the tests sent waited past the 30 s route
         # timeout. Each run takes at most MAX_WORKERS, so three runs side by
         # side fit the agent without a share of the CPUs each.
-        for event in ('push', 'tag'):
-            busiest = 0
-            for workflow in (self.config, self.postgres):
-                runs = runner_arguments(workflow['steps'])
-                busiest += max(len([name for name in stage if name in runs]) for stage in stages(workflow, event))
-            with self.subTest(event=event):
-                self.assertLessEqual(busiest, 3)
+        busiest = 0
+        for workflow in (self.config, self.postgres):
+            runs = runner_arguments(workflow['steps'])
+            busiest += max(len([name for name in stage if name in runs]) for stage in stages(workflow, 'tag'))
+        self.assertLessEqual(busiest, 3)
         self.assertLessEqual(3 * MAX_WORKERS, 24)
 
-    def test_every_push_lints_the_web_app(self):
+    def test_every_release_lints_the_web_app(self):
         step = self.steps['test-web']
-        self.assertEqual([{'event': ['push', 'tag']}, CACHE_RUNS], step['when'])
+        self.assertEqual([{'event': 'tag'}, CACHE_RUNS], step['when'])
         self.assertIn('pnpm lint', step['commands'])
 
     def test_frontend_steps_wait_for_both_wasm_modules(self):
@@ -437,8 +388,9 @@ class ReleaseOrderTests(unittest.TestCase):
         for build in ('build-amd64', 'build-arm64'):
             self.assertIn('build-web', required_steps(self.steps, build))
         self.assertIn('pnpm run build', self.steps['build-web']['commands'])
-        self.assertEqual(['if [ "$CI_PIPELINE_EVENT" = push ]; then pnpm run build; fi'],
-                         [command for command in self.steps['test-web']['commands'] if 'pnpm run build' in command])
+        # Writing web/dist again would change what the binary builds embed
+        # while they compile.
+        self.assertEqual([], [command for command in self.steps['test-web']['commands'] if 'pnpm run build' in command])
 
     def test_release_builds_compile_only_the_shipped_package(self):
         # The release ships only the sakka binary.
@@ -629,7 +581,7 @@ class PipelineTests(unittest.TestCase):
     def test_exact_checks_and_original_commands(self):
         generated = local_pipeline(self.workflows)
         self.assertEqual(list(CHECKS), list(generated['steps']))
-        self.assertEqual(26, len(CHECKS))
+        self.assertEqual(28, len(CHECKS))
         previous = None
         for name, step in generated['steps'].items():
             original = assembly_step(self.config['steps']['publish-image']) if name == 'assemble-image' else self.all_steps[name]
@@ -741,11 +693,8 @@ class PipelineTests(unittest.TestCase):
             with self.subTest(section=section), self.assertRaises(ValueError):
                 local_pipeline(workflows)
 
-    def test_the_local_check_leaves_out_the_time_checks(self):
-        # Both workflows name their push check check-ci-time; the local check
-        # merges them and runs neither.
-        self.assertIn('check-ci-time', self.workflows['main']['steps'])
-        self.assertIn('check-ci-time', self.workflows['postgres']['steps'])
+    def test_the_local_check_leaves_out_the_time_check(self):
+        self.assertIn('check-ci-time-tag', self.workflows['main']['steps'])
         self.assertEqual(set(), HOSTED & set(local_pipeline(self.workflows)['steps']))
 
     def test_secrets_in_validation_steps_are_refused(self):
@@ -774,7 +723,8 @@ class PipelineTests(unittest.TestCase):
         postgres_steps = sorted(name for name, arguments in runner_arguments(steps).items()
                                 if arguments.scope == 'postgres')
         self.assertEqual(['test-database-postgres', 'test-engine-postgres', 'test-engine-postgres-bins',
-                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation'],
+                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-cancellation',
+                          'test-engine-postgres-write-after-revocation'],
                          postgres_steps)
         for name in postgres_steps:
             installs = [shlex.split(command) for command in steps[name]['commands'] if 'apt-get install' in command]
@@ -794,8 +744,10 @@ class PipelineTests(unittest.TestCase):
                     engine_steps.add(name)
         self.assertEqual(['build-amd64', 'check-clippy', 'check-clippy-local', 'test-engine', 'test-engine-bins',
                           'test-engine-no-features', 'test-engine-postgres', 'test-engine-postgres-bins',
-                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-revocation',
-                          'test-engine-read-access-walk', 'test-engine-write-after-revocation'],
+                          'test-engine-postgres-read-access-walk', 'test-engine-postgres-write-after-cancellation',
+                          'test-engine-postgres-write-after-revocation',
+                          'test-engine-read-access-walk', 'test-engine-write-after-cancellation',
+                          'test-engine-write-after-revocation'],
                          sorted(engine_steps))
         for name in sorted(engine_steps):
             installs = [shlex.split(command) for command in self.all_steps[name]['commands']
@@ -807,8 +759,9 @@ class PipelineTests(unittest.TestCase):
         cargo_steps = {'fetch-cargo', 'fetch-postgres-cargo', 'build-editor-syntax', 'build-post-file', 'check-format', 'check-clippy',
                        'check-clippy-local', 'audit-deps', 'test-engine', 'test-engine-postgres',
                        'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
+                       'test-engine-write-after-cancellation',
                        'test-engine-no-features', 'test-database-postgres', 'test-engine-postgres-bins', 'test-engine-postgres-read-access-walk',
-                       'test-engine-postgres-write-after-revocation',
+                       'test-engine-postgres-write-after-revocation', 'test-engine-postgres-write-after-cancellation',
                        'build-amd64', 'build-sbom', 'build-tinymist', 'build-arm64', 'build-existing-tinymist'}
         cargo_steps |= {'restore-compile-cache', 'restore-compile-cache-postgres', 'restore-compile-cache-postgres-database'}
         # The Rust image steps that run no Cargo command.

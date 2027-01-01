@@ -711,17 +711,13 @@ const RETIRED_SETTING_KEYS: &[&str] = &["default_role"];
 /// the same checks as PATCH ([`check_import_values`]), and one refused
 /// value refuses the whole request the same way.
 ///
-/// `extra` sits outside that strict loop entirely — it's never checked
-/// against the manifest (doing so would reject it wholesale, since by
-/// construction it's exactly the keys the manifest doesn't declare) and
-/// never rejects the request. Instead it gets v1's own tolerance: strip
-/// anything `Secret`/`Internal`-flagged or `SECRET_KEY_PREFIXES`-matched
-/// (so `extra` can't be used to smuggle a secret past the validation above
-/// — the one piece of `is_secret_or_internal` that still applies to a v2
-/// request) and count it into `skipped_secrets`; batch-write the rest. The
-/// strict validation of `settings`/`infra` still runs — and can still
-/// reject the whole request — before `extra` is touched, so a rejected
-/// import writes nothing from any of the three maps.
+/// `extra` holds the keys the manifest did not declare when the file was
+/// exported. One it declares now is moved into `settings`, unless that has
+/// it already, and gets the checks above. A `Secret`/`Internal` key, or one
+/// with a prefix from `SECRET_KEY_PREFIXES`, is left out and counted in
+/// `skipped_secrets`. The rest is written as it is, because the manifest has
+/// no rule for those keys. A refused import writes nothing from any of the
+/// three maps.
 ///
 /// A key in [`RETIRED_SETTING_KEYS`] is dropped from `settings` before any
 /// of that, and logged: exports made before the setting was removed still
@@ -752,6 +748,11 @@ async fn prepare_import_v2(
     }
 
     let legacy = extra.remove(sakka_db::settings::HOME_SECTIONS);
+    let declared =
+        |key: &str| find(SettingScope::Instance, key).is_some() && !is_secret_or_internal(key);
+    for (key, value) in extra.extract_if(|key, _| declared(key)) {
+        settings.entry(key).or_insert(value);
+    }
 
     let mut unknown: Vec<&str> = Vec::new();
     let mut secret: Vec<&str> = Vec::new();
@@ -829,10 +830,6 @@ async fn prepare_import_v2(
 
     let home = prepare_home(state, user, home, legacy).await?;
 
-    // `extra`'s stripping pass — computed before any write, but it never
-    // rejects the request by itself, so it doesn't need to run before the
-    // `settings`/`infra` validation above; ordering it after just keeps the
-    // "reject before write" checks together.
     let mut skipped_secrets = 0usize;
     let mut extra_entries: HashMap<String, String> = HashMap::with_capacity(extra.len());
     for (key, value) in extra {
