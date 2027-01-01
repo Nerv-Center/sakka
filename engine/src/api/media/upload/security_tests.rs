@@ -27,6 +27,25 @@ fn local_video_opt_in_is_exact_and_cannot_override_enforced_mode() {
     }
 }
 
+#[test]
+fn the_start_message_names_the_variable_only_where_it_has_an_effect() {
+    use super::video_previews_off_text;
+    use baitai_media::confine::SandboxMode::{BestEffort, Enforced, Off};
+
+    let advice =
+        "To run it without protection, set SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS=1 and restart.";
+    for mode in [Off, BestEffort] {
+        assert_eq!(
+            video_previews_off_text(mode),
+            format!("Video previews are off: ffmpeg cannot be confined on this system. {advice}")
+        );
+    }
+    assert!(!video_previews_off_text(Enforced).contains("SAKKA_ALLOW_UNCONFINED_VIDEO_TOOLS"));
+    if cfg!(target_os = "linux") {
+        assert_eq!(super::video_previews_off_message(), None);
+    }
+}
+
 #[tokio::test]
 async fn video_upload_queues_the_worker_independently_of_local_tools() {
     let tmp = tempfile::TempDir::new().unwrap();

@@ -181,6 +181,9 @@ pub fn run(
         // 'enforced' mode on a kernel without landlock it will refuse render
         // jobs rather than run untrusted media tools unconfined.
         baitai_media::confine::set_sandbox_mode(sandbox_mode(config.media.sandbox));
+        if let Some(message) = crate::api::media::video_previews_off_message() {
+            tracing::warn!("{message}");
+        }
 
         // Fail-closed: a missing api_token_hash means the auth middleware
         // would inject __dev__ admin for unauthenticated requests. Refuse to
