@@ -17,9 +17,10 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Initialize a new Sakka site in the current directory
+    /// Create a Sakka site in the current directory. If there is one, replace its default theme
+    /// and built-in addons with those of this version
     Init {
-        /// Site name
+        /// Name of a new site [default: the folder's name]
         #[arg(short, long)]
         name: Option<String>,
     },

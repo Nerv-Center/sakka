@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "integration test helpers")]
 
+mod init;
+
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};

@@ -14,6 +14,8 @@ pub use baitai_key::{baitai_key, submit_key_warnings};
 mod operator;
 #[cfg(feature = "serve")]
 pub use operator::operator;
+mod starter_files;
+
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
@@ -21,47 +23,46 @@ mod tests;
 
 use std::path::Path;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use include_dir::{Dir, include_dir};
 
 use crate::builder::BASE_THEME;
 use crate::cli::{NewKind, SetupTokenAction, TokenAction};
 use sakka_content::config::SiteConfig;
 
-/// All scaffold files embedded at compile time. Adding files to the
-/// `scaffold/` directory automatically includes them — no Rust code changes.
+/// The settings file at the root of a site and of the scaffold.
+const SETTINGS: &str = "sakka.toml";
+
+/// All scaffold files embedded at compile time. Adding files to the folders of
+/// `scaffold/` automatically includes them — no Rust code changes.
 static SCAFFOLD: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/scaffold");
 
 pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     std::fs::create_dir_all(project_dir)?;
     let _sources = crate::project_lock::source(project_dir)?;
-    let site_name = name.unwrap_or_else(|| {
-        project_dir
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("My Blog")
-            .to_string()
-    });
+    // A folder with settings is a site. Its settings, content, library and other
+    // themes belong to the user, and so does the choice to delete them.
+    let settings = project_dir.join(SETTINGS);
+    let present = starter_files::read_settings(&settings)?;
+    if let (Some(text), Some(name)) = (&present, &name) {
+        let table: toml::Table = text
+            .parse()
+            .with_context(|| format!("Failed to read {}", settings.display()))?;
+        if table.get("title").and_then(toml::Value::as_str) != Some(name) {
+            return Err(anyhow!(
+                "There is already a site in {}. Run `sakka init` without `--name` to replace \
+                 its default theme and built-in addons.",
+                project_dir.display()
+            ));
+        }
+    }
 
-    // Extract the entire scaffold tree to the project directory.
-    // Uses extract() which skips existing files — safe for content, config, etc.
-    SCAFFOLD
-        .extract(project_dir)
-        .map_err(|e| anyhow!("Failed to extract scaffold: {}", e))?;
-
-    // Always overwrite the default theme from the scaffold.
-    // The default theme is immutable — users who want customization should
-    // create a new theme via `sakka new theme`. This ensures the default
-    // theme stays in sync with the binary and gets bug fixes / new partials.
+    // Always overwrite the default theme and the built-in addons from the
+    // scaffold. They are immutable: users who want customization should create
+    // a new theme via `sakka new theme`. This ensures they stay in sync with
+    // the binary and get bug fixes / new partials.
     restore_default_theme(project_dir)?;
-
-    // Apply template substitutions to sakka.toml
-    let toml_path = project_dir.join("sakka.toml");
-    let toml_content = std::fs::read_to_string(&toml_path)?;
-    std::fs::write(
-        &toml_path,
-        toml_content.replace("{{site_name}}", &site_name),
-    )?;
+    restore_builtin_addons(project_dir)?;
 
     // Write sakka.typ stub so tinymist (Typst LSP) can resolve #import "sakka.typ"
     // Uses LSP-specific stub without html.elem for proper type checking.
@@ -69,6 +70,30 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
         project_dir.join("sakka.typ"),
         sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP,
     )?;
+
+    if present.is_some() {
+        println!(
+            "Replaced the default theme, the built-in addons and sakka.typ in {}",
+            project_dir.display()
+        );
+        return Ok(());
+    }
+
+    starter_files::add(&SCAFFOLD, project_dir)?;
+    let site_name = name.unwrap_or_else(|| {
+        project_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("My Blog")
+            .to_string()
+    });
+    // The settings come last because they make the folder a site. If a run stops
+    // before this, the next one writes what is missing.
+    let template = SCAFFOLD
+        .get_file(SETTINGS)
+        .and_then(|file| file.contents_utf8())
+        .ok_or_else(|| anyhow!("Scaffold missing {SETTINGS}"))?;
+    starter_files::write_settings(&settings, &template.replace("{{site_name}}", &site_name))?;
 
     println!("Initialized Sakka site: {}", site_name);
     println!("\nNext steps:");
@@ -104,14 +129,14 @@ pub(crate) fn restore_default_theme_at(target: &Path) -> Result<()> {
 }
 
 /// Restore the built-in addon packages from the embedded scaffold on every
-/// startup — the same contract as [`restore_default_theme`]. Built-ins are
-/// immutable: overwriting them keeps each in sync with the binary, so bug fixes
-/// and newly-shipped built-in addons reach existing sites on upgrade.
+/// startup and every `sakka init` — the same contract as
+/// [`restore_default_theme`]. Built-ins are immutable: overwriting them keeps
+/// each in sync with the binary, so bug fixes and newly-shipped built-in addons
+/// reach existing sites on upgrade.
 ///
 /// Only the ids the scaffold ships are written; user-authored addons (any other
 /// id under `addons/`) are never touched. A no-op when the binary ships no
 /// built-in addons, so it is safe to call unconditionally.
-#[cfg(any(feature = "serve", test))]
 pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
     let Some(addons_scaffold) = SCAFFOLD.get_dir("addons") else {
         return Ok(()); // no built-in addons shipped with this binary
