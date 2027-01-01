@@ -26,11 +26,22 @@ async fn load_configuration(
 /// Earlier versions left the secrets file and the databases readable by every
 /// account. A file whose mode cannot be changed does not stop the start.
 fn close_to_other_accounts(file: &std::path::Path) {
-    if let Err(error) = sakka_content::private_file::restrict(file) {
+    let Err(error) = sakka_content::private_file::restrict(file) else {
+        return;
+    };
+    let file = file.display();
+    let cause = error.get_ref();
+    if cause.is_some_and(|cause| cause.is::<sakka_content::private_file::RefusedLink>()) {
+        // `chown` and `chmod` change the file that the link names, and the next
+        // start would refuse the link again.
         tracing::warn!(
-            "Other accounts may be able to read {}, and its mode cannot be changed: {error}. \
-             Give the file to the account that runs Sakka and set its mode to 600.",
-            file.display()
+            "Other accounts may be able to read {file}. It is a link that another account made, \
+             so root does not follow it. Make the link again as root, then restart Sakka."
+        );
+    } else {
+        tracing::warn!(
+            "Other accounts may be able to read {file}, and its mode cannot be changed: {error}. \
+             Give the file to the account that runs Sakka and set its mode to 600."
         );
     }
 }

@@ -4,16 +4,15 @@
 
 use anyhow::{Context, Result};
 use sakka_content::private_file::{SERVER_LOCK, close_lock_of_root};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::Path;
 
 fn open(project: &Path) -> Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(project.join(SERVER_LOCK))
+    // The folder may be reached through a link, which `lock_file` refuses.
+    project
+        .canonicalize()
+        .map_err(anyhow::Error::from)
+        .and_then(|project| crate::project_lock::lock_file(&project.join(SERVER_LOCK)))
         .context("could not open the project maintenance lock")
 }
 

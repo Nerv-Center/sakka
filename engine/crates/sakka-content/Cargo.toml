@@ -56,6 +56,10 @@ rustix   = { version = "1.1", features = ["fs", "process"] }
 # Writes the secrets file beside the old one before it takes its place.
 tempfile = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Takes the right to change owners from root in one thread.
+rustix   = { version = "1.1", features = ["thread"] }
+
 [dev-dependencies]
 proptest = { workspace = true }
 # The values recorded from chrono in `dates::chrono_cases`, for this crate's

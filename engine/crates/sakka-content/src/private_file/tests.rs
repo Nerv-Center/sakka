@@ -1,6 +1,7 @@
 use super::*;
 use std::fs::{self, Permissions};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, lchown, symlink};
 
 /// The account `nobody` on most systems. Only its number matters here.
 const OTHER: u32 = 65534;
@@ -13,8 +14,8 @@ fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
 }
 
-/// Only root can give files away, so the ownership tests check nothing for
-/// other accounts.
+/// Only root can change owners, so the ownership tests check nothing for other
+/// accounts.
 fn is_root(folder: &Path) -> bool {
     fs::metadata(folder).unwrap().uid() == 0
 }
@@ -104,80 +105,56 @@ fn restricting_removes_access_for_the_group_and_everyone_else() {
     assert!(restrict(&path.join("database")).is_err());
 }
 
-/// The folder and the old file can be root's while the server, which opens
-/// them through a group, is another account.
+/// The server of root does not need to share them, also in the folder of another
+/// account where a server of that account ran before.
 #[test]
-fn root_gives_new_files_to_the_account_the_server_ran_as() {
+fn root_keeps_what_it_makes() {
+    let site = tempfile::tempdir().unwrap();
+    if !is_root(site.path()) {
+        return;
+    }
+    let store = site.path().join(STORE);
+    fs::create_dir(&store).unwrap();
+    for folder in [site.path(), &store] {
+        chown(folder, Some(OTHER), Some(OTHER)).unwrap();
+    }
+    let paths = ["secret", "database", "lock"].map(|name| site.path().join(name));
+
+    write(&paths[0], b"new").unwrap();
+    create(&paths[1]).unwrap();
+    open(&paths[2]).unwrap();
+
+    for path in paths {
+        let owner = fs::metadata(&path).unwrap().uid();
+        assert_eq!(owner, 0, "{}", path.display());
+    }
+}
+
+#[test]
+fn root_keeps_the_owner_of_a_file_it_replaces() {
     let site = tempfile::tempdir().unwrap();
     if !is_root(site.path()) {
         return;
     }
     let path = site.path().join("secret");
-    fs::write(&path, b"old").unwrap();
-    fs::create_dir(site.path().join(STORE)).unwrap();
-    chown(site.path().join(STORE), Some(OTHER), Some(OTHER)).unwrap();
-
-    write(&path, b"new").unwrap();
-    create(&site.path().join("database")).unwrap();
-
-    for name in ["secret", "database"] {
-        let owner = fs::metadata(site.path().join(name)).unwrap().uid();
-        assert_eq!(owner, OTHER, "{name}");
+    for folder in [0, OTHER] {
+        chown(site.path(), Some(folder), Some(folder)).unwrap();
+        for owner in [(0, 0), (OTHER, 1234)] {
+            fs::write(&path, b"old").unwrap();
+            chown(&path, Some(owner.0), Some(owner.1)).unwrap();
+            write(&path, b"new").unwrap();
+            let found = fs::metadata(&path).unwrap();
+            assert_eq!((found.uid(), found.gid()), owner, "folder of {folder}");
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+        }
     }
 }
 
-/// The account of the site can put a link to any file in the place of its own.
+/// A container can take this right from root.
+#[cfg(target_os = "linux")]
 #[test]
-fn root_writes_through_no_link_in_the_site_of_another_account() {
-    let site = tempfile::tempdir().unwrap();
-    if !is_root(site.path()) {
-        return;
-    }
-    let system = tempfile::tempdir().unwrap();
-    let (existing, missing) = (system.path().join("shadow"), system.path().join("nologin"));
-    fs::write(&existing, b"system").unwrap();
-    let (first, second) = (site.path().join("first"), site.path().join("second"));
-    symlink(&existing, &first).unwrap();
-    symlink(&missing, &second).unwrap();
-    chown(site.path(), Some(OTHER), Some(OTHER)).unwrap();
-
-    for link in [&first, &second] {
-        let error = write(link, b"new").unwrap_err();
-        assert!(format!("{error:#}").contains("it is a link"), "{error:#}");
-    }
-    assert!(create(&second).is_err());
-
-    assert_eq!(fs::read(&existing).unwrap(), b"system");
-    assert_eq!(fs::metadata(&existing).unwrap().uid(), 0);
-    assert!(!missing.exists());
-
-    // In a site of its own, root made the link.
-    chown(site.path(), Some(0), Some(0)).unwrap();
-    write(&first, b"new").unwrap();
-    assert_eq!(fs::read(&existing).unwrap(), b"new");
-}
-
-#[test]
-fn root_gives_new_files_to_the_owner_of_the_site() {
-    let site = tempfile::tempdir().unwrap();
-    if !is_root(site.path()) {
-        return;
-    }
-    chown(site.path(), Some(OTHER), Some(OTHER)).unwrap();
-    let owner = |name: &str| fs::metadata(site.path().join(name)).unwrap().uid();
-
-    write(&site.path().join("secret"), b"new").unwrap();
-    create(&site.path().join("database")).unwrap();
-    assert_eq!((owner("secret"), owner("database")), (OTHER, OTHER));
-
-    // As an earlier version left it when root made the file.
-    chown(site.path().join("secret"), Some(0), Some(0)).unwrap();
-    write(&site.path().join("secret"), b"newer").unwrap();
-    assert_eq!(owner("secret"), OTHER);
-}
-
-#[test]
-fn root_keeps_the_owner_of_a_file_in_a_folder_of_its_own() {
+fn root_that_cannot_change_owners_still_replaces_a_file() {
+    use rustix::thread::{CapabilitySet, capabilities, set_capabilities};
     let site = tempfile::tempdir().unwrap();
     if !is_root(site.path()) {
         return;
@@ -185,8 +162,97 @@ fn root_keeps_the_owner_of_a_file_in_a_folder_of_its_own() {
     let path = site.path().join("secret");
     fs::write(&path, b"old").unwrap();
     chown(&path, Some(OTHER), Some(OTHER)).unwrap();
-    write(&path, b"new").unwrap();
-    assert_eq!(fs::metadata(&path).unwrap().uid(), OTHER);
+
+    std::thread::scope(|scope| {
+        // Linux keeps these rights for each thread, so the other tests keep theirs.
+        let limited = scope.spawn(|| {
+            let mut rights = capabilities(None).unwrap();
+            rights.effective.remove(CapabilitySet::CHOWN);
+            set_capabilities(None, rights).unwrap();
+            write(&path, b"new").unwrap();
+        });
+        limited.join().unwrap();
+    });
+
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert_eq!(
+        (fs::metadata(&path).unwrap().uid(), mode(&path)),
+        (0, 0o600)
+    );
+}
+
+/// The system refuses every change of the owner through a file that was opened
+/// with `O_PATH`, also one to the owner it has.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_owner_is_changed_only_if_it_differs() {
+    use rustix::fs::OFlags;
+    use std::os::unix::fs::OpenOptionsExt;
+    let site = tempfile::tempdir().unwrap();
+    if !is_root(site.path()) {
+        return;
+    }
+    let (new, old) = (site.path().join("new"), site.path().join("old"));
+    fs::write(&new, b"").unwrap();
+    fs::write(&old, b"").unwrap();
+    let new = File::options()
+        .read(true)
+        .custom_flags(OFlags::PATH.bits().cast_signed())
+        .open(&new)
+        .unwrap();
+
+    unix::keep_owner(&new, &old).unwrap();
+
+    chown(&old, Some(OTHER), Some(OTHER)).unwrap();
+    assert!(unix::keep_owner(&new, &old).is_err());
+}
+
+#[test]
+fn root_keeps_a_new_file_where_it_cannot_change_owners() {
+    use rustix::io::Errno;
+    let keeps = |error: Errno| unix::cannot_change_owners(&error.into());
+    for error in [Errno::PERM, Errno::INVAL, Errno::NOSYS, Errno::OPNOTSUPP] {
+        assert!(keeps(error), "{error}");
+    }
+    assert!(!keeps(Errno::IO));
+}
+
+#[test]
+fn a_file_is_overwritten_only_after_it_was_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("settings");
+    fs::write(&path, b"a long text").unwrap();
+    let mut file = open_to_overwrite(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"a long text");
+    overwrite(&mut file, b"short").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"short");
+}
+
+#[test]
+fn an_opened_file_is_new_and_closed_to_other_accounts_or_stays_as_it_is() {
+    let site = tempfile::tempdir().unwrap();
+    let lock = site.path().join("lock");
+    open(&lock).unwrap().write_all(b"kept").unwrap();
+    assert_eq!(mode(&lock), 0o600);
+
+    set_mode(&lock, 0o640);
+    let mut text = String::new();
+    open(&lock).unwrap().read_to_string(&mut text).unwrap();
+    assert_eq!((text.as_str(), mode(&lock)), ("kept", 0o640));
+}
+
+#[test]
+fn a_file_is_opened_through_no_link() {
+    let site = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::write(elsewhere.path().join("existing"), b"").unwrap();
+    for name in ["existing", "missing"] {
+        symlink(elsewhere.path().join(name), site.path().join(name)).unwrap();
+        assert!(open(&site.path().join(name)).is_err(), "{name}");
+    }
+    symlink(elsewhere.path(), site.path().join(STORE)).unwrap();
+    assert!(open(&site.path().join(STORE).join("lock")).is_err());
+    assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 1);
 }
 
 #[test]
@@ -393,4 +459,80 @@ fn an_account_without_an_entry_gets_no_group_of_root_that_it_does_not_need() {
     chown(&store, Some(OTHER), Some(0)).unwrap();
     chown(site.path(), Some(0), Some(0)).unwrap();
     assert_eq!(group(), 0);
+}
+
+/// The account of the site can point a link at any file. In a folder that root
+/// owns, another account can have made one through the group of the folder.
+#[test]
+fn root_follows_only_its_own_links() {
+    for owner in [0, OTHER] {
+        let (site, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        if !is_root(site.path()) {
+            return;
+        }
+        chown(site.path(), Some(owner), Some(owner)).unwrap();
+        let (existing, missing) = (system.path().join("passwd"), system.path().join("nologin"));
+        fs::write(&existing, b"system").unwrap();
+        set_mode(&existing, 0o644);
+        let (first, second) = (site.path().join("first"), site.path().join("second"));
+        symlink(&existing, &first).unwrap();
+        symlink(&missing, &second).unwrap();
+
+        for link in [&first, &second] {
+            lchown(link, Some(OTHER), Some(OTHER)).unwrap();
+            let error = write(link, b"new").unwrap_err();
+            assert!(format!("{error:#}").contains("it is a link"), "{error:#}");
+            let error = open_to_overwrite(link).unwrap_err();
+            assert!(error.to_string().contains("it is a link"), "{error}");
+        }
+        let error = create(&second).unwrap_err();
+        assert!(error.to_string().contains("it is a link"), "{error}");
+        assert!(!missing.exists());
+        // There is nothing to make. A server of root opens the database it always had.
+        create(&first).unwrap();
+        assert!(restrict(&first).is_err());
+        assert_eq!(fs::read(&existing).unwrap(), b"system");
+        assert_eq!(mode(&existing), 0o644);
+
+        for link in [&first, &second] {
+            lchown(link, Some(0), Some(0)).unwrap();
+            create(link).unwrap();
+        }
+        restrict(&first).unwrap();
+        assert_eq!((mode(&existing), mode(&missing)), (0o600, 0o600));
+        write(&second, b"new").unwrap();
+        assert_eq!(fs::read(&missing).unwrap(), b"new");
+        overwrite(&mut open_to_overwrite(&first).unwrap(), b"new").unwrap();
+        assert_eq!(fs::read(&existing).unwrap(), b"new");
+    }
+}
+
+/// A link of root can lead to one that another account made.
+#[test]
+fn root_checks_every_link_on_the_way() {
+    let (site, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    if !is_root(site.path()) {
+        return;
+    }
+    let (link, next) = (site.path().join("link"), site.path().join("next"));
+    symlink("next", &link).unwrap();
+    symlink(system.path().join("nologin"), &next).unwrap();
+    lchown(&next, Some(OTHER), Some(OTHER)).unwrap();
+
+    assert!(write(&link, b"new").is_err());
+    assert!(create(&link).is_err());
+    assert_eq!(fs::read_dir(system.path()).unwrap().count(), 0);
+
+    lchown(&next, Some(0), Some(0)).unwrap();
+    write(&link, b"new").unwrap();
+    assert_eq!(fs::read(system.path().join("nologin")).unwrap(), b"new");
+}
+
+#[test]
+fn a_link_to_itself_is_an_error() {
+    let site = tempfile::tempdir().unwrap();
+    let link = site.path().join("link");
+    symlink("link", &link).unwrap();
+    assert!(write(&link, b"new").is_err());
+    assert!(create(&link).is_err());
 }

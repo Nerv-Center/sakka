@@ -4,10 +4,8 @@
 use std::path::{Path, PathBuf};
 
 /// File name of the content database.
-#[cfg(feature = "sqlite")]
 pub(crate) const CONTENT: &str = "sakka.sqlite";
 /// File name of the firewall database.
-#[cfg(feature = "sqlite")]
 pub(crate) const FIREWALL: &str = "firewall.sqlite";
 
 /// The path of database `name`, where an empty file is made if there is none.
@@ -36,41 +34,33 @@ pub fn content_is_missing(project_dir: &Path) -> bool {
     }
 }
 
-/// Every file SQLite may keep for the project, whether or not it exists.
-/// None on PostgreSQL.
+/// Every file SQLite may keep for the project, whether or not it exists. A site
+/// that moved to PostgreSQL can still have them.
 pub fn paths(project_dir: &Path) -> Vec<PathBuf> {
-    #[cfg(feature = "sqlite")]
-    {
-        [CONTENT, FIREWALL]
-            .into_iter()
-            .flat_map(|name| {
-                let database = project_dir.join(name);
-                // SQLite keeps the others beside the file a link names.
-                let database = database.canonicalize().unwrap_or(database);
-                ["", "-wal", "-shm", "-journal"].map(|end| {
-                    let mut file = database.clone().into_os_string();
-                    file.push(end);
-                    PathBuf::from(file)
-                })
+    [CONTENT, FIREWALL]
+        .into_iter()
+        .flat_map(|name| {
+            let database = project_dir.join(name);
+            // SQLite keeps the others beside the file a link names.
+            let database = sakka_content::private_file::follow_links(&database).unwrap_or(database);
+            ["", "-wal", "-shm", "-journal"].map(|end| {
+                let mut file = database.clone().into_os_string();
+                file.push(end);
+                PathBuf::from(file)
             })
-            .collect()
-    }
-    #[cfg(feature = "postgres")]
-    {
-        let _ = project_dir;
-        Vec::new()
-    }
+        })
+        .collect()
 }
 
 #[cfg(test)]
-#[cfg(all(unix, feature = "sqlite"))]
+#[cfg(unix)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
 
     /// Name and mode of every file in `folder`, by name.
-    fn modes(folder: &Path) -> Vec<(String, u32)> {
+    #[cfg(feature = "sqlite")]
+    fn modes(folder: &std::path::Path) -> Vec<(String, u32)> {
+        use std::os::unix::fs::PermissionsExt;
         let mut modes: Vec<_> = fs::read_dir(folder)
             .unwrap()
             .map(|entry| {
@@ -83,6 +73,7 @@ mod tests {
         modes
     }
 
+    #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn new_databases_are_readable_only_by_their_owner() {
         let project = tempfile::tempdir().unwrap();
@@ -117,7 +108,31 @@ mod tests {
         assert!(paths.contains(&project.path().join("firewall.sqlite-wal")));
     }
 
+    /// The server closes every path it gets here. Run as root, it must not get
+    /// one that the account of the site chose.
+    #[test]
+    fn root_looks_for_no_files_beside_what_a_link_of_another_account_names() {
+        use std::os::unix::fs::{MetadataExt, lchown, symlink};
+        let (project, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        if fs::metadata(project.path()).unwrap().uid() != 0 {
+            return;
+        }
+        fs::write(system.path().join("passwd"), "").unwrap();
+        let link = project.path().join(super::CONTENT);
+        symlink(system.path().join("passwd"), &link).unwrap();
+        lchown(&link, Some(65534), Some(65534)).unwrap();
+
+        let paths = super::paths(project.path());
+
+        assert!(paths.contains(&link), "{paths:?}");
+        assert!(
+            paths.iter().all(|path| path.starts_with(project.path())),
+            "{paths:?}"
+        );
+    }
+
     /// A database that another account made can be closed to the server.
+    #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn a_database_that_cannot_be_opened_is_named() {
         let project = tempfile::tempdir().unwrap();

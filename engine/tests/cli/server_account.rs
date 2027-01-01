@@ -8,9 +8,12 @@ use super::stderr;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{self, Permissions};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, lchown, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 pub(super) const ROOT: u32 = 0;
 /// An account that is neither root nor `OTHER`. Unlike `OTHER`, it is not in the
@@ -256,6 +259,49 @@ fn an_account_opens_the_database_it_has() {
     succeeds(OTHER, site.path(), "operator list");
 }
 
+/// The account of the site can point a link at any file. A site that root has
+/// always served this way still has to start after an upgrade.
+#[test]
+fn the_server_of_root_opens_a_linked_database() {
+    let Some(site) = site(OTHER, 0o755) else {
+        return;
+    };
+    serves_as(OTHER, site.path());
+    let disk = tempfile::tempdir().unwrap();
+    chown(disk.path(), Some(OTHER), Some(OTHER)).unwrap();
+    for name in names(site.path()) {
+        if name.to_str().unwrap().contains(".sqlite") {
+            fs::rename(site.path().join(&name), disk.path().join(&name)).unwrap();
+        }
+    }
+    for name in ["sakka.sqlite", "firewall.sqlite"] {
+        let link = site.path().join(name);
+        symlink(disk.path().join(name), &link).unwrap();
+        lchown(&link, Some(OTHER), Some(OTHER)).unwrap();
+    }
+    succeeds(ROOT, site.path(), "operator list");
+
+    let log = serves_as(ROOT, site.path());
+    assert!(log.contains("Make the link again as root"), "{log}");
+    // Neither would end the warning.
+    for advice in ["Give the file", "Run Sakka as"] {
+        assert!(!log.contains(advice), "{log}");
+    }
+
+    // A link that root made is safe to follow.
+    for name in ["sakka.sqlite", "firewall.sqlite"] {
+        lchown(site.path().join(name), Some(ROOT), Some(ROOT)).unwrap();
+        fs::set_permissions(disk.path().join(name), Permissions::from_mode(0o644)).unwrap();
+    }
+    succeeds(ROOT, site.path(), "operator list");
+    let log = serves_as(ROOT, site.path());
+    assert!(!log.contains("Other accounts may be able"), "{log}");
+    for name in ["sakka.sqlite", "firewall.sqlite"] {
+        let mode = fs::metadata(disk.path().join(name)).unwrap().mode();
+        assert_eq!(mode & 0o777, 0o600, "{name}");
+    }
+}
+
 #[test]
 fn root_runs_commands_in_a_folder_only_root_can_write_to() {
     let Some(site) = site(ROOT, 0o755) else {
@@ -409,6 +455,27 @@ fn a_command_of_root_stops_if_it_cannot_run_as_the_account_of_the_site() {
     }
 }
 
+/// What the error says to do, in the empty folder of a new container. There is
+/// no site to serve yet, but the start tells that the server is root's.
+#[test]
+fn root_that_cannot_change_accounts_runs_commands_after_it_started_the_server() {
+    let Some(site) = site(OTHER, 0o777) else {
+        return;
+    };
+    fs::remove_file(site.path().join("sakka.toml")).unwrap();
+    let run = |args| as_limited_root(NO_RIGHTS, site.path(), args);
+    assert!(!run("serve --port 0").output().unwrap().status.success());
+
+    for command in ["init --name Test", "token generate", "operator list"] {
+        let output = run(command).output().unwrap();
+        let printed = stderr(&output);
+        assert!(output.status.success(), "{command}: {printed}");
+        assert!(!printed.contains("Running as"), "{command}: {printed}");
+    }
+    let logs = tempfile::tempdir().unwrap();
+    start(run("serve --port 0"), &logs.path().join("log")).stop();
+}
+
 /// With this setting, a process of root keeps its rights when it changes its
 /// account.
 #[test]
@@ -497,6 +564,29 @@ fn a_command_of_root_keeps_the_additional_groups_of_the_account() {
     }
 }
 
+/// The settings can belong to root so that the server cannot change them. A
+/// token is shown only once, after both files are written.
+#[test]
+fn a_command_that_cannot_write_the_settings_changes_no_secret() {
+    let Some(site) = site(OTHER, 0o755) else {
+        return;
+    };
+    let settings = site.path().join("sakka.toml");
+    let secrets = site.path().join(".secrets.toml");
+    succeeds(OTHER, site.path(), "token generate");
+    let old = fs::read_to_string(&secrets).unwrap();
+    chown(&settings, Some(ROOT), Some(ROOT)).unwrap();
+    fs::set_permissions(&settings, Permissions::from_mode(0o644)).unwrap();
+    for account in [ROOT, OTHER] {
+        for command in ["token generate", "token remove", "setup-token generate"] {
+            let printed = refusal(account, site.path(), command);
+            assert!(printed.contains("sakka.toml"), "{command}: {printed}");
+            let now = fs::read_to_string(&secrets).unwrap();
+            assert_eq!(now, old, "{command} as {account}");
+        }
+    }
+}
+
 /// Root can have a temporary folder of its own, such as `/tmp/user/0`.
 #[test]
 fn a_command_of_root_uses_a_temporary_folder_only_if_the_account_can_write_to_it() {
@@ -537,6 +627,207 @@ fn the_server_that_root_starts_runs_as_root() {
         let log = fs::read_to_string(log).unwrap();
         assert!(!log.contains("Running as"), "{log}");
     }
+}
+
+/// As in a container that runs everything as root in a mounted folder.
+#[test]
+fn commands_of_root_stay_root_where_the_server_is_root() {
+    for account in [OTHER, THIRD] {
+        for earlier_version in [false, true] {
+            let Some(site) = site(account, 0o755) else {
+                return;
+            };
+            let store = site.path().join(".sakka-mutations");
+            let secrets = site.path().join(".secrets.toml");
+            succeeds(account, site.path(), "token generate");
+            fs::remove_dir_all(&store).unwrap();
+            if earlier_version {
+                fs::create_dir(&store).unwrap();
+                fs::set_permissions(&store, Permissions::from_mode(0o700)).unwrap();
+                fs::write(store.join("writer.lock"), "").unwrap();
+            }
+            let of_account = names(site.path());
+
+            serves_as(ROOT, site.path());
+            let old_secrets = fs::read_to_string(&secrets).unwrap();
+            for command in [
+                "new space notes",
+                "new category notes/daily",
+                "new post notes/daily First",
+                "build",
+                "token generate",
+                "operator list",
+            ] {
+                let output = run_as(ROOT, site.path(), command).output().unwrap();
+                let printed = stderr(&output);
+                assert!(output.status.success(), "{command}: {printed}");
+                assert!(!printed.contains("Running as"), "{command}: {printed}");
+            }
+            let log = serves_as(ROOT, site.path());
+            assert!(!log.contains("Build failed"), "{log}");
+
+            assert_ne!(fs::read_to_string(&secrets).unwrap(), old_secrets);
+            assert_eq!(fs::metadata(&secrets).unwrap().uid(), account);
+            for (path, owner, _) in owners(site.path()) {
+                let top = path.strip_prefix(site.path()).unwrap().iter().next();
+                if !of_account.contains(top.unwrap()) || path.starts_with(&store) {
+                    assert_eq!(owner, ROOT, "{}", path.display());
+                }
+            }
+        }
+    }
+}
+
+/// Runs commands of root and says for each whether it ran as the account of the
+/// site.
+fn switches(site: &Path, commands: &[&str]) -> Vec<bool> {
+    let run = |command: &&str| {
+        let output = run_as(ROOT, site, command).output().unwrap();
+        let printed = stderr(&output);
+        assert!(output.status.success(), "{command}: {printed}");
+        printed.contains("Running as")
+    };
+    commands.iter().map(run).collect()
+}
+
+/// As `chown -hR 0 SITE_FOLDER`.
+fn give_to_root(folder: &Path) {
+    for (path, ..) in owners(folder) {
+        lchown(path, Some(ROOT), None).unwrap();
+    }
+    chown(folder, Some(ROOT), None).unwrap();
+}
+
+/// In a container that runs everything as root, the first commands come before
+/// the first start. Nothing tells them yet that the server will be root.
+#[test]
+fn commands_of_root_stay_root_after_the_first_start_as_root() {
+    for account in [OTHER, THIRD] {
+        let Some(site) = site(account, 0o755) else {
+            return;
+        };
+        fs::remove_file(site.path().join("sakka.toml")).unwrap();
+        let first = ["init --name Test", "token generate"];
+        assert_eq!(switches(site.path(), &first), [true, true]);
+        serves_as(ROOT, site.path());
+
+        let commands = [
+            "new space notes",
+            "build",
+            "token generate",
+            "operator list",
+        ];
+        assert_eq!(switches(site.path(), &commands), [false; 4]);
+        give_to_root(site.path());
+        let commands = ["new space more", "build", "token generate", "operator list"];
+        assert_eq!(switches(site.path(), &commands), [false; 4]);
+        let log = serves_as(ROOT, site.path());
+        assert!(!log.contains("Build failed"), "{log}");
+    }
+}
+
+/// These commands make the lock of the server too, so root's commands run as the
+/// account of the folder until it belongs to root.
+#[test]
+fn the_folder_of_a_server_of_root_can_be_given_to_root() {
+    let Some(site) = site(OTHER, 0o755) else {
+        return;
+    };
+    assert_eq!(switches(site.path(), &["operator list"]), [true]);
+    serves_as(ROOT, site.path());
+    let output = run_as(ROOT, site.path(), "build").output().unwrap();
+    let printed = stderr(&output);
+    assert!(!output.status.success(), "{printed}");
+    assert!(printed.contains("Permission denied"), "{printed}");
+
+    give_to_root(site.path());
+
+    let commands = ["build", "token generate", "operator list"];
+    assert_eq!(switches(site.path(), &commands), [false; 3]);
+    serves_as(ROOT, site.path());
+}
+
+#[test]
+fn a_server_that_root_starts_by_mistake_changes_no_command() {
+    for account in [OTHER, THIRD] {
+        let Some(site) = site(account, 0o755) else {
+            return;
+        };
+        serves_as(account, site.path());
+        serves_as(ROOT, site.path());
+
+        serves_as(account, site.path());
+        assert_eq!(switches(site.path(), &["token generate"]), [true]);
+        serves_as(account, site.path());
+    }
+}
+
+/// An earlier version made the lock with the mode of other files.
+#[test]
+fn commands_of_root_stay_root_with_the_lock_of_an_earlier_version() {
+    for account in [OTHER, THIRD] {
+        let Some(site) = site(account, 0o755) else {
+            return;
+        };
+        serves_as(ROOT, site.path());
+        let lock = site.path().join(".sakka-maintenance.lock");
+        fs::set_permissions(&lock, Permissions::from_mode(0o644)).unwrap();
+
+        let commands = ["token generate", "build"];
+        assert_eq!(switches(site.path(), &commands), [false; 2]);
+        serves_as(ROOT, site.path());
+
+        assert_eq!(fs::metadata(&lock).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(switches(site.path(), &commands), [false; 2]);
+    }
+}
+
+/// Requests the home page. The server says that it serves before it listens.
+fn request_page(address: SocketAddr) {
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut connection = loop {
+        match TcpStream::connect(address) {
+            Ok(connection) => break connection,
+            Err(error) => assert!(Instant::now() < end, "{error}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    connection
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    let request = format!("GET / HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    connection.write_all(request.as_bytes()).unwrap();
+    let mut answer = Vec::new();
+    connection.read_to_end(&mut answer).unwrap();
+    let answer = String::from_utf8_lossy(&answer);
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
+
+/// A server that root started by mistake leaves an empty file for each version of
+/// the site that it delivered, in a folder of the account.
+#[test]
+fn a_file_that_a_server_of_root_left_keeps_no_command_root() {
+    let Some(site) = site(OTHER, 0o755) else {
+        return;
+    };
+    serves_as(OTHER, site.path());
+    // The servers of other tests use 127.0.0.1, so none of them takes this port.
+    let free = TcpListener::bind("127.0.0.2:0").unwrap();
+    let address = free.local_addr().unwrap();
+    drop(free);
+    let logs = tempfile::tempdir().unwrap();
+    let args = format!("serve --bind {} --port {}", address.ip(), address.port());
+    let server = start(run_as(ROOT, site.path(), &args), &logs.path().join("log"));
+    request_page(address);
+    server.stop();
+
+    let leases = site.path().join("public/.sakka-public/leases");
+    let left = owners(&leases);
+    let (lease, ..) = left.iter().find(|(_, owner, _)| *owner == ROOT).unwrap();
+    assert_eq!(fs::metadata(&leases).unwrap().uid(), OTHER);
+    fs::rename(lease, site.path().join(".sakka-maintenance.lock")).unwrap();
+
+    assert_eq!(switches(site.path(), &["token generate"]), [true]);
 }
 
 /// The account of the site can rename a folder that root made there.

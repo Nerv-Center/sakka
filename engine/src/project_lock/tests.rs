@@ -61,3 +61,36 @@ fn source_releases_lock_with_inherited_descriptor_open() {
     let _next_writer = source(project.path()).expect("dropped writer released lock");
     drop(inherited);
 }
+
+/// Whoever can write to the site can put a link to any place on the system where
+/// Sakka is about to make a lock.
+#[cfg(unix)]
+#[test]
+fn no_lock_is_made_or_opened_through_a_link() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let system = tempfile::tempdir().unwrap();
+    let existing = system.path().join("existing");
+    fs::write(&existing, b"system").unwrap();
+    for target in [existing.clone(), system.path().join("missing")] {
+        let site = tempfile::tempdir().unwrap();
+        let store = site.path().join(STORE);
+        symlink(&target, &store).unwrap();
+        assert!(source(site.path()).is_err(), "{STORE} to {target:?}");
+
+        fs::remove_file(&store).unwrap();
+        fs::create_dir(&store).unwrap();
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(&target, store.join(WRITER_LOCK)).unwrap();
+        assert!(source(site.path()).is_err(), "{WRITER_LOCK} to {target:?}");
+
+        #[cfg(feature = "serve")]
+        {
+            let site = tempfile::tempdir().unwrap();
+            symlink(&target, site.path().join(".sakka-maintenance.lock")).unwrap();
+            let lease = crate::maintenance::exclusive(site.path());
+            assert!(lease.is_err(), "maintenance lock to {target:?}");
+        }
+    }
+    assert_eq!(fs::read_dir(system.path()).unwrap().count(), 1);
+    assert_eq!(fs::read(&existing).unwrap(), b"system");
+}

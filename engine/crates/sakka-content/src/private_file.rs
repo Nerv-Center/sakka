@@ -1,14 +1,19 @@
-//! Files that only the account Sakka runs as may open: `.secrets.toml` and
-//! the databases.
+//! Files that only the account Sakka runs as may open: `.secrets.toml`, the
+//! databases, and the locks `.sakka-maintenance.lock` and
+//! `.sakka-mutations/writer.lock`. Others can read `sakka.toml`, which is written
+//! here too.
 //!
-//! On Unix they have mode 0600. A command that runs as root gives the files it
-//! makes to the account that owns the site, so that the server can still open
-//! them. On Windows a file keeps the permissions of its folder.
+//! On Unix a new one has mode 0600 and belongs to the account that makes it. On
+//! Windows a file keeps the permissions of its folder.
+//!
+//! Root makes, replaces and closes none of these files through a link that
+//! another account made. That account could point it at any file of the system,
+//! and at any time. Only a database that exists is still opened through one.
 
 use anyhow::Result;
 use std::fs::File;
-use std::io;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 /// The lock in a site that the server makes before anything else. Of the other
 /// commands, only those that change accounts open it.
@@ -45,9 +50,8 @@ pub fn server_account(site: &Path) -> io::Result<ServerAccount> {
 /// Replaces `path` with a file that holds `bytes`.
 ///
 /// On Unix this is always a new file. An account that opened the old one while
-/// it was readable cannot read `bytes` through it. A link stays a link, and the
-/// file it names is replaced. Root writes through no link in the site of another
-/// account, which could point it at any file of the system.
+/// it was readable cannot read `bytes` through it. Root gives it the owner of
+/// the old one. A link stays a link, and the file it names is replaced.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     #[cfg(unix)]
     {
@@ -59,8 +63,65 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     }
 }
 
+/// The cause of the error when root does not follow a link.
+#[derive(Debug)]
+pub struct RefusedLink;
+
+impl std::fmt::Display for RefusedLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "it is a link that another account made, so root does not follow it. \
+             Make the link again as root",
+        )
+    }
+}
+
+impl std::error::Error for RefusedLink {}
+
+/// Opens the file at `path` for [`overwrite`] and keeps what is in it. Makes an
+/// empty one, which other accounts can read, if there is none. An error for root
+/// if `path` is a link that another account made.
+pub fn open_to_overwrite(path: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        unix::open_to_overwrite(path)
+    }
+    #[cfg(not(unix))]
+    {
+        File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+    }
+}
+
+/// Replaces what is in `file`. It keeps its owner and its mode, and it can be a
+/// mount of its own.
+pub fn overwrite(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+    file.set_len(0)?;
+    file.write_all(bytes)
+}
+
+/// The file that `path` names, which may not exist yet. If `path` is a link,
+/// that is the end of its links, and an error for root if another account made
+/// one of them. A link in the place of a folder in the path is not checked.
+pub fn follow_links(path: &Path) -> io::Result<PathBuf> {
+    #[cfg(unix)]
+    {
+        unix::follow_links(path)
+    }
+    #[cfg(not(unix))]
+    {
+        path.canonicalize()
+    }
+}
+
 /// Makes an empty file at `path`, unless there is one, for a library that
 /// cannot be told which mode to use. Does nothing on Windows.
+///
+/// A link to a file that exists is left to the caller, whoever made it: a server
+/// that runs as root has to start with the database it always had.
 pub fn create(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -70,6 +131,24 @@ pub fn create(path: &Path) -> io::Result<()> {
     {
         let _ = path;
         Ok(())
+    }
+}
+
+/// Opens the file at `path` for reading and writing, and makes an empty one if
+/// there is none. On Unix neither the file nor the folder it is in may be a link.
+pub fn open(path: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        unix::open(path)
+    }
+    #[cfg(not(unix))]
+    {
+        File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
     }
 }
 
@@ -86,7 +165,8 @@ pub fn close_lock_of_root(lock: &File) {
 }
 
 /// Closes an existing file to every account but its owner. Does nothing on
-/// Windows or when the file is missing.
+/// Windows or when the file is missing. An error for root if `path` is a link
+/// that another account made.
 ///
 /// Only the server may call this. Run as root by a command, it could close a
 /// file to a server that opens it through the file's group.
@@ -104,16 +184,18 @@ pub fn restrict(path: &Path) -> io::Result<()> {
 
 #[cfg(unix)]
 mod unix {
-    use super::{SERVER_LOCK, STORE, ServerAccount, WRITER_LOCK};
+    use super::{RefusedLink, SERVER_LOCK, STORE, ServerAccount, WRITER_LOCK};
     use anyhow::{Context, Result};
     use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, openat, statat};
     use rustix::io::Errno;
     use std::fs::{self, File, Metadata, OpenOptions, Permissions};
     use std::io::{self, ErrorKind, Write};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     const ROOT: u32 = 0;
+    /// As many as Linux follows before it gives up.
+    const MAX_LINKS: usize = 40;
 
     fn folder(path: &Path) -> &Path {
         match path.parent() {
@@ -132,14 +214,7 @@ mod unix {
 
     pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
         let replace = || -> io::Result<()> {
-            let target = if is_link(path)? {
-                refuse_link_for_root(path)?;
-                // The file it names may not exist yet.
-                create(path)?;
-                fs::canonicalize(path)?
-            } else {
-                path.to_owned()
-            };
+            let target = follow_links(path)?;
             let mut prefix = target.file_name().unwrap_or_default().to_owned();
             prefix.push(".");
             let mut file = tempfile::Builder::new()
@@ -147,7 +222,7 @@ mod unix {
                 .permissions(Permissions::from_mode(0o600))
                 .tempfile_in(folder(&target))?;
             file.write_all(bytes)?;
-            give_to_site(file.as_file(), path, &target)?;
+            keep_owner(file.as_file(), &target)?;
             file.as_file().sync_all()?;
             match file.persist(&target) {
                 Ok(_) => Ok(()),
@@ -162,37 +237,84 @@ mod unix {
     }
 
     pub(super) fn create(path: &Path) -> io::Result<()> {
+        if path.try_exists()? {
+            return Ok(());
+        }
         let mut options = OpenOptions::new();
-        options.write(true).mode(0o600);
-        match options.create_new(true).open(path) {
-            Ok(file) => give_to_site(&file, path, path).inspect_err(|_| {
-                // The server could not open it, and the next call would keep it.
-                let _ = fs::remove_file(path);
-            }),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                if path.try_exists()? {
-                    return Ok(());
-                }
-                // A link to a file that does not exist yet.
-                refuse_link_for_root(path)?;
-                options
-                    .create_new(false)
-                    .create(true)
-                    .open(path)
-                    .map(|_| ())
-            }
+        options.write(true).mode(0o600).create_new(true);
+        match options.open(follow_links(path)?) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    pub(super) fn open_to_overwrite(path: &Path) -> io::Result<File> {
+        // A link that takes the place of the file after this is not followed.
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        Ok(openat(CWD, &follow_links(path)?, flags, Mode::from_raw_mode(0o666))?.into())
     }
 
     fn is_root() -> bool {
         rustix::process::geteuid().is_root()
     }
 
+    pub(super) fn follow_links(path: &Path) -> io::Result<PathBuf> {
+        let mut target = path.to_owned();
+        for _ in 0..MAX_LINKS {
+            if !is_link(&target)? {
+                return Ok(target);
+            }
+            target = folder(&target).join(read_link(&target)?);
+        }
+        Err(Errno::LOOP.into())
+    }
+
+    /// Where the link at `path` points. An error for root if another account
+    /// made it.
+    fn read_link(path: &Path) -> io::Result<PathBuf> {
+        if !is_root() {
+            return fs::read_link(path);
+        }
+        // Another link can take its place between two calls that name it. Linux
+        // can open the link itself, for its owner and its target to be of one.
+        #[cfg(target_os = "linux")]
+        let (owner, target) = {
+            use std::os::unix::ffi::OsStringExt;
+            let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            let link = File::from(openat(CWD, path, flags, Mode::empty())?);
+            let target = rustix::fs::readlinkat(&link, "", Vec::<u8>::new())?;
+            let target = std::ffi::OsString::from_vec(target.into_bytes());
+            (link.metadata()?.uid(), target)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let (owner, target) = (
+            fs::symlink_metadata(path)?.uid(),
+            fs::read_link(path)?.into_os_string(),
+        );
+        if owner != ROOT {
+            return Err(refused_link());
+        }
+        Ok(target.into())
+    }
+
+    fn refused_link() -> io::Error {
+        io::Error::new(ErrorKind::PermissionDenied, RefusedLink)
+    }
+
     /// Opens a folder, and no link to one.
     fn open_folder(path: &Path) -> io::Result<File> {
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         Ok(openat(CWD, path, flags, Mode::empty())?.into())
+    }
+
+    pub(super) fn open(path: &Path) -> io::Result<File> {
+        let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
+        // Another account can replace the folder with a link at any time. What is
+        // made through the open folder stays in it.
+        let folder = open_folder(folder(path))?;
+        let flags = OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        Ok(openat(&folder, name, flags, Mode::RUSR | Mode::WUSR)?.into())
     }
 
     /// What is at `path`, unless that is a link.
@@ -282,53 +404,39 @@ mod unix {
         })
     }
 
-    /// The account a file made for `path` must belong to when root makes it:
-    /// the one the server ran as, else the owner of the file at `target`, else
-    /// the owner of the folder. `None` if all of them are root.
-    fn site_account(path: &Path, target: &Path) -> io::Result<Option<Metadata>> {
-        let site = folder(path);
-        for found in [
-            fs::symlink_metadata(site.join(STORE)),
-            fs::symlink_metadata(target),
-            fs::metadata(site),
-        ] {
-            match found {
-                Ok(found) if found.uid() != ROOT && !found.is_symlink() => return Ok(Some(found)),
-                Ok(_) => {}
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(None)
-    }
-
-    /// Gives a file that root made to the account of the site. Other accounts
-    /// keep the files they make.
-    fn give_to_site(file: &File, path: &Path, target: &Path) -> io::Result<()> {
-        if file.metadata()?.uid() != ROOT {
+    /// Gives `file` the owner of the one at `old`, which it will replace, if this
+    /// process is root. Root keeps it where it cannot do that.
+    pub(super) fn keep_owner(file: &File, old: &Path) -> io::Result<()> {
+        if !is_root() {
             return Ok(());
         }
-        match site_account(path, target)? {
-            Some(account) => fchown(file, Some(account.uid()), Some(account.gid())),
-            None => Ok(()),
+        let old = match fs::symlink_metadata(old) {
+            Ok(old) => old,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let new = file.metadata()?;
+        if (new.uid(), new.gid()) == (old.uid(), old.gid()) {
+            return Ok(());
+        }
+        match fchown(file, Some(old.uid()), Some(old.gid())) {
+            Err(error) if cannot_change_owners(&error) => Ok(()),
+            kept => kept,
         }
     }
 
-    fn refuse_link_for_root(path: &Path) -> io::Result<()> {
-        if site_account(path, path)?.is_none() {
-            return Ok(());
-        }
-        // The owner of a new file is the account this process runs as.
-        if tempfile::tempfile_in(folder(path))?.metadata()?.uid() != ROOT {
-            return Ok(());
-        }
-        Err(io::Error::new(
-            ErrorKind::PermissionDenied,
-            "it is a link. Run this command as the account that runs Sakka",
-        ))
+    /// Whether root gets `error` where it cannot give a file away: in a container
+    /// that takes the right from it or does not have the account, and on a file
+    /// system that stores no owners.
+    pub(super) fn cannot_change_owners(error: &io::Error) -> bool {
+        matches!(
+            error.kind(),
+            ErrorKind::PermissionDenied | ErrorKind::InvalidInput | ErrorKind::Unsupported
+        )
     }
 
     pub(super) fn restrict(path: &Path) -> io::Result<()> {
+        let path = &follow_links(path)?;
         let mode = match fs::metadata(path) {
             Ok(metadata) => metadata.permissions().mode(),
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
