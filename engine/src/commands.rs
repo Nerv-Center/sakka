@@ -32,6 +32,19 @@ use sakka_content::config::SiteConfig;
 /// `scaffold/` directory automatically includes them — no Rust code changes.
 static SCAFFOLD: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/scaffold");
 
+/// Fails outside a project folder, which is the one with `sakka.toml`.
+#[cfg(any(unix, feature = "serve"))]
+pub(crate) fn require_settings(project_dir: &Path) -> Result<()> {
+    let settings = project_dir.join("sakka.toml");
+    if !settings.is_file() {
+        return Err(anyhow!(
+            "{} not found. Run this command in the project folder.",
+            settings.display()
+        ));
+    }
+    Ok(())
+}
+
 pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     std::fs::create_dir_all(project_dir)?;
     let _sources = crate::project_lock::source(project_dir)?;

@@ -188,3 +188,209 @@ fn root_keeps_the_owner_of_a_file_in_a_folder_of_its_own() {
     write(&path, b"new").unwrap();
     assert_eq!(fs::metadata(&path).unwrap().uid(), OTHER);
 }
+
+#[test]
+fn the_account_of_the_server_is_known_once_it_ran_or_if_only_one_can_write() {
+    let site = tempfile::tempdir().unwrap();
+    let owner = fs::metadata(site.path()).unwrap().uid();
+    let found = || {
+        let account = server_account(site.path()).unwrap();
+        (account.uid, account.known)
+    };
+    let modes = [
+        (0o700, true),
+        (0o755, true),
+        (0o775, false),
+        (0o757, false),
+        (0o777, false),
+    ];
+    for (mode, known) in modes {
+        set_mode(site.path(), mode);
+        assert_eq!(found(), (owner, known), "{mode:o}");
+    }
+
+    let store = site.path().join(STORE);
+    symlink(site.path(), &store).unwrap();
+    assert_eq!(found(), (owner, false), "a link says nothing");
+    fs::remove_file(&store).unwrap();
+
+    fs::create_dir(&store).unwrap();
+    set_mode(&store, 0o700);
+    fs::write(store.join(WRITER_LOCK), b"").unwrap();
+    assert_eq!(found(), (owner, true));
+    if is_root(site.path()) {
+        chown(&store, Some(OTHER), Some(OTHER)).unwrap();
+        assert_eq!(found(), (OTHER, true));
+    }
+    fs::remove_dir_all(&store).unwrap();
+
+    let lock = site.path().join(SERVER_LOCK);
+    symlink(site.path().join("missing"), &lock).unwrap();
+    assert_eq!(found(), (owner, false), "a link says nothing");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    assert_eq!(found(), (owner, false), "a folder says nothing");
+    fs::remove_dir(&lock).unwrap();
+    fs::write(&lock, b"").unwrap();
+    set_mode(&lock, 0o600);
+    assert_eq!(found(), (owner, true));
+}
+
+/// A command that root ran before the first start made the folder as the account
+/// of the site. The server of root then made the lock.
+#[test]
+fn the_lock_of_the_server_counts_before_the_folder() {
+    let site = tempfile::tempdir().unwrap();
+    if !is_root(site.path()) {
+        return;
+    }
+    let store = site.path().join(STORE);
+    fs::create_dir(&store).unwrap();
+    set_mode(&store, 0o700);
+    fs::write(store.join(WRITER_LOCK), b"").unwrap();
+    let lock = site.path().join(SERVER_LOCK);
+    fs::write(&lock, b"").unwrap();
+    set_mode(&lock, 0o600);
+    let account = || server_account(site.path()).unwrap().uid;
+    for (of_lock, of_store) in [(0, OTHER), (OTHER, 0)] {
+        chown(&lock, Some(of_lock), Some(of_lock)).unwrap();
+        chown(&store, Some(of_store), Some(of_store)).unwrap();
+        assert_eq!(account(), of_lock);
+    }
+}
+
+/// Whoever can write to the site can give a file that a third account left there
+/// the name of the lock.
+#[test]
+fn a_file_of_another_account_that_cannot_be_the_lock_does_not_count() {
+    const THIRD: u32 = 65533;
+    let site = tempfile::tempdir().unwrap();
+    if !is_root(site.path()) {
+        return;
+    }
+    chown(site.path(), Some(OTHER), Some(OTHER)).unwrap();
+    let lock = site.path().join(SERVER_LOCK);
+    let account = || server_account(site.path()).unwrap().uid;
+    fs::write(&lock, b"text").unwrap();
+    chown(&lock, Some(THIRD), Some(THIRD)).unwrap();
+    assert_eq!(account(), OTHER, "a file with content");
+
+    fs::write(&lock, b"").unwrap();
+    let second = site.path().join("second");
+    fs::hard_link(&lock, &second).unwrap();
+    assert_eq!(account(), OTHER, "a hard link");
+
+    fs::remove_file(&second).unwrap();
+    assert_eq!(account(), THIRD);
+}
+
+/// Whoever can write to the site can give any file of root in it the name of the
+/// lock, and can make a hard link to other files of root.
+#[test]
+fn a_file_of_root_that_is_not_the_lock_does_not_count() {
+    let site = tempfile::tempdir().unwrap();
+    if !is_root(site.path()) {
+        return;
+    }
+    chown(site.path(), Some(OTHER), Some(OTHER)).unwrap();
+    let lock = site.path().join(SERVER_LOCK);
+    let account = || server_account(site.path()).unwrap().uid;
+    fs::write(&lock, b"").unwrap();
+    set_mode(&lock, 0o600);
+    assert_eq!(account(), 0);
+
+    let second = site.path().join("second");
+    fs::hard_link(&lock, &second).unwrap();
+    assert_eq!(account(), OTHER, "a hard link");
+    fs::remove_file(&second).unwrap();
+    assert_eq!(account(), 0);
+
+    fs::write(&lock, b"text").unwrap();
+    assert_eq!(account(), OTHER, "a file with content");
+    fs::write(&lock, b"").unwrap();
+
+    set_mode(&lock, 0o644);
+    assert_eq!(account(), OTHER, "the mode of other files");
+    close_lock_of_root(&File::open(&lock).unwrap());
+    assert_eq!(account(), 0);
+}
+
+#[test]
+fn root_closes_only_a_file_that_can_be_its_lock() {
+    let folder = tempfile::tempdir().unwrap();
+    if !is_root(folder.path()) {
+        return;
+    }
+    let lock = folder.path().join(SERVER_LOCK);
+    let second = folder.path().join("second");
+    let mode_after = || {
+        close_lock_of_root(&File::open(&lock).unwrap());
+        mode(&lock)
+    };
+    fs::write(&lock, b"text").unwrap();
+    set_mode(&lock, 0o644);
+    assert_eq!(mode_after(), 0o644, "a file with content");
+    fs::write(&lock, b"").unwrap();
+    fs::hard_link(&lock, &second).unwrap();
+    assert_eq!(mode_after(), 0o644, "a hard link");
+    fs::remove_file(&second).unwrap();
+    chown(&lock, Some(OTHER), Some(OTHER)).unwrap();
+    assert_eq!(mode_after(), 0o644, "the lock of another account");
+    chown(&lock, Some(0), Some(0)).unwrap();
+    assert_eq!(mode_after(), 0o600);
+}
+
+/// Whoever can write to the site can give any folder of root in it the name that
+/// the folder of a server of root has.
+#[test]
+fn a_folder_of_root_that_sakka_did_not_make_does_not_count() {
+    let site = tempfile::tempdir().unwrap();
+    if !is_root(site.path()) {
+        return;
+    }
+    chown(site.path(), Some(OTHER), Some(OTHER)).unwrap();
+    let store = site.path().join(STORE);
+    let lock = store.join(WRITER_LOCK);
+    let account = || server_account(site.path()).unwrap().uid;
+    fs::create_dir(&store).unwrap();
+    set_mode(&store, 0o700);
+    assert_eq!(account(), OTHER, "no lock");
+
+    let other = tempfile::NamedTempFile::new().unwrap();
+    symlink(other.path(), &lock).unwrap();
+    assert_eq!(account(), OTHER, "a link to a file of root");
+    fs::remove_file(&lock).unwrap();
+
+    // An earlier version made the lock with the usual mode.
+    fs::write(&lock, b"").unwrap();
+    // In a folder that passes its group on, a new folder has this bit too.
+    for mode in [0o700, 0o2700] {
+        set_mode(&store, mode);
+        assert_eq!(account(), 0, "{mode:o}");
+    }
+    set_mode(&store, 0o755);
+    assert_eq!(account(), OTHER, "open to others");
+    set_mode(&store, 0o700);
+    chown(&lock, Some(OTHER), Some(OTHER)).unwrap();
+    assert_eq!(account(), OTHER, "the lock of another account");
+}
+
+#[test]
+fn an_account_without_an_entry_gets_no_group_of_root_that_it_does_not_need() {
+    let site = tempfile::tempdir().unwrap();
+    if !is_root(site.path()) {
+        return;
+    }
+    let group = || server_account(site.path()).unwrap().gid;
+    chown(site.path(), Some(OTHER), Some(1234)).unwrap();
+    assert_eq!(group(), 1234);
+    chown(site.path(), Some(OTHER), Some(0)).unwrap();
+    assert_eq!(group(), OTHER);
+
+    // The account can use this folder only through the group.
+    let store = site.path().join(STORE);
+    fs::create_dir(&store).unwrap();
+    chown(&store, Some(OTHER), Some(0)).unwrap();
+    chown(site.path(), Some(0), Some(0)).unwrap();
+    assert_eq!(group(), 0);
+}

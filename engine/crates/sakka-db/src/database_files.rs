@@ -22,6 +22,20 @@ pub(crate) fn create(project_dir: &Path, name: &str) -> anyhow::Result<PathBuf> 
     Ok(path)
 }
 
+/// Whether opening the content database would make its file. Never on
+/// PostgreSQL.
+pub fn content_is_missing(project_dir: &Path) -> bool {
+    #[cfg(feature = "sqlite")]
+    {
+        matches!(project_dir.join(CONTENT).try_exists(), Ok(false))
+    }
+    #[cfg(feature = "postgres")]
+    {
+        let _ = project_dir;
+        false
+    }
+}
+
 /// Every file SQLite may keep for the project, whether or not it exists.
 /// None on PostgreSQL.
 pub fn paths(project_dir: &Path) -> Vec<PathBuf> {

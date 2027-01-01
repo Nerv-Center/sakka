@@ -3,6 +3,7 @@
 //! project directories still require deployment-level coordination.
 
 use anyhow::{Context, Result};
+use sakka_content::private_file::{SERVER_LOCK, close_lock_of_root};
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 
@@ -12,7 +13,7 @@ fn open(project: &Path) -> Result<File> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(project.join(".sakka-maintenance.lock"))
+        .open(project.join(SERVER_LOCK))
         .context("could not open the project maintenance lock")
 }
 
@@ -20,6 +21,7 @@ pub(crate) fn serving(project: &Path) -> Result<MaintenanceLease> {
     let file = open(project)?;
     fs2::FileExt::try_lock_shared(&file)
         .context("account maintenance is running; retry starting the server when it finishes")?;
+    close_lock_of_root(&file);
     Ok(MaintenanceLease {
         _sources: None,
         _server_exclusion: file,
