@@ -587,7 +587,7 @@ async fn current_generation_opens_the_public_output_privacy_gate() {
         .await
         .unwrap();
     sqlx::query("UPDATE spaces SET name='Changed' WHERE slug='blog'")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .unwrap();
     sakka_db::build_revision::mark_privacy_change_in(&mut tx)

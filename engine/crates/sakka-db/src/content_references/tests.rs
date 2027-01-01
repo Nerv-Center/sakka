@@ -449,3 +449,51 @@ async fn a_hold_keeps_address_mutations_waiting_until_it_ends() {
         .unwrap();
     crate::test_support::cleanup(pool).await;
 }
+
+/// The same database file as `pool`, with a busy timeout short enough to
+/// outlast in a test.
+#[cfg(feature = "sqlite")]
+async fn impatient_pool(pool: &Pool) -> Pool {
+    let options = pool.connect_options().as_ref().clone();
+    sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(options.busy_timeout(std::time::Duration::from_millis(100)))
+        .await
+        .unwrap()
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_writer_waits_for_a_long_content_write() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::test_support::concurrent_pool(dir.path()).await;
+    let impatient = impatient_pool(&pool).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let content = begin_write(&pool).await.unwrap();
+        let writer =
+            tokio::spawn(async move { crate::begin_write(&impatient).await?.commit().await });
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        content.commit().await.unwrap();
+        writer.await.unwrap().unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_content_write_waits_for_a_long_writer() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::test_support::concurrent_pool(dir.path()).await;
+    let impatient = impatient_pool(&pool).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let writer = crate::begin_write(&pool).await.unwrap();
+        let content = tokio::spawn(async move { begin_write(&impatient).await?.commit().await });
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        writer.commit().await.unwrap();
+        content.await.unwrap().unwrap();
+    })
+    .await
+    .unwrap();
+}

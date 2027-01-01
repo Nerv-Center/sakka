@@ -24,8 +24,10 @@ pub enum ReferenceState {
 }
 
 /// Serialize address mutations with captured-publication admission.
-pub async fn begin_write(pool: &Pool) -> Result<sqlx::Transaction<'_, Db>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+/// On SQLite the caller first waits its turn in the write queue of
+/// [`crate::begin_write`].
+pub async fn begin_write(pool: &Pool) -> Result<crate::WriteTransaction, sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
     crate::sidebars::lock_queue(&mut tx).await?;
     Ok(tx)
 }

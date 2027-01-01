@@ -151,8 +151,8 @@ async fn apply_due(
         move |operation| async move {
             // Address ownership must not change between exclusion and application.
             let mut tx = sakka_db::content_references::begin_write(&pool).await?;
-            let locations = managed_locations(&mut *tx).await?;
-            let refused = refused_schedules(&mut *tx).await?;
+            let locations = managed_locations(&mut **tx).await?;
+            let refused = refused_schedules(&mut **tx).await?;
             let managed = Arc::new(
                 tokio::task::spawn_blocking(move || super::ManagedPostPaths::new(&project, &locations))
                     .await?,

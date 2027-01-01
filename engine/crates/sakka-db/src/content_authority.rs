@@ -6,11 +6,11 @@
 use anyhow::Result;
 
 use crate::grant_authority::GrantActor;
-use crate::{Db, Pool, sq};
+use crate::{Pool, sq};
 
 /// The authority outcome at the final content-write boundary.
-pub enum BeginContentWrite<'a> {
-    Granted(sqlx::Transaction<'a, Db>),
+pub enum BeginContentWrite {
+    Granted(crate::WriteTransaction),
     CredentialRevoked,
     ScopeDenied(String),
     ScopeHidden,
@@ -18,18 +18,15 @@ pub enum BeginContentWrite<'a> {
 }
 
 /// Current instance administrator authority for a content-reference write.
-pub enum BeginAdminContentWrite<'a> {
-    Granted(sqlx::Transaction<'a, Db>),
+pub enum BeginAdminContentWrite {
+    Granted(crate::WriteTransaction),
     CredentialRevoked,
     AuthorityRevoked,
 }
 
 /// Hold the presenting administrator's credential and role through a local
 /// source mutation. The global token retains its middleware-checked authority.
-pub async fn begin_admin<'a>(
-    pool: &'a Pool,
-    actor: GrantActor<'_>,
-) -> Result<BeginAdminContentWrite<'a>> {
+pub async fn begin_admin(pool: &Pool, actor: GrantActor<'_>) -> Result<BeginAdminContentWrite> {
     let mut tx = crate::content_references::begin_write(pool).await?;
     match crate::grant_authority::current(&mut tx, actor, None).await? {
         crate::grant_authority::GrantStatus::Current => Ok(BeginAdminContentWrite::Granted(tx)),
@@ -45,25 +42,25 @@ pub async fn begin_admin<'a>(
 /// Enter the content-reference write transaction, then check the presenting
 /// credential, current space writer grant, and optional post ownership.
 /// Lock order is publication queue, user, space, post.
-pub async fn begin<'a>(
-    pool: &'a Pool,
+pub async fn begin(
+    pool: &Pool,
     actor: GrantActor<'_>,
     space: &str,
     post: Option<(&str, &str)>,
-) -> Result<BeginContentWrite<'a>> {
+) -> Result<BeginContentWrite> {
     begin_for_spaces(pool, actor, space, None, post).await
 }
 
 /// Check the current credential and both writer grants before relocating
 /// content. Distinct space rows are locked by slug to avoid opposite-direction
 /// PostgreSQL deadlocks.
-pub async fn begin_for_spaces<'a>(
-    pool: &'a Pool,
+pub async fn begin_for_spaces(
+    pool: &Pool,
     actor: GrantActor<'_>,
     source: &str,
     destination: Option<&str>,
     post: Option<(&str, &str)>,
-) -> Result<BeginContentWrite<'a>> {
+) -> Result<BeginContentWrite> {
     let mut tx = crate::content_references::begin_write(pool).await?;
     let (user_id, is_admin) = match actor {
         GrantActor::GlobalToken => (None, true),
@@ -76,7 +73,7 @@ pub async fn begin_for_spaces<'a>(
             }
             let role: String = sqlx::query_scalar(sq("SELECT role FROM users WHERE id=$1"))
                 .bind(user_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await?;
             (Some(user_id), role == "admin")
         }
@@ -97,7 +94,7 @@ pub async fn begin_for_spaces<'a>(
             ))
             .bind(user_id)
             .bind(space)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?
         } else {
             None
@@ -130,7 +127,7 @@ pub async fn begin_for_spaces<'a>(
             .bind(source)
             .bind(category)
             .bind(slug)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
         if !is_admin && current_author != Some(user_id) {
             return Ok(BeginContentWrite::NotOwner);

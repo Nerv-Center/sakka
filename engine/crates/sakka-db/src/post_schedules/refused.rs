@@ -141,7 +141,7 @@ pub async fn withdraw_refused_posts(
     }
     let mut tx = content_references::begin_write(pool).await?;
     let mut withdrawn = 0;
-    for post in refused_managed_posts(&mut *tx, now).await? {
+    for post in refused_managed_posts(&mut **tx, now).await? {
         if writable.contains(&post) && withdraw(&mut tx, &post, now.as_second()).await? {
             withdrawn += 1;
         }

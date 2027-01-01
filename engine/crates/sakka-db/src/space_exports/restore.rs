@@ -31,7 +31,7 @@ pub struct Restored {
 pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored> {
     let mut tx = refs::begin_write(pool).await?;
     let done: Option<i64> = sqlx::query_scalar("SELECT id FROM owned_export_restore WHERE id=1")
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
     if done.is_some() {
         return Ok(Restored::default());
@@ -45,7 +45,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
     );
     let mut links_to_left_out = std::collections::BTreeSet::new();
     if count > 0 {
-        let existing:i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM space_pages)+(SELECT COUNT(*) FROM space_navigation)+(SELECT COUNT(*) FROM space_portals)+(SELECT COUNT(*) FROM page_drafts)+(SELECT COUNT(*) FROM sidebars)").fetch_one(&mut *tx).await?;
+        let existing:i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM space_pages)+(SELECT COUNT(*) FROM space_navigation)+(SELECT COUNT(*) FROM space_portals)+(SELECT COUNT(*) FROM page_drafts)+(SELECT COUNT(*) FROM sidebars)").fetch_one(&mut **tx).await?;
         ensure!(
             existing == 0,
             "Restore requires an empty page, navigation and Portal database"
@@ -81,10 +81,10 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             page.draft.validate(&page.space)?;
             ensure!(page.revision > 0, "Invalid exported revision");
             crate::space_pages::require_blog(&mut tx, &page.space).await?;
-            let owner = refs::at_address(&mut *tx, "space", "", "", &page.space)
+            let owner = refs::at_address(&mut **tx, "space", "", "", &page.space)
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("Export owner is missing"))?;
-            let reference = refs::find(&mut *tx, page.key.as_str())
+            let reference = refs::find(&mut **tx, page.key.as_str())
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("Export page identity is missing"))?;
             ensure!(
@@ -98,7 +98,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             ))
             .bind(&page.space)
             .bind(&page.draft.slug)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
             ensure!(
                 collision.is_none(),
@@ -106,7 +106,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             );
             let json = serde_json::to_string(&page.draft)?;
             let id:i64=sqlx::query_scalar(sq("INSERT INTO space_pages(page_key,space_slug,draft_slug,draft_title,draft_json,revision,published_slug,published_title,published_json,published_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id"))
-                .bind(page.key.as_str()).bind(&page.space).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).fetch_one(&mut *tx).await?;
+                .bind(page.key.as_str()).bind(&page.space).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).bind(&page.draft.slug).bind(&page.draft.title).bind(&json).bind(page.revision).fetch_one(&mut **tx).await?;
             crate::space_pages::reserve(&mut tx, id).await?;
             sources.push((
                 "space_page",
@@ -121,7 +121,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             crate::space_pages::require_blog(&mut tx, &portal.space).await?;
             let json = serde_json::to_string(&portal.draft)?;
             let id:i64=sqlx::query_scalar(sq("INSERT INTO space_portals(space_slug,draft_json,revision,published_json,published_revision) VALUES($1,$2,$3,$4,$5) RETURNING id"))
-                .bind(&portal.space).bind(&json).bind(portal.revision).bind(&json).bind(portal.revision).fetch_one(&mut *tx).await?;
+                .bind(&portal.space).bind(&json).bind(portal.revision).bind(&json).bind(portal.revision).fetch_one(&mut **tx).await?;
             sources.push((
                 "space_portal",
                 id,
@@ -135,7 +135,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
             crate::space_pages::require_blog(&mut tx, &navigation.space).await?;
             let json = serde_json::to_string(&navigation.draft)?;
             let id:i64=sqlx::query_scalar(sq("INSERT INTO space_navigation(space_slug,draft_json,revision,published_json,published_revision) VALUES($1,$2,$3,$4,$5) RETURNING id"))
-                .bind(&navigation.space).bind(&json).bind(navigation.revision).bind(&json).bind(navigation.revision).fetch_one(&mut *tx).await?;
+                .bind(&navigation.space).bind(&json).bind(navigation.revision).bind(&json).bind(navigation.revision).fetch_one(&mut **tx).await?;
             let destinations = navigation
                 .draft
                 .menus
@@ -174,7 +174,7 @@ pub async fn restore(pool: &Pool, snapshots: &OwnedSnapshots) -> Result<Restored
         }
     }
     sqlx::query("INSERT INTO owned_export_restore(id) VALUES(1)")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     tx.commit().await?;
     Ok(Restored {

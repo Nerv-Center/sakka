@@ -201,9 +201,9 @@ async fn identity_recreated_scope_observes_the_new_document_not_the_tombstone() 
     let mut tx = crate::content_references::begin_write(&p).await.unwrap();
     for (post, deleted) in [(old, Some(1i64)), (new, None)] {
         sqlx::query(crate::sq("INSERT INTO post_document_heads(post_id,space,category,slug,owner_id,draft_revision,deleted_at,created_at) VALUES($1,'news','articles','original',$2,1,$3,0)"))
-  .bind(post).bind(a.user_id).bind(deleted).execute(&mut *tx).await.unwrap();
+  .bind(post).bind(a.user_id).bind(deleted).execute(&mut **tx).await.unwrap();
         sqlx::query(crate::sq("INSERT INTO post_document_revisions(post_id,revision,space,category,slug,raw_post,source_hash,created_by,created_at) VALUES($1,1,'news','articles','original',$2,$3,$4,0)"))
-  .bind(post).bind(RAW).bind(storage::hash(RAW.as_bytes())).bind(a.user_id).execute(&mut *tx).await.unwrap();
+  .bind(post).bind(RAW).bind(storage::hash(RAW.as_bytes())).bind(a.user_id).execute(&mut **tx).await.unwrap();
     }
     tx.commit().await.unwrap();
     let mut conn = p.acquire().await.unwrap();
