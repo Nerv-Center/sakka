@@ -45,7 +45,7 @@ impl Requests {
             // Logged here, not by callers, so builds that a write requested
             // report them too.
             Ok(report) => {
-                if let Some(summary) = report.left_out_summary() {
+                for summary in report.summaries() {
                     tracing::warn!("{summary}");
                 }
             }

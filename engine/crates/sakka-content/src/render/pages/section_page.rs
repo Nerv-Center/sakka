@@ -306,6 +306,10 @@ impl<'a> SectionPageRenderer<'a> {
                     .as_ref()
                     .and_then(|slug| graph.spaces().into_iter().find(|(_, s)| &s.slug == slug))
             });
+        // A page can belong to a private space, which is not in the graph.
+        let space_slug = space
+            .map(|(_, s)| s.slug.as_str())
+            .or(document.space.as_deref());
         let theme = document
             .theme
             .as_deref()
@@ -404,7 +408,7 @@ impl<'a> SectionPageRenderer<'a> {
                 page,
                 public_base: &public_base,
                 root_prefix: &section_prefix,
-                owner_key: space.and_then(|(_, s)| graph.owner_key(&s.slug)),
+                owner_key: space_slug.and_then(|slug| graph.link_owner(slug)),
             };
             content.push_str(&renderer.render(&document.sections, true)?);
         }
@@ -435,7 +439,7 @@ impl<'a> SectionPageRenderer<'a> {
         } else {
             SidebarRoute::Page {
                 slug,
-                space: space.map(|(_, s)| s.slug.as_str()),
+                space: space_slug,
             }
         };
         let no_sidebar = match self.owner {

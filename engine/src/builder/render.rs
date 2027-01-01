@@ -32,6 +32,7 @@ use sakka_content::render::library_media::{LibraryFacts, MediaAddresses, apply_t
 use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
+use sakka_content::sidebar_document::SidebarTarget;
 use std::path::Path;
 mod owned_pages;
 mod portals;
@@ -153,6 +154,15 @@ pub(super) fn render_with_portals(
     if let Some(owned) = owned {
         graph.set_owned_snapshots(owned)?;
     }
+
+    // The documents above are exported, so their links into private spaces are
+    // already taken out. Rendering leaves out those of the others.
+    let mut links_to_private_spaces = graph.links_to_private_spaces().to_vec();
+    links_to_private_spaces.extend(graph.private_links_in(
+        home,
+        home.space.as_deref(),
+        "home page",
+    )?);
 
     // Resolve per-space media base URLs. Spaces with a configured backend_name
     // use that backend's public_url; others fall back to the site default.
@@ -375,6 +385,7 @@ pub(super) fn render_with_portals(
 
     println!("Loading templates...");
     let mut page_themes = Vec::new();
+    let mut pages_of_private_spaces = std::collections::HashMap::new();
     for page in standalone_pages
         .iter()
         .filter(|page| page.mode == "sections")
@@ -382,9 +393,35 @@ pub(super) fn render_with_portals(
         let document: sakka_content::page_document::PageDocument =
             serde_json::from_str(&page.body)?;
         document.validate(&page.slug)?;
+        links_to_private_spaces.extend(graph.private_links_in(
+            &document,
+            document.space.as_deref(),
+            &format!("page {}", page.slug),
+        )?);
+        if let Some(space) = document.space
+            && graph.published_destinations().private().has_space(&space)
+        {
+            pages_of_private_spaces.insert(page.slug.as_str(), space);
+        }
         if let Some(theme) = document.theme {
             page_themes.push(theme);
         }
+    }
+    for sidebar in shared_sidebars.snapshots() {
+        // "This space" is the space of the page the sidebar is on.
+        let space = sidebar
+            .draft
+            .targets
+            .iter()
+            .find_map(|target| match target {
+                SidebarTarget::Page { slug } => pages_of_private_spaces.get(slug.as_str()),
+                SidebarTarget::Space { .. } => None,
+            });
+        links_to_private_spaces.extend(graph.private_links_in(
+            &sidebar.draft.document,
+            space.map(String::as_str),
+            &format!("sidebar {}", sidebar.slug),
+        )?);
     }
     let mut theme_names = graph.unique_themes();
     for theme in &page_themes {
@@ -810,6 +847,7 @@ pub(super) fn render_with_portals(
         invalid_addresses: graph.invalid_addresses().to_vec(),
         // Read after rendering: pages record the links they dropped.
         links_to_left_out: graph.links_to_left_out(),
+        links_to_private_spaces,
     };
 
     Ok((report, graph.public_owned_snapshots()))

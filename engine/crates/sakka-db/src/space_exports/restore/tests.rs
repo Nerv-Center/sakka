@@ -3,6 +3,7 @@ use sakka_content::{
     navigation::{
         ContentKey, Destination, NavigationItem, SpaceSelector,
         identity::{ContentKind, OwnedSnapshots, ReferenceAddress},
+        private_links::PrivateSpaceLink,
     },
     space_page::{SpacePageDraft, SpacePageSnapshot},
 };
@@ -53,7 +54,13 @@ async fn restore_preserves_export_keys_and_never_overwrites_later_drafts() {
     seed(&pool).await;
     let snapshot = exported();
     assert!(super::needed(&pool).await.unwrap());
-    assert_eq!(super::restore(&pool, &snapshot).await.unwrap().documents, 3);
+    assert_eq!(
+        super::restore(&pool, snapshot.clone())
+            .await
+            .unwrap()
+            .documents,
+        3
+    );
     let key = snapshot.pages[0].key.as_str();
     let page = crate::space_pages::get(&pool, "game", key)
         .await
@@ -84,7 +91,13 @@ async fn restore_preserves_export_keys_and_never_overwrites_later_drafts() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(super::restore(&pool, &snapshot).await.unwrap().documents, 0);
+    assert_eq!(
+        super::restore(&pool, snapshot.clone())
+            .await
+            .unwrap()
+            .documents,
+        0
+    );
     assert_eq!(
         crate::space_pages::get(&pool, "game", key)
             .await
@@ -110,7 +123,7 @@ async fn restore_rejects_foreign_identity_and_missing_links_without_partial_impo
     let old = snapshot.references[0].key.clone();
     snapshot.references[0].key = other.key.try_into().unwrap();
     snapshot.references[1].owner_key = Some(snapshot.references[0].key.clone());
-    assert!(super::restore(&pool, &snapshot).await.is_err());
+    assert!(super::restore(&pool, snapshot.clone()).await.is_err());
     assert!(
         crate::space_pages::list_published(&pool)
             .await
@@ -128,7 +141,7 @@ async fn restore_rejects_foreign_identity_and_missing_links_without_partial_impo
         scope: sakka_content::navigation::SpaceSelector::ThisSpace {},
         key: ContentKey::new(),
     };
-    assert!(super::restore(&pool, &snapshot).await.is_err());
+    assert!(super::restore(&pool, snapshot.clone()).await.is_err());
     assert!(
         crate::space_pages::list_published(&pool)
             .await
@@ -152,7 +165,7 @@ async fn restore_ignores_the_home_portal_row() {
             .is_some()
     );
     assert_eq!(
-        super::restore(&pool, &exported()).await.unwrap().documents,
+        super::restore(&pool, exported()).await.unwrap().documents,
         3
     );
     let home = crate::home_portal::get(&pool).await.unwrap().unwrap();
@@ -229,12 +242,13 @@ async fn restore_keeps_a_link_to_left_out_content_and_names_its_address() {
             new_tab: false,
             icon: None,
         });
-    let restored = super::restore(&pool, &snapshot).await.unwrap();
+    let restored = super::restore(&pool, snapshot.clone()).await.unwrap();
     assert_eq!(
         restored,
         super::Restored {
             documents: 3,
             links_to_left_out: vec![format!("game/news/{long}")],
+            links_to_private_spaces: vec![],
         }
     );
     assert!(
@@ -242,5 +256,103 @@ async fn restore_keeps_a_link_to_left_out_content_and_names_its_address() {
             .await
             .is_err()
     );
+    cleanup(pool).await;
+}
+
+/// A space's export files stay in its folder when it becomes private, and its
+/// menu can link to its own pages.
+#[tokio::test]
+async fn a_private_space_keeps_the_links_into_itself() {
+    let pool = pool().await;
+    seed(&pool).await;
+    sqlx::query("UPDATE spaces SET visibility='private' WHERE slug='game'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let snapshot = exported();
+    let restored = super::restore(&pool, snapshot.clone()).await.unwrap();
+    assert_eq!(
+        restored,
+        super::Restored {
+            documents: 3,
+            ..Default::default()
+        }
+    );
+    let navigation = crate::space_navigation::list_published(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&navigation[0].draft).unwrap(),
+        serde_json::to_value(&snapshot.navigation[0].draft).unwrap()
+    );
+    cleanup(pool).await;
+}
+
+/// An author can change `_space.toml` while an exported menu still links into
+/// the space, and older exports can hold such a link. The menu is restored
+/// without it.
+#[tokio::test]
+async fn restore_leaves_out_a_link_into_a_private_space() {
+    let pool = pool().await;
+    seed(&pool).await;
+    sqlx::query("UPDATE spaces SET visibility='private' WHERE slug='other'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut snapshot = exported();
+    let without_link = serde_json::to_value(&snapshot.navigation[0].draft).unwrap();
+    let other = ContentKey::new();
+    snapshot.references.push(ReferenceAddress {
+        key: other.clone(),
+        kind: ContentKind::Space,
+        owner_key: None,
+        category: String::new(),
+        slug: "other".into(),
+    });
+    snapshot.navigation[0]
+        .draft
+        .menus
+        .get_mut("header")
+        .unwrap()
+        .push(NavigationItem {
+            id: "other".into(),
+            label: "Old notes".into(),
+            target: Destination::Portal {
+                scope: SpaceSelector::Space { key: other.clone() },
+            },
+            section_id: None,
+            new_tab: false,
+            icon: None,
+        });
+    let restored = super::restore(&pool, snapshot.clone()).await.unwrap();
+    assert_eq!(
+        restored,
+        super::Restored {
+            documents: 3,
+            links_to_left_out: vec![],
+            links_to_private_spaces: vec![PrivateSpaceLink {
+                document: "header menu of game".into(),
+                label: "Old notes".into(),
+            }],
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(
+            &crate::space_navigation::list_published(&pool)
+                .await
+                .unwrap()[0]
+                .draft
+        )
+        .unwrap(),
+        without_link
+    );
+    let recorded: i64 = sqlx::query_scalar(crate::sq(
+        "SELECT COUNT(*) FROM content_dependencies WHERE owner_key=$1",
+    ))
+    .bind(other.as_str())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, 0);
     cleanup(pool).await;
 }

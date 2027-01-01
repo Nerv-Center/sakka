@@ -86,7 +86,7 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
         sakka_content::content::graph::ContentGraph::read_owned_exports(&content, &owners)
     })
     .await??;
-    let restored = db::space_exports::restore::restore(pool, &snapshots).await?;
+    let restored = db::space_exports::restore::restore(pool, snapshots).await?;
     if restored.documents > 0 {
         tracing::info!(
             restored = restored.documents,
@@ -113,6 +113,25 @@ async fn restore_owned_exports(pool: &db::Pool, content: &std::path::Path) -> Re
         tracing::warn!(
             "Restored pages, navigation and Portals link to {} {noun} left out of the site because {possessive} slug breaks the identifier rule: {named}",
             links.len()
+        );
+    }
+    let links = &restored.links_to_private_spaces;
+    if !links.is_empty() {
+        let (subject, action) = if links.len() == 1 {
+            (
+                "link or post list led into a private space; that part was",
+                "Add it again when the space is public.",
+            )
+        } else {
+            (
+                "links or post lists led into private spaces; those parts were",
+                "Add them again when the spaces are public.",
+            )
+        };
+        tracing::warn!(
+            "{} {subject} not restored: {}. {action}",
+            links.len(),
+            sakka_content::navigation::private_links::named(links)
         );
     }
     Ok(())
