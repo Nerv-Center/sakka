@@ -28,11 +28,11 @@ pub fn type_prefix(space_type: &str) -> &'static str {
 }
 
 use super::space::SpaceConfig;
-use super::space_visibility::SpaceVisibility;
 mod owned_pages;
 mod portals;
 mod preloaded;
 pub use preloaded::PreloadedConfig;
+mod space_settings;
 
 // --- Typed handles ---
 
@@ -193,60 +193,7 @@ impl ContentGraph {
                 continue;
             }
 
-            let space_config: SpaceConfig = if let Some(pre) = preloaded {
-                // Use DB-backed config
-                pre.spaces
-                    .get(&slug)
-                    .cloned()
-                    .unwrap_or_else(|| SpaceConfig {
-                        name: slug.clone(),
-                        description: None,
-                        theme: None,
-                        space_type: "blog".to_string(),
-                        layout: None,
-                        sections: None,
-                        cover: None,
-                        cover_focal: None,
-                        cover_video: None,
-                        theme_card_default: None,
-                        card_label: None,
-                        accent_color: None,
-                        card_source: None,
-                        card_animation: None,
-                        visibility: SpaceVisibility::Public,
-                        default_visibility: None,
-                        default_license: None,
-                        backend_name: None,
-                    })
-            } else {
-                // Fallback: read from TOML file
-                let space_config_path = path.join("_space.toml");
-                if space_config_path.exists() {
-                    let content = std::fs::read_to_string(&space_config_path)?;
-                    SpaceConfig::from_toml_file(&content, &space_config_path)?
-                } else {
-                    SpaceConfig {
-                        name: slug.clone(),
-                        description: None,
-                        theme: None,
-                        space_type: "blog".to_string(),
-                        layout: None,
-                        sections: None,
-                        cover: None,
-                        cover_focal: None,
-                        cover_video: None,
-                        theme_card_default: None,
-                        card_label: None,
-                        accent_color: None,
-                        card_source: None,
-                        card_animation: None,
-                        visibility: SpaceVisibility::Public,
-                        default_visibility: None,
-                        default_license: None,
-                        backend_name: None,
-                    }
-                }
-            };
+            let space_config = space_settings::settings(path, &slug, preloaded)?;
 
             // Skip spaces that need a role unless include_drafts is set (admin preview)
             if !space_config.visibility.is_readable_without_role() && !include_drafts {
