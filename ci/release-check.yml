@@ -1,4 +1,5 @@
-# Sakka release checks that `just check release` runs and Codeberg does not.
+# Sakka release checks that GitHub and `just check release local` run and
+# Codeberg does not.
 #
 # Woodpecker reads only the files in .woodpecker/, so Codeberg never runs
 # these steps: the binaries' unit tests on both database backends and the
@@ -10,7 +11,7 @@
 # .woodpecker/postgres.yml and runs every step of the three one after another,
 # so a step here may depend on a step there and use the PostgreSQL service of
 # postgres.yml. A clone with the hook of `just install hooks` pushes main only
-# after a passed local check of its tree (scripts/_pre_push.py).
+# after a passed release check of its tree (scripts/_pre_push.py).
 
 variables:
   # Local jobs reuse the main workflow's locked Cargo inputs.

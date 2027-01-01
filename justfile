@@ -58,17 +58,18 @@ test scope="all":
 web *args:
     {{python}} scripts/_web_cli.py {{args}}
 
-# `just check release` (default) runs the complete local Woodpecker release
-# checks; the pre-push hook needs a passed run for the tree of every push of
-# main and every release tag. `just check clippy` runs clippy with each
-# feature set CI builds; it lints only code that compiles on this OS.
+# `just check release` (default) accepts GitHub's result for the checked-out
+# commit; `just check release local` runs every check on this machine. The
+# pre-push hook needs a passed one for the tree of every push of main and every
+# release tag. `just check clippy` runs clippy with each feature set CI builds;
+# it lints only code that compiles on this OS.
 
-# Run local checks: release or clippy.
-check subject="release":
-    just _check-{{subject}}
+# Run checks: release, release local or clippy.
+check subject="release" *args:
+    just _check-{{subject}} {{args}}
 
-_check-release:
-    {{python}} scripts/_check_release.py release
+_check-release source="github":
+    {{python}} scripts/{{ if source == "github" { "_github_result.py" } else if source == "local" { "_check_release.py" } else { error("check release: github or local") } }}
 
 _check-clippy:
     {{python}} scripts/_clippy.py
@@ -143,12 +144,12 @@ loadtest *args:
 
 # ─── publish ────────────────────────────────────────────────────────────
 # `origin` is fetch-only (its push URL is disabled), so `codeberg` is the real
-# push remote. `--tags` (not `--follow-tags`) ensures version tags reach the
-# remote to trigger CI.
+# push remote. The version's tag starts the release on Codeberg. `--atomic`:
+# either both arrive or neither.
 
-# Push main + tags to the codeberg remote.
-push:
-    git push codeberg main --tags
+# Publish a release: push main and the version's tag to the codeberg remote.
+push version:
+    git push --atomic codeberg main "refs/tags/{{version}}"
 
 # `just install hooks` points git at .githooks: pre-commit refuses private
 # signing keys, pre-push refuses Codeberg pushes of main and release tags

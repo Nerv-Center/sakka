@@ -1,5 +1,8 @@
 """Run the current release checks locally, without signing or publishing.
 
+`just check release local` starts this. `just check release` reads GitHub's
+result instead (_github_result.py).
+
 Machine configuration lives in the common Git directory (shared by all
 worktrees of a clone) as sakka-local-ci.json. The Linux cache must already contain a clean,
 remote-less source repository. No tools or build trees are installed here.

@@ -27,7 +27,7 @@ def load_workflows() -> dict:
 
 
 def load_release_workflows() -> dict:
-    """The workflows `just check release` merges: Woodpecker's and the local-only file."""
+    """The workflows `just check release local` merges: Woodpecker's and the local-only file."""
     return {**load_workflows(), workflow_name(RELEASE_CHECK_PATH): yaml.safe_load((ROOT / RELEASE_CHECK_PATH).read_text())}
 
 
@@ -114,7 +114,7 @@ class ReleaseOrderTests(unittest.TestCase):
     def test_codeberg_runs_none_of_the_local_only_steps(self):
         # The heavy server suites and the browser tests ran past Codeberg's
         # 60-minute limit with everything else (pipeline 229). They run in
-        # `just check release`, which reads them from the local-only file, as
+        # `just check release local`, which reads them from the local-only file, as
         # do sakka-media's s3 clippy run and the tests of sakka without its
         # default features, which each need a build of their own.
         self.assertEqual({'test-engine-bins', 'test-engine-read-access-walk', 'test-engine-write-after-revocation',
@@ -440,7 +440,7 @@ class ReleaseOrderTests(unittest.TestCase):
                 self.assertEqual('default', self.steps[name]['environment']['CARGO_BUILD_JOBS'])
 
     def test_engine_test_steps_do_not_share_a_cargo_target_directory(self):
-        # `just check release` runs both workflows in one workspace. With one
+        # `just check release local` runs both workflows in one workspace. With one
         # directory the builds of other features would replace each other's
         # artifacts, the probe build its target/debug/examples/compiler_probe.
         # On Codeberg the two PostgreSQL steps build at the same time, and in

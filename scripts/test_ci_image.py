@@ -6,10 +6,22 @@ import tarfile
 import tempfile
 import unittest
 
+from _ci_assemble import ROOT, build_command
 from _ci_image import inspect_archive, validate_runtime
 
 
 class ImageTests(unittest.TestCase):
+    def test_github_builds_the_image_as_the_local_check_does(self):
+        command = build_command(ROOT, 'abc')
+        # Everything up to the image belongs to Podman.
+        image = command.index('woodpeckerci/plugin-kaniko')
+        self.assertIn(f'{ROOT}:/workspace', command[:image])
+        self.assertEqual({'CI_WORKSPACE=/workspace', 'CI_COMMIT_SHA=abc'},
+                         {value for option, value in zip(command[:image], command[1:image]) if option == '--env'})
+        self.assertEqual('-ec', command[image + 1])
+        for part in ('/kaniko/executor', '--no-push', '--build-arg TARGETARCH=amd64', '--build-arg MEDIA_TOOLS=true'):
+            self.assertIn(part, command[image + 2])
+
     def test_only_the_expected_temporary_tag_can_be_loaded(self):
         expected = 'localhost/sakka-assembly-check:test'
         for tags, valid in (([expected], True), (['other/image:latest'], False), ([expected, 'other:latest'], False)):
