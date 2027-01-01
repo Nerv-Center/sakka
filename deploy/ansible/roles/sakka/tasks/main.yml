@@ -112,13 +112,6 @@
         and (not sakka_skip_runtime | default(false))
       }}
 
-# Before the unit is written: only a Sakka that was already installed is stopped
-# and started again for a new token.
-- name: Look for the unit of an installed Sakka
-  ansible.builtin.stat:
-    path: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
-  register: sakka_unit_stat
-
 - name: Render sakka.container Quadlet
   ansible.builtin.template:
     src: sakka.container.j2
@@ -130,9 +123,9 @@
     - sakka systemd reload
     - sakka restart
 
-# Quadlet generates the .service unit on daemon-reload. Force the
-# reload now so the next task can `start` the freshly-generated unit
-# without waiting for the handler to fire at end-of-play.
+# Quadlet generates the .service unit on daemon-reload. Force the reload now,
+# because the handler runs only at the end of the play and the tasks below
+# start the unit.
 - name: Force systemd to materialise Quadlet-generated units
   ansible.builtin.systemd:
     daemon_reload: true
@@ -150,10 +143,10 @@
   when: sakka_should_generate_token
   block:
     - name: Stop Sakka
-      when: sakka_unit_stat.stat.exists
       ansible.builtin.systemd:
         name: "sakka-{{ sakka_instance }}.service"
         state: stopped
+      register: sakka_stopped
 
     - name: Generate api_token (one-shot in container)
       ansible.builtin.command:
@@ -185,8 +178,10 @@
           signing in with a second factor.
           ───────────────────────────────────────────────────────────────────
   always:
+    # Only a Sakka that was running. On a new server without a token, Sakka
+    # would refuse to start, and systemd would try again and again.
     - name: Start Sakka again
-      when: sakka_unit_stat.stat.exists
+      when: sakka_stopped is changed or sakka_stopped is failed
       ansible.builtin.systemd:
         name: "sakka-{{ sakka_instance }}.service"
         state: started
