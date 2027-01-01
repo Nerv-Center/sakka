@@ -2,7 +2,7 @@
 //! Locks coordinate source access; they neither authorize actors nor settle SQL.
 
 use anyhow::{Context, Result, ensure};
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -13,13 +13,25 @@ pub(crate) mod windows;
 
 pub(crate) mod permissions;
 
-pub(crate) const STORE: &str = ".sakka-mutations";
+pub(crate) const STORE: &str = sakka_content::private_file::STORE;
+const WRITER_LOCK: &str = sakka_content::private_file::WRITER_LOCK;
 pub(crate) const MEDIA_LOCKS: &str = ".sakka-media-locks";
 pub(crate) const FORMAT: &[u8] = b"sakka-mutations-v1\n";
 /// How often a process waiting for another process's project lock tries it again.
 pub(crate) const LOCK_POLL: Duration = Duration::from_millis(25);
 /// How long a CLI command waits for a server's project write to end.
 const SOURCE_LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// Which accounts can open a file that takes the place of another.
+#[cfg(feature = "serve")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    /// Those that could open the old file or, without one, those that can open
+    /// any new file in the folder.
+    Kept,
+    /// Its owner. On Windows the same as [`Access::Kept`].
+    OwnerOnly,
+}
 
 pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
     let metadata = match fs::symlink_metadata(path) {
@@ -96,7 +108,7 @@ pub(crate) fn private_file(path: &Path) -> std::io::Result<File> {
     }
     #[cfg(not(windows))]
     {
-        let mut options = OpenOptions::new();
+        let mut options = fs::OpenOptions::new();
         options.read(true).write(true).create_new(true);
         #[cfg(unix)]
         {
@@ -167,17 +179,19 @@ pub(crate) fn lock_directory(project: &Path) -> Result<PathBuf> {
 
 /// Open the stable lock without initializing an operation journal.
 pub(crate) fn open(project: &Path) -> Result<File> {
-    let path = lock_directory(project)?.join("writer.lock");
+    lock_file(&lock_directory(project)?.join(WRITER_LOCK))
+}
+
+/// Opens the lock file at `path`, and makes it if there is none. Never remove a
+/// lock file: a process that has it open would lock another file than the next.
+pub(crate) fn lock_file(path: &Path) -> Result<File> {
     ensure!(
-        ordinary(&path)?.is_none_or(|m| m.is_file()),
-        "Project lock is not an ordinary file"
+        ordinary(path)?.is_none_or(|m| m.is_file()),
+        "{} is not an ordinary file",
+        path.display()
     );
-    Ok(OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)?)
+    sakka_content::private_file::open(path)
+        .with_context(|| format!("Failed to open {}", path.display()))
 }
 
 pub(crate) struct SourceLease {

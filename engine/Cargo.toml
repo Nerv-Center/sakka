@@ -84,6 +84,13 @@ tempfile           = { workspace = true }
 tower_governor     = { version = "0.8", optional = true }
 rpassword          = "7"
 
+[target.'cfg(unix)'.dependencies]
+# Runs root's commands as the account of the site. zip uses the same version.
+nix = { version = "0.31", features = ["user"] }
+# Keeps the terminal of root from the build hooks of another account. tempfile
+# uses the same version.
+rustix = { version = "1.1", features = ["event", "process"] }
+
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1.11"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_ProcessSnapshotting", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
@@ -119,6 +126,10 @@ sqlx             = { workspace = true, features = ["sqlite", "sqlite-deserialize
 # Integration tests spin up the real hub router in-process to verify the
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
 baitai-hub       = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+# Opens a terminal for a test, and takes a right from the thread of another.
+rustix = { version = "1.1", features = ["pty", "thread"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # Reads the test process's peak memory.

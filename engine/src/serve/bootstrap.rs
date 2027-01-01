@@ -17,8 +17,33 @@ async fn load_configuration(
     pool: &db::Pool,
 ) -> Result<(SiteConfig, crate::mutation_store::WriteGate), crate::api::ApiError> {
     let gate = crate::mutation_store::recovery::acquire(project, pool).await?;
+    // After recovery, which refuses a file whose mode changed since the crash.
+    close_to_other_accounts(&project.join(".secrets.toml"));
     let config = crate::site_config::load(project).await?;
     Ok((config, gate))
+}
+
+/// Earlier versions left the secrets file and the databases readable by every
+/// account. A file whose mode cannot be changed does not stop the start.
+fn close_to_other_accounts(file: &std::path::Path) {
+    let Err(error) = sakka_content::private_file::restrict(file) else {
+        return;
+    };
+    let file = file.display();
+    let cause = error.get_ref();
+    if cause.is_some_and(|cause| cause.is::<sakka_content::private_file::RefusedLink>()) {
+        // `chown` and `chmod` change the file that the link names, and the next
+        // start would refuse the link again.
+        tracing::warn!(
+            "Other accounts may be able to read {file}. It is a link that another account made, \
+             so root does not follow it. Make the link again as root, then restart Sakka."
+        );
+    } else {
+        tracing::warn!(
+            "Other accounts may be able to read {file}, and its mode cannot be changed: {error}. \
+             Give the file to the account that runs Sakka and set its mode to 600."
+        );
+    }
 }
 
 /// Sakka's sandbox setting as the encoders' type. `sakka.toml` is parsed into
@@ -180,6 +205,9 @@ pub fn run(
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
+        for file in db::database_files::paths(&project_dir) {
+            close_to_other_accounts(&file);
+        }
         // Database selection uses the fixed local path or DATABASE_URL, not
         // mutable project configuration that may require restoration.
         let (pool, upgrade) = db::init_with_upgrade_report(&project_dir).await?;

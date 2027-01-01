@@ -17,7 +17,7 @@ use std::collections::HashSet;
 pub(super) async fn lease(state: &AppState) -> Result<crate::mutation_store::ReadGate, ApiError> {
     crate::mutation_store::shared_lease(&state.project_dir)
         .await
-        .map_err(ApiError::internal_fault)
+        .map_err(|error| ApiError::internal_fault(format!("{error:#}")))
 }
 
 /// Where the files made from `filename` can be stored. None are made from a

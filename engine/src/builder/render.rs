@@ -6,6 +6,7 @@ use crate::builder::ThemeExclusion;
 use crate::builder::assets::copy_content_assets;
 use crate::builder::assets::copy_theme_static_assets;
 use crate::builder::assets::minify_static_assets;
+use crate::builder::hooks::run_hooks;
 use crate::builder::markup::extract_wikilink_targets;
 use crate::builder::markup::finalize_card_videos;
 use crate::builder::markup::generate_search_index;
@@ -874,43 +875,6 @@ fn apply_library_media(
         let html = apply_to_html(&original, addresses, facts);
         if html != original {
             std::fs::write(entry.path(), html)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn run_hooks(
-    hooks: &[String],
-    label: &str,
-    project_dir: &Path,
-    output_dir: &Path,
-) -> Result<()> {
-    if hooks.is_empty() {
-        return Ok(());
-    }
-    let output_dir = crate::builder::pipeline::tool_path(output_dir)?;
-    for cmd in hooks {
-        println!("  [{}] {}", label, cmd);
-        #[cfg(windows)]
-        let status = {
-            use std::os::windows::process::CommandExt;
-            // cmd.exe parses a shell command, not a normal Windows argv item.
-            // Ordinary argument escaping changes embedded quotes into literals.
-            std::process::Command::new("cmd")
-                .raw_arg(format!("/D /S /C \"{cmd}\""))
-                .current_dir(project_dir)
-                .env("SAKKA_OUTPUT_DIR", &output_dir)
-                .status()
-        };
-        #[cfg(not(windows))]
-        let status = std::process::Command::new("sh")
-            .args(["-c", cmd])
-            .current_dir(project_dir)
-            .env("SAKKA_OUTPUT_DIR", &output_dir)
-            .status();
-        let status = status.with_context(|| format!("{} hook failed to start: {}", label, cmd))?;
-        if !status.success() {
-            anyhow::bail!("{} hook exited with {}: {}", label, status, cmd);
         }
     }
     Ok(())

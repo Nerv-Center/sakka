@@ -19,7 +19,7 @@ pub(crate) async fn recover(project: &Path, pool: &Pool) -> Result<(), ApiError>
 pub(crate) async fn acquire(project: &Path, pool: &Pool) -> Result<WriteGate, ApiError> {
     let gate = gate::exclusive(project)
         .await
-        .map_err(ApiError::internal_fault)?;
+        .map_err(|error| ApiError::internal_fault(format!("{error:#}")))?;
     let pool = pool.clone();
     // Transfer ownership before any compensating worker starts. Cancelling a
     // startup/read waiter cannot release the worker's independent file lock.
@@ -42,7 +42,7 @@ pub(crate) async fn read(
     loop {
         let gate = gate::shared(project)
             .await
-            .map_err(ApiError::internal_fault)?;
+            .map_err(|error| ApiError::internal_fault(format!("{error:#}")))?;
         if pending(gate.project()).await?.is_empty() {
             return Ok(gate);
         }

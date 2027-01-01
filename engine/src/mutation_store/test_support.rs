@@ -74,12 +74,15 @@ pub(crate) fn pending_journals(project: &Path) -> usize {
         .len()
 }
 
-pub(crate) fn leave_pending_settings(project: &std::path::Path, settings: &[u8]) {
+pub(crate) fn leave_pending_settings(project: &Path, settings: &[u8]) {
+    leave_pending_write(project, "sakka.toml", settings);
+}
+
+/// Changes the file `name` in `project` as a process does that ends before it commits.
+pub(crate) fn leave_pending_write(project: &Path, name: &str, bytes: &[u8]) {
     let id = uuid::Uuid::new_v4().to_string();
     let mut journal = super::journal::Journal::create(project, &id).unwrap();
-    journal
-        .write(std::path::Path::new("sakka.toml"), settings)
-        .unwrap();
+    journal.write(Path::new(name), bytes).unwrap();
 }
 
 pub(crate) async fn fail_file_commits(pool: &sakka_db::Pool) {

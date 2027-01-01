@@ -387,3 +387,185 @@ fn secrets_apply_to_named_backends() {
     assert_eq!(wasabi.access_key.as_deref(), Some("AKIA_TEST"));
     assert_eq!(wasabi.secret_key.as_deref(), Some("SECRET_TEST"));
 }
+
+/// Who can read `.secrets.toml` after [`SiteConfig::save`].
+#[cfg(unix)]
+mod secrets_file {
+    use super::*;
+    use std::fs::{self, Permissions};
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn project() -> (tempfile::TempDir, SiteConfig) {
+        let project = tempfile::tempdir().unwrap();
+        fs::write(
+            project.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        let mut config = SiteConfig::load(project.path()).unwrap();
+        config.git.token = Some("new-git-token".into());
+        (project, config)
+    }
+
+    fn mode(path: &Path) -> u32 {
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn a_new_secrets_file_is_readable_only_by_its_owner() {
+        let (project, config) = project();
+        config.save(project.path()).unwrap();
+        assert_eq!(mode(&project.path().join(".secrets.toml")), 0o600);
+    }
+
+    /// Changing the mode of the file in place is not enough: an account that
+    /// opened it before would read the secrets written after.
+    #[test]
+    fn a_save_closes_a_secrets_file_that_other_accounts_can_read() {
+        let (project, config) = project();
+        let path = project.path().join(".secrets.toml");
+        fs::write(&path, "[git]\ntoken = \"old-git-token\"\n").unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
+        let mut opened_before = fs::File::open(&path).unwrap();
+
+        config.save(project.path()).unwrap();
+
+        assert_eq!(mode(&path), 0o600);
+        let mut seen = String::new();
+        opened_before.read_to_string(&mut seen).unwrap();
+        assert!(!seen.contains("new-git-token"), "{seen}");
+        let saved = SiteConfig::load(project.path()).unwrap();
+        assert_eq!(saved.git.token.as_deref(), Some("new-git-token"));
+    }
+}
+
+/// An operator may have typed a secret into `sakka.toml`. The first save moves
+/// it, so it must not leave that file before the secrets file holds it.
+#[test]
+fn a_save_that_cannot_write_the_secrets_keeps_the_one_in_sakka_toml() {
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join("sakka.toml");
+    std::fs::write(
+        &path,
+        "title = \"Test\"\nbase_url = \"https://example.com\"\n[git]\ntoken = \"typed-token\"\n",
+    )
+    .unwrap();
+    let config = SiteConfig::load(project.path()).unwrap();
+    assert_eq!(config.git.token.as_deref(), Some("typed-token"));
+    // A file cannot take the place of a folder.
+    std::fs::create_dir(project.path().join(".secrets.toml")).unwrap();
+
+    assert!(config.save(project.path()).is_err());
+
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(kept.contains("typed-token"), "{kept}");
+}
+
+/// What [`SiteConfig::save`] does to `sakka.toml` itself.
+#[cfg(unix)]
+mod settings_file {
+    use super::*;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, lchown, symlink};
+    use std::path::PathBuf;
+
+    /// The account `nobody` on most systems. Only its number matters here.
+    const OTHER: u32 = 65534;
+
+    fn project() -> (tempfile::TempDir, PathBuf, SiteConfig) {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("sakka.toml");
+        fs::write(&path, "title = \"Old\"\nbase_url = \"\"\n").unwrap();
+        let mut config = SiteConfig::load(project.path()).unwrap();
+        config.title = "New".into();
+        (project, path, config)
+    }
+
+    #[test]
+    fn a_save_keeps_its_mode_and_owner() {
+        let (project, path, config) = project();
+        fs::set_permissions(&path, Permissions::from_mode(0o640)).unwrap();
+        // Only root can give a file away.
+        let root = fs::metadata(&path).unwrap().uid() == 0;
+        if root {
+            chown(&path, Some(OTHER), Some(OTHER)).unwrap();
+        }
+        let before = fs::metadata(&path).unwrap();
+
+        config.save(project.path()).unwrap();
+
+        let after = fs::metadata(&path).unwrap();
+        assert_eq!(
+            (after.ino(), after.uid(), after.mode() & 0o777),
+            (before.ino(), before.uid(), 0o640)
+        );
+        assert!(fs::read_to_string(&path).unwrap().contains("New"));
+    }
+
+    #[test]
+    fn a_save_follows_a_link_of_the_account_that_runs_it() {
+        let (project, path, config) = project();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let target = elsewhere.path().join("settings");
+        fs::rename(&path, &target).unwrap();
+        symlink(&target, &path).unwrap();
+
+        config.save(project.path()).unwrap();
+
+        assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+        assert!(fs::read_to_string(&target).unwrap().contains("New"));
+    }
+
+    /// A new token that was not shown yet would lock everyone out.
+    #[test]
+    fn a_save_that_cannot_write_the_settings_changes_no_secret() {
+        let (project, path, mut config) = project();
+        // Root can write to it all the same.
+        if fs::metadata(&path).unwrap().uid() == 0 {
+            return;
+        }
+        let secrets = project.path().join(".secrets.toml");
+        fs::write(&secrets, "api_token_hash = \"old\"\n").unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o444)).unwrap();
+        let before = fs::read_to_string(&path).unwrap();
+        for new in [Some("new".to_owned()), None] {
+            config.api_token_hash = new;
+            let error = config.save(project.path()).unwrap_err();
+            assert!(format!("{error:#}").contains("sakka.toml"), "{error:#}");
+            assert!(fs::read_to_string(&secrets).unwrap().contains("old"));
+            assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        }
+    }
+
+    /// Another account that can write to the folder can put a link in the place
+    /// of the file while root waits at a prompt.
+    #[test]
+    fn root_saves_nothing_if_another_account_made_a_link() {
+        let system = tempfile::tempdir().unwrap();
+        let existing = system.path().join("existing");
+        fs::write(&existing, b"system").unwrap();
+        for target in [existing.clone(), system.path().join("missing")] {
+            let (project, path, mut config) = project();
+            if fs::metadata(&path).unwrap().uid() != 0 {
+                return;
+            }
+            fs::set_permissions(project.path(), Permissions::from_mode(0o777)).unwrap();
+            let secrets = project.path().join(".secrets.toml");
+            fs::write(&secrets, "api_token_hash = \"old\"\n").unwrap();
+            config.api_token_hash = Some("new".into());
+            fs::remove_file(&path).unwrap();
+            symlink(&target, &path).unwrap();
+            lchown(&path, Some(OTHER), Some(OTHER)).unwrap();
+
+            let error = config.save(project.path()).unwrap_err();
+
+            assert!(format!("{error:#}").contains("sakka.toml"), "{error:#}");
+            assert!(format!("{error:#}").contains("it is a link"), "{error:#}");
+            // A new token that was not shown yet would lock everyone out.
+            assert!(fs::read_to_string(&secrets).unwrap().contains("old"));
+        }
+        assert_eq!(fs::read(&existing).unwrap(), b"system");
+        assert_eq!(fs::read_dir(system.path()).unwrap().count(), 1);
+    }
+}

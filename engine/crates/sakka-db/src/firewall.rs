@@ -18,7 +18,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use std::time::Duration;
 
-    let db_path = project_dir.join("firewall.sqlite");
+    let db_path = crate::database_files::create(project_dir, crate::database_files::FIREWALL)?;
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(true)
@@ -29,7 +29,8 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
         .max_connections(4)
         .min_connections(1)
         .connect_with(options)
-        .await?;
+        .await
+        .with_context(|| format!("Failed to open {}", db_path.display()))?;
 
     sqlx::query("PRAGMA journal_mode=WAL")
         .execute(&pool)

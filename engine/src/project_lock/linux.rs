@@ -5,6 +5,7 @@
     reason = "reads and writes extended attributes with the f*xattr calls in libc"
 )]
 
+use crate::project_lock::Access;
 use anyhow::{Result, ensure};
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
@@ -210,9 +211,15 @@ fn inherited_acl(mut bytes: Vec<u8>, mode: u32) -> Result<(Vec<u8>, u32)> {
     Ok((bytes, effective))
 }
 
-fn apply_metadata(file: &File, destination: &Path, parent: &Path, directory: bool) -> Result<()> {
+fn apply_metadata(
+    file: &File,
+    destination: &Path,
+    parent: &Path,
+    directory: bool,
+    access: Access,
+) -> Result<()> {
     let current = file.metadata()?;
-    let (uid, gid, mode, expected) =
+    let (uid, gid, mut mode, mut expected) =
         if let Some(existing) = crate::project_lock::ordinary(destination)? {
             ensure!(
                 existing.is_dir() == directory,
@@ -262,6 +269,10 @@ fn apply_metadata(file: &File, destination: &Path, parent: &Path, directory: boo
             expected.sort_by(|a, b| a.0.cmp(&b.0));
             (current.uid(), gid, mode, expected)
         };
+    if access == Access::OwnerOnly {
+        mode = 0o600;
+        expected.retain(|(name, _)| name.as_bytes() != b"system.posix_acl_access");
+    }
     if (current.uid(), current.gid()) != (uid, gid) {
         fchown(file, Some(uid), Some(gid))?;
     }
@@ -276,11 +287,11 @@ fn apply_metadata(file: &File, destination: &Path, parent: &Path, directory: boo
     Ok(())
 }
 
-pub(crate) fn finish_file(file: &File, destination: &Path) -> Result<()> {
+pub(crate) fn finish_file(file: &File, destination: &Path, access: Access) -> Result<()> {
     let parent = destination
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Staged destination has no parent directory"))?;
-    apply_metadata(file, destination, parent, false)
+    apply_metadata(file, destination, parent, false, access)
 }
 
 pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -> Result<()> {
@@ -305,11 +316,11 @@ pub(crate) fn prepare_tree(source: &Path, destination: &Path, prepared: &Path) -
         };
         if metadata.is_dir() {
             fs::create_dir(&stage)?;
-            apply_metadata(&File::open(&stage)?, &target, parent, true)?;
+            apply_metadata(&File::open(&stage)?, &target, parent, true, Access::Kept)?;
         } else {
             let file = stage_file(&stage, &target)?;
             fs::copy(entry.path(), &stage)?;
-            apply_metadata(&file, &target, parent, false)?;
+            apply_metadata(&file, &target, parent, false, Access::Kept)?;
         }
     }
     Ok(())

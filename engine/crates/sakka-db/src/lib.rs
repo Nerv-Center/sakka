@@ -87,6 +87,7 @@ pub mod category_deletions;
 pub mod content_authority;
 pub mod content_dependencies;
 pub mod content_references;
+pub mod database_files;
 pub mod destinations;
 pub mod filesystem_mutations;
 pub mod firewall;
@@ -175,10 +176,6 @@ pub type Row = sqlx::sqlite::SqliteRow;
 #[cfg(feature = "postgres")]
 pub type Row = sqlx::postgres::PgRow;
 
-/// File name of the SQLite content database inside the project directory.
-#[cfg(feature = "sqlite")]
-const DATABASE_FILE: &str = "sakka.sqlite";
-
 /// Initialise the main content database.
 pub async fn init(project_dir: &Path) -> Result<Pool> {
     Ok(init_with_upgrade_report(project_dir).await?.0)
@@ -190,7 +187,8 @@ pub async fn init_with_upgrade_report(
 ) -> Result<(Pool, post_documents::UpgradeReport)> {
     #[cfg(feature = "sqlite")]
     {
-        let db_path = project_dir.join(DATABASE_FILE);
+        use anyhow::Context;
+        let db_path = database_files::create(project_dir, database_files::CONTENT)?;
         let options = SqliteConnectOptions::new()
             .filename(&db_path)
             .create_if_missing(true)
@@ -207,7 +205,8 @@ pub async fn init_with_upgrade_report(
             .max_connections(8)
             .min_connections(1)
             .connect_with(options)
-            .await?;
+            .await
+            .with_context(|| format!("Failed to open {}", db_path.display()))?;
 
         sqlx::query("PRAGMA journal_mode=WAL")
             .execute(&pool)
@@ -265,7 +264,7 @@ pub(crate) async fn upgrade_data(pool: &Pool) -> Result<post_documents::UpgradeR
 pub fn disk_bytes(project_dir: &Path) -> Option<u64> {
     #[cfg(feature = "sqlite")]
     {
-        let database = project_dir.join(DATABASE_FILE);
+        let database = project_dir.join(database_files::CONTENT);
         let mut total = std::fs::metadata(&database).ok()?.len();
         for suffix in ["-wal", "-shm"] {
             let mut companion = database.clone().into_os_string();
