@@ -50,6 +50,1761 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.30 - 2027-01-01
+#### Features
+- (**api**) page visible log entries across four sources - (20fbf13) - 0xdev
+- (**api**) read and edit media alt text, caption and focal point - (68b9c4b) - 0xdev
+- (**api**) say which backends are loaded and guard migrations - (83b20a5) - 0xdev
+- (**api**) list media backends waiting for a restart - (32698b4) - 0xdev
+- (**api**) name the default backend in the media backend list - (b18c7e6) - 0xdev
+- (**api**) recheck the route's authority inside the write it commits - (bccc537) - 0xdev
+- (**auth**) apply the network policy to every authenticated request - (4bf17df) - 0xdev
+- (**auth**) mint API tokens through the admission module - (d80a61e) - 0xdev
+- (**auth**) admit accounts through the admission module - (df1a061) - 0xdev
+- (**auth**) admit sessions through one checked insert - (a6b1ebe) - 0xdev
+- (**backend**) report upload usage and set per-account allowances - (1dc8302) - 0xdev
+- (**backend**) refuse uploads over the upload limits - (d454a59) - 0xdev
+- (**baitai**) act on a hub job only while the hub runs it - (5587f90) - 0xdev
+- (**baitai**) mint media capabilities per claim - (1f013b1) - 0xdev
+- (**baitai**) act on a job only through a live claim - (e2939d6) - 0xdev
+- (**baitai**) admit every job under a rechecked authority - (222a0e1) - 0xdev
+- (**ci**) fetch locked dependencies once per workflow - (27c3789) - 0xdev
+- (**ci**) prepare locked Cargo sources for offline build jobs - (38f1d9f) - 0xdev
+- (**ci**) let a test run take a share of the CPUs as workers - (17e9ea6) - 0xdev
+- (**ci**) run the binaries' unit tests in module groups - (99fb51c) - 0xdev
+- (**content**) fall back to library alt text and apply focal points - (a6fc7d7) - 0xdev
+- (**db**) page and filter administrative logs by time and key - (6e4acc1) - 0xdev
+- (**db**) refuse narrowing a kind while files carry several of its tags - (39c7929) - 0xdev
+- (**db**) fall back to English tag and kind names - (38876a6) - 0xdev
+- (**db**) tag list reads, and writes only through Authorized - (3488347) - 0xdev
+- (**db**) tag list ownership, offers, Rating and media tags - (7d9e621) - 0xdev
+- (**db**) edit kinds and tags, merge and delete tags - (378ff00) - 0xdev
+- (**db**) store Ribotag vocabularies in sakka's tables - (b3f9572) - 0xdev
+- (**db**) tag list tables - (3c4f977) - 0xdev
+- (**db**) enforce upload cap and allowance when reserving an upload - (30cfafd) - 0xdev
+- (**db**) store per-account upload allowances - (6c5e2d4) - 0xdev
+- (**db**) keep a record of every job a remote hub runs - (2063130) - 0xdev
+- (**db**) record second factors and invitation issuers - (daf02f7) - 0xdev
+- (**editor**) read the decorative argument of media calls - (d1dc0c3) - 0xdev
+- (**engine**) count the posts and drafts a category delete moves - (af4c81e) - 0xdev
+- (**engine**) make the private files of a space public with the space - (8e8ebc1) - 0xdev
+- (**engine**) add `sakka setup totp USERNAME` - (65866c3) - 0xdev
+- (**engine**) remove a file only while it holds the checked text - (38125cb) - 0xdev
+- (**engine**) tell whose text the file of a withdrawn post holds - (562265d) - 0xdev
+- (**engine**) remove a file only while it holds the checked text - (3f13899) - 0xdev
+- (**engine**) tell whose text the file of a withdrawn post holds - (d6d1d7e) - 0xdev
+- (**engine**) store a save only while the post is what it expects - (1a82e61) - 0xdev
+- (**engine**) end a category delete batch after 500 ms - (c367328) - 0xdev
+- (**engine**) let a blocked publish time be confirmed - (8791eaf) - 0xdev
+- (**engine**) stop, resume or keep a category delete - (de51e6d) - 0xdev
+- (**engine**) say when a post can be changed only in part - (65f4e7f) - 0xdev
+- (**engine**) list blocked posts of others for administrators - (442d726) - 0xdev
+- (**engine**) filter and count posts with a blocked schedule - (c496ce8) - 0xdev
+- (**engine**) tell when the schedule of a post is blocked - (5c9a9d8) - 0xdev
+- (**engine**) let pages play videos from the S3 storages - (5f41d4f) - 0xdev
+- (**engine**) finish large category deletes in the background - (e30a71b) - 0xdev
+- (**engine**) require fresh sign-in after account access changes - (1edfd43) - 0xdev
+- (**engine**) persist account access and revoke personal credentials - (2b92b55) - 0xdev
+- (**engine**) answer a large category delete once its first batch is done - (c5ff7d8) - 0xdev
+- (**engine**) move a category's posts one bounded batch at a time - (3d07f66) - 0xdev
+- (**engine**) carry category records in bounded batches - (cc33f5e) - 0xdev
+- (**engine**) store category deletes as jobs - (6e832f9) - 0xdev
+- (**engine**) leave the files' own tags out of their tag options - (861205f) - 0xdev
+- (**engine**) change a tag's aliases and implications in one update - (6bccc7d) - 0xdev
+- (**engine**) tag list pages and the list editor - (8832870) - 0xdev
+- (**engine**) read and edit a media file's tags - (ca82e57) - 0xdev
+- (**engine**) mark the spaces count field as optional in the editor catalog - (b29bd70) - 0xdev
+- (**engine**) move home.sections into the home Portal at startup - (c80ce5c) - 0xdev
+- (**engine**) build the home from the published home Portal - (509cc40) - 0xdev
+- (**engine**) draw social cards in the confined worker - (2f6a57b) - 0xdev
+- (**engine**) make WebP variants in the confined worker - (b47f34e) - 0xdev
+- (**engine**) clean uploaded images in the confined worker - (541dc17) - 0xdev
+- (**engine**) add raster upload and social card worker pools - (ffd976e) - 0xdev
+- (**engine**) clean images and draw social cards in the worker - (c5deb1d) - 0xdev
+- (**engine**) add raster request frames to the worker protocol - (d4e6b55) - 0xdev
+- (**firewall**) share one firewall decision behind a writer lock - (acb692b) - 0xdev
+- (**media**) report free space on local backends - (f3d95a6) - 0xdev
+- (**og**) crop social card covers around the focal point - (a57aba6) - 0xdev
+- (**sakka**) record media.move for each file a bulk move moves - (69be046) - 0xdev
+- (**sakka-content**) render the home head from an engine template - (3034b8d) - 0xdev
+- (**sakka-content**) render the home Portal as a section page - (4c6329d) - 0xdev
+- (**sakka-content**) add the home Portal draft and legacy conversion - (5ecbd36) - 0xdev
+- (**sakka-content**) accept em as a section scroll distance - (e011e3f) - 0xdev
+- (**sakka-content**) let a spaces section list every public space - (ca7d6ca) - 0xdev
+- (**sakka-db**) store alt text, caption and focal point per media item - (1b48c9c) - 0xdev
+- (**sakka-db**) convert the legacy home setting without writing - (98f3dd0) - 0xdev
+- (**sakka-db**) publish the home Portal through the publication queue - (be9ece7) - 0xdev
+- (**sakka-db**) add the home Portal table and publication kind - (d4d2b09) - 0xdev
+- (**scripts**) require a local release check for every push of main - (dd4f9f1) - 0xdev
+- (**themes**) position cover-fitted images at their focal point - (9c61dbb) - 0xdev
+- (**web**) name the drafts a category delete moves to General - (ac29d13) - 0xdev
+- (**web**) load and navigate Logs pages from the server - (39e2c15) - 0xdev
+- (**web**) ask about private files when a space stops being private - (f428341) - 0xdev
+- (**web**) say whenever a schedule has older text than the draft - (f4fe96e) - 0xdev
+- (**web**) show a category delete's progress on its row - (58ba460) - 0xdev
+- (**web**) publish and schedule hidden wiki pages and notes - (671e45e) - 0xdev
+- (**web**) draw post status labels without a dot and Published as text - (121e109) - 0xdev
+- (**web**) show a blocked schedule in the Markdown editor - (44a0597) - 0xdev
+- (**web**) show, filter and count posts with a blocked schedule - (919d38b) - 0xdev
+- (**web**) warn when files go to S3 storage - (790d9f0) - 0xdev
+- (**web**) name the account on its own line in access dialogs - (28e68d1) - 0xdev
+- (**web**) disable and re-enable accounts from Users - (aabfa96) - 0xdev
+- (**web**) choose upload storage and handle stale selections - (c56c06d) - 0xdev
+- (**web**) tags tab in media details - (1d6ffb7) - 0xdev
+- (**web**) tag list pages and the list editor - (d2c04b3) - 0xdev
+- (**web**) kind colours from the mood-web colour engine - (5147012) - 0xdev
+- (**web**) copy library alt text on insert and mark images decorative - (f872ae4) - 0xdev
+- (**web**) show media details in the space media view - (7d45d69) - 0xdev
+- (**web**) edit alt text, caption and focal point in media details - (b012f82) - 0xdev
+- (**web**) offer Try again when the sign-in check fails - (ac6ca7f) - 0xdev
+- (**web**) record why the signed-in user check gave no answer - (426770e) - 0xdev
+- (**web**) mark backends waiting for a restart in the migration pickers - (59fda60) - 0xdev
+- (**web**) mark media backends waiting for a restart - (8c129a8) - 0xdev
+- (**web**) edit the home Portal with drafts in the document workspace - (5fb00c2) - 0xdev
+- (**web**) fold the admin rail and tabs into one menu on phones - (4cba041) - 0xdev
+- (**web**) list pages in the shared table with tabs - (43af7c0) - 0xdev
+- (**web**) list spaces in the shared table - (e7e2602) - 0xdev
+- (**web**) let useLocationFilter show display names for its options - (0e40fcb) - 0xdev
+- (**web**) lay out the new remote and new backend forms as settings rows - (65d4fbe) - 0xdev
+- (**web**) lay out the remote and storage forms as settings rows - (3bc04a7) - 0xdev
+- (**web**) add a row menu built on the mood-web menu button - (b69ea47) - 0xdev
+- (**web**) add a date filter select with a keyboard-reachable custom range - (97dfb74) - 0xdev
+- (**web**) add a shared TabBar and use it on Encoding and Firewall - (390245e) - 0xdev
+- (**web**) ship the licences of bundled third-party code - (846baa2) - 0xdev
+- (**web**) show upload usage and refusals in the media browser - (e265658) - 0xdev
+- (**web**) show upload usage in the /write image dialog - (16f80a0) - 0xdev
+- (**web**) report upload limits through the editor host - (db1a5e1) - 0xdev
+- (**web**) show upload usage in the media library and storage widget - (26620e1) - 0xdev
+- (**web**) show upload usage and set allowances on the users page - (2b83bfe) - 0xdev
+- (**web**) add upload limit settings - (df2b962) - 0xdev
+- ask before making a space private that has files on S3 - (4644141) - 0xdev
+- expose account access controls to administrators - (6a2510f) - 0xdev
+- let operators choose the default upload destination - (57d6d36) - 0xdev
+- carry the published home Portal in settings exports - (4253a1d) - 0xdev
+- replace the home sections API with the home Portal editor - (4627dd9) - 0xdev
+- show an invalid publish time as its own post state - (75d439d) - 0xdev
+- run the Vite dev server in the container - (5ce406c) - 0xdev
+- add just web recipes for container installs - (4a55838) - 0xdev
+- run web/ pnpm commands in a podman container - (d4f131a) - 0xdev
+#### Bug Fixes
+- (**api**) answer a NUL character with 400 on PostgreSQL - (5a929da) - 0xdev
+- (**api**) refuse moving posts into a category the site leaves out - (dd139d5) - 0xdev
+- (**api**) answer a wrong name with the reason, not a server error - (5ff0a03) - 0xdev
+- (**api**) count every wrong secret in the shared budget - (e891b1a) - 0xdev
+- (**api**) take a post cover from the media library only - (c7c010d) - 0xdev
+- (**api**) limit share links to 30 days - (d5fe5c9) - 0xdev
+- (**api**) end the job event stream when access ends - (9998e91) - 0xdev
+- (**api**) take theme exports as POST - (1b8879f) - 0xdev
+- (**api**) recheck the operator when a theme export writes its row - (e61e938) - 0xdev
+- (**api**) keep content reads from advancing the publication clock - (27d67ed) - 0xdev
+- (**api**) keep the investigation issue time at or after its check - (522246f) - 0xdev
+- (**api**) include the caller in the space member list - (e3e60ea) - 0xdev
+- (**api**) restart the relay backoff after a stream that stayed open - (a0c33d6) - 0xdev
+- (**api**) decide access from the index row when a source won't parse - (7d15e32) - 0xdev
+- (**api**) filter audit, destinations, remixes and themes by reach - (8f32130) - 0xdev
+- (**api**) answer a hidden post like a missing one - (d699dfa) - 0xdev
+- (**api**) answer a hidden space like a missing one on every route - (b03a00b) - 0xdev
+- (**api**) recheck the space rule in private trash and post access writes - (da1b645) - 0xdev
+- (**api**) recheck media moves and migrations where they commit - (fb440b7) - 0xdev
+- (**api**) keep previews and canary checks from writing - (b174adc) - 0xdev
+- (**api**) recheck authority before ending, building and pushing - (327a144) - 0xdev
+- (**api**) end statements in job attack tests for clippy 1.100 - (542a238) - 0xdev
+- (**api**) reconnect when the hub event stream goes silent - (8766fff) - 0xdev
+- (**api**) give up on a hub event stream that never answers - (ccfc997) - 0xdev
+- (**auth**) store the signature counter of a passkey - (9604da0) - 0xdev
+- (**backend**) check source access before answering for a baitai job - (5330e61) - 0xdev
+- (**backend**) refuse a publish time that is not a time - (37f8c4e) - 0xdev
+- (**backend**) filter posts not yet due in the destination query - (9d39e93) - 0xdev
+- (**backend**) act on hub job capabilities only with the current claim - (e74157a) - 0xdev
+- (**backend**) name the unit in the default allowance minimum error - (7f126d8) - 0xdev
+- (**backend**) refuse a default allowance below 1 MB - (290add0) - 0xdev
+- (**backend**) show the site's upload totals only to admins - (31f4775) - 0xdev
+- (**backend**) round the used figure down in upload refusals - (925dd2d) - 0xdev
+- (**backend**) check the floor before reading a migration source - (280cfce) - 0xdev
+- (**backend**) read upload limits when the first new file needs them - (a9ef374) - 0xdev
+- (**backend**) stop the record delete test racing the builder - (9168865) - 0xdev
+- (**baitai**) give up on a byte transfer that never finishes - (a5ddf9f) - 0xdev
+- (**baitai**) give up on job-plane calls that never answer - (1cc8c0a) - 0xdev
+- (**builder**) draw only covers anonymous readers can open - (c398f84) - 0xdev
+- (**builder**) draw a card whose stored warning entry is refused - (e56ffbe) - 0xdev
+- (**builder**) harden the social card store against links - (57c1729) - 0xdev
+- (**builder**) keep social cards across builds - (a2b4d5e) - 0xdev
+- (**ci**) copy each step before the local release check changes it - (db4068f) - 0xdev
+- (**ci**) size the PostgreSQL test database for eight fixtures - (6364d13) - 0xdev
+- (**ci**) require only the space a release check run adds - (bbea19f) - 0xdev
+- (**content**) leave characters XML forbids out of feeds - (4ecca3d) - 0xdev
+- (**content**) keep what a post draws inside the post - (cf8f255) - 0xdev
+- (**content**) refuse a secrets file that cannot be read - (3d856a2) - 0xdev
+- (**content**) JSON-encode the BlogPosting structured data - (673e778) - 0xdev
+- (**content**) write the site language into <html lang> - (513cdb8) - 0xdev
+- (**content**) draw transparent social card covers over the theme - (b19c486) - 0xdev
+- (**content**) keep social card text readable on any theme - (cfde5bd) - 0xdev
+- (**db**) lock a publication's space before the rows it changes - (6113e55) - 0xdev
+- (**db**) skip accounts in use when expired sessions are removed - (7ba3801) - 0xdev
+- (**db**) move an already allowed address off the blocklist - (36f5cef) - 0xdev
+- (**db**) record failed and canceled encoding job end times - (916f817) - 0xdev
+- (**db**) take the publication queue before an invitation changes its space - (c182f2e) - 0xdev
+- (**db**) list the drafts that use a file without locking their spaces - (f661557) - 0xdev
+- (**db**) let a git remote be deleted while a file is moved - (bbf0e64) - 0xdev
+- (**db**) lock the space before a tag list offered to it - (2897bdf) - 0xdev
+- (**db**) settle the replaced schedule when a post is published - (ee8b0be) - 0xdev
+- (**db**) name the schedule version in the refusal of a bad one - (a0dd8c0) - 0xdev
+- (**db**) end the schedule of a post that has been published - (f2ef0a8) - 0xdev
+- (**db**) refuse a publish time while the post is being published - (14174dd) - 0xdev
+- (**db**) hand over every list another space uses on space delete - (65d1914) - 0xdev
+- (**db**) let a restore write tag list ids - (73a6231) - 0xdev
+- (**db**) keep in-memory test databases on their one connection - (352ad00) - 0xdev
+- (**db**) match the content parser's time grammar in SQL - (d6011c6) - 0xdev
+- (**db**) list and count posts by the shared publication rule - (ab108ed) - 0xdev
+- (**db**) compare publication times in any offset without failing - (636df63) - 0xdev
+- (**db**) keep characters outside ASCII in SQLite statements - (6fce811) - 0xdev
+- (**db**) lock an upload's owner and requester lowest id first - (57acf35) - 0xdev
+- (**db**) lock the audited account first in media claim transactions - (da78d77) - 0xdev
+- (**db**) queue audit::log behind other writers - (0696415) - 0xdev
+- (**db**) lock a token's owner before deleting the token - (754230e) - 0xdev
+- (**db**) hide managed documents from callers who are not their owner - (318d7a1) - 0xdev
+- (**db**) narrow submit keys issued before the upgrade to their owner - (17930f4) - 0xdev
+- (**db**) keep posts and clear their author when an account is deleted - (de3e866) - 0xdev
+- (**db**) escape the backslash in the job space backfill pattern - (f6314d6) - 0xdev
+- (**deploy**) check that the Sakka network is isolated - (e605b66) - 0xdev
+- (**deploy**) say where the instance token works - (5fd1d30) - 0xdev
+- (**deploy**) keep the instance token out of the system journal - (8db6e2c) - 0xdev
+- (**deploy**) check Sakka's network before changing the server - (d3254a2) - 0xdev
+- (**deploy**) give Sakka the visitor's address behind Caddy - (3808b91) - 0xdev
+- (**deps**) update git2 to 0.22.0 for RUSTSEC-2026-0706 - (d57be7f) - 0xdev
+- (**deps**) update ammonia to 4.1.11 for RUSTSEC-2026-0716 - (5f9ff7f) - 0xdev
+- (**deps**) update git2 to 0.22.0 for RUSTSEC-2026-0706 - (8a42bea) - 0xdev
+- (**deps**) move the cargo-cyclonedx tool lockfile off yanked serde - (76dbf29) - 0xdev
+- (**deps**) move the cargo-vet tool lockfile off yanked serde 1.0.229 - (c6cfb48) - 0xdev
+- (**deps**) update serde_json to 1.0.157 - (8d0a6d6) - 0xdev
+- (**deps**) update pin-project-lite to 0.2.19, the only unyanked release - (ea0400b) - 0xdev
+- (**deps**) update ws and minimatch for four npm advisories - (5559816) - 0xdev
+- (**deps**) update cross-spawn and glob for two npm advisories - (5e99cbd) - 0xdev
+- (**deps**) update cookie to 0.18.3 for RUSTSEC-2026-0594 - (fc2e98b) - 0xdev
+- (**engine**) keep public pages open when a moved post was never public - (0453d14) - 0xdev
+- (**engine**) export the category deletion count type to tests only - (0949be8) - 0xdev
+- (**engine**) find scheduled posts behind a linked content folder - (a535c70) - 0xdev
+- (**engine**) bound a log list by the newest event its reader may see - (c0a1a3e) - 0xdev
+- (**engine**) refuse a NUL character in log searches and cursors - (3567c8f) - 0xdev
+- (**engine**) limit how long the logs wait for the encoding hub - (82f161a) - 0xdev
+- (**engine**) run local video tools unasked only where they can be confined - (bd4d8f5) - 0xdev
+- (**engine**) return saved settings without rejoining the write queue - (e46fb87) - 0xdev
+- (**engine**) keep idle schedule checks off the write lock - (7b8381a) - 0xdev
+- (**engine**) reset job progress when a worker starts an attempt - (c8d1215) - 0xdev
+- (**engine**) require host opt-in for unsandboxed video tools - (aca2e57) - 0xdev
+- (**engine**) read extended attributes on overlayfs - (2c5ce89) - 0xdev
+- (**engine**) see publish times that were changed in the file - (0d88d15) - 0xdev
+- (**engine**) show every post once its publish time has passed - (706e09a) - 0xdev
+- (**engine**) build the site when a wiki page or note is due - (0194684) - 0xdev
+- (**engine**) write file counts in media errors as words - (d98a418) - 0xdev
+- (**engine**) repeat builds that fail before they render - (5494aba) - 0xdev
+- (**engine**) request no extra build for a refusal while one runs - (b025388) - 0xdev
+- (**engine**) repeat every build that could not start - (3d4a6b1) - 0xdev
+- (**engine**) clear partial copies before the next build starts - (b343f54) - 0xdev
+- (**engine**) build waiting publications after a build that could not start - (50122e8) - 0xdev
+- (**engine**) hold only the names of files the caller may move - (36d2a0f) - 0xdev
+- (**engine**) request a build when a category delete waits for one - (3594718) - 0xdev
+- (**engine**) keep a withdrawn post off the site on a category delete - (3535aaa) - 0xdev
+- (**engine**) report a failed authenticator lookup at passkey sign-in - (0aae12f) - 0xdev
+- (**engine**) end `sakka setup totp` on Ctrl+C in a container - (e1260ee) - 0xdev
+- (**engine**) treat API tokens alike without an instance token - (ad3ead7) - 0xdev
+- (**engine**) warn when trusted_proxies has only unusable entries - (d4a2a16) - 0xdev
+- (**engine**) keep admin settings from accounts on a development server - (b6dfaaa) - 0xdev
+- (**engine**) open a development server only at a loopback name - (656508e) - 0xdev
+- (**engine**) say what to do while a post is being published - (611df2b) - 0xdev
+- (**engine**) build what a due post waits for - (e9696f6) - 0xdev
+- (**engine**) tell when too many posts wait to be published - (c181d7a) - 0xdev
+- (**engine**) keep a withdrawn post hidden after an edit of its file - (95c8f6e) - 0xdev
+- (**engine**) restore a withdrawn post from the Trash as a draft - (49cf330) - 0xdev
+- (**engine**) replace the public file of a withdrawn post in any place - (dc4edfa) - 0xdev
+- (**engine**) keep a withdrawn post hidden when it is moved - (fcc2abb) - 0xdev
+- (**engine**) show a withdrawn post as the draft that it is - (c012ce7) - 0xdev
+- (**engine**) request the build that a refused action waits for - (f7b78cf) - 0xdev
+- (**engine**) refuse every edit of a withdrawn post by its file - (19e174c) - 0xdev
+- (**engine**) set up TOTP on a site with a colon in its title - (b06b16b) - 0xdev
+- (**engine**) warn when a public site names no trusted proxy - (609f2bc) - 0xdev
+- (**engine**) keep unpublished themes from signed-in accounts - (7574f8f) - 0xdev
+- (**engine**) never treat a proxied request as local - (28fc47f) - 0xdev
+- (**engine**) give every migration failure a plain reason - (6613316) - 0xdev
+- (**engine**) refuse a passed time in a block editor schedule - (2bf39a8) - 0xdev
+- (**engine**) keep a rename and a publication of the same file apart - (6594d05) - 0xdev
+- (**engine**) read forwarded headers that are not valid text - (035a2a9) - 0xdev
+- (**engine**) save the text of a post whose first publication failed - (ef04efb) - 0xdev
+- (**engine**) save only the text while a post is being published - (29f3946) - 0xdev
+- (**engine**) request the build that a refused edit waits for - (adc36dd) - 0xdev
+- (**engine**) keep a withdrawn post off the site after a failed build - (8a82e76) - 0xdev
+- (**engine**) say why a file was not migrated in plain words - (4b444f2) - 0xdev
+- (**engine**) refuse a quick edit while a post is being published - (7035ce3) - 0xdev
+- (**engine**) publish from the list no wider than the list shows - (6ec7d88) - 0xdev
+- (**engine**) widen the visibility of a draft only when asked to - (7a2a24d) - 0xdev
+- (**engine**) store nothing but text while a post is being published - (1919580) - 0xdev
+- (**engine**) name the blocked time when a blocked post is saved - (697ce7b) - 0xdev
+- (**engine**) name the state its sender knows when text is saved - (9d32fa6) - 0xdev
+- (**engine**) publish a withdrawn post only as visible as its editor said - (3dfc4af) - 0xdev
+- (**engine**) read the rest of a request that was refused early - (104a124) - 0xdev
+- (**engine**) tell a save that somebody else saved the record meanwhile - (ea5dcbd) - 0xdev
+- (**engine**) compare a save with the state that reading the post tells - (a2d32d0) - 0xdev
+- (**engine**) name the block in the state that a save stored - (c7ae608) - 0xdev
+- (**engine**) name who set the time of a post that is in the trash - (44207ba) - 0xdev
+- (**engine**) keep a block when the restore makes the post a draft - (d7febb9) - 0xdev
+- (**engine**) name the author of a waiting post at the upgrade - (274375a) - 0xdev
+- (**engine**) refuse to schedule a post for text that is no time - (ffa4985) - 0xdev
+- (**engine**) keep a schedule when its account loses no access - (1b78e27) - 0xdev
+- (**engine**) let CLI commands wait for a running project write - (2f4962b) - 0xdev
+- (**engine**) keep an ordinary draft private through the trash - (57d4105) - 0xdev
+- (**engine**) record who made the time of a post count - (2331bc4) - 0xdev
+- (**engine**) refuse to schedule a post for a time that has passed - (212ebfd) - 0xdev
+- (**engine**) refuse to schedule a post that stays a draft - (345b7d1) - 0xdev
+- (**engine**) block schedules of owners without access on upgrade - (e723f66) - 0xdev
+- (**engine**) block a moved post with the account that set its time - (bcd9137) - 0xdev
+- (**engine**) block a schedule when the account that set it loses access - (970c21e) - 0xdev
+- (**engine**) refuse a time change the post list cannot make - (ba3e9dc) - 0xdev
+- (**engine**) give a public upload another name than a deleted one - (dea16a8) - 0xdev
+- (**engine**) keep a public upload public when it is tried again - (87139a6) - 0xdev
+- (**engine**) list the links to a blocked page its administrator opens - (97d5dae) - 0xdev
+- (**engine**) refuse a new time for a blocked post outside its editor - (9f37da5) - 0xdev
+- (**engine**) keep a blocked post that an administrator makes a draft - (754e5a0) - 0xdev
+- (**engine**) let work on stored files answer after 30 seconds - (fce8d1d) - 0xdev
+- (**engine**) load pictures from storages with an http address - (49ee8f0) - 0xdev
+- (**engine**) say plainly what to do after a failed upload - (9056389) - 0xdev
+- (**engine**) give an upload a name nobody else has used - (d391664) - 0xdev
+- (**engine**) build the post choices of a portal again - (1705784) - 0xdev
+- (**engine**) delete the old versions before a new file gets its own - (38306c0) - 0xdev
+- (**engine**) replace a version that an earlier file left behind - (2a3275b) - 0xdev
+- (**engine**) put a refused batch back without waiting for each file - (89c6528) - 0xdev
+- (**engine**) skip only the files of a storage that stopped - (98fc5ae) - 0xdev
+- (**engine**) say which files of a batch were not tried - (d2ecd7d) - 0xdev
+- (**engine**) keep files with only versions left over publishable - (9b78096) - 0xdev
+- (**engine**) move a file without a version answered with 403 - (98f9690) - 0xdev
+- (**engine**) stop a batch when its storage no longer answers - (9d6aa59) - 0xdev
+- (**engine**) let the time for an S3 request grow with the file - (c469d5f) - 0xdev
+- (**engine**) keep the source when a version of it cannot be read - (d16b0f0) - 0xdev
+- (**engine**) keep private blocked posts from administrators - (210c1bf) - 0xdev
+- (**engine**) limit what administrators change in a blocked post - (30b636a) - 0xdev
+- (**engine**) free a file when an investigation read ends early - (2fb526f) - 0xdev
+- (**engine**) keep a file readable when its variant gets no answer - (484b6fd) - 0xdev
+- (**engine**) give large files on S3 five minutes - (0f3e95c) - 0xdev
+- (**engine**) end S3 requests that get no answer - (a04bb92) - 0xdev
+- (**engine**) build the reader's post lookup only for the tests - (5c46e92) - 0xdev
+- (**engine**) let administrators open the blocked posts in their list - (365cb13) - 0xdev
+- (**engine**) name the draft in the commit of a post that stays blocked - (ab09f30) - 0xdev
+- (**engine**) end the block when a person makes the post a draft - (6b1b59d) - 0xdev
+- (**engine**) keep the time of an editor post when its draft is turned off - (26e08f5) - 0xdev
+- (**engine**) record the publication of a blocked post - (6ae1c99) - 0xdev
+- (**engine**) leave drafts out when an author loses access - (4d46139) - 0xdev
+- (**engine**) keep a blocked post blocked until its time has passed - (1d9bc85) - 0xdev
+- (**engine**) keep the stored time when a draft is scheduled for it - (5714916) - 0xdev
+- (**engine**) tell only the author that a schedule is blocked - (065ce11) - 0xdev
+- (**engine**) answer broken and oversized uploads as client errors - (e346f09) - 0xdev
+- (**engine**) build the single address range without vec! - (2626670) - 0xdev
+- (**engine**) keep the time of a post its schedule did not publish - (c87e92d) - 0xdev
+- (**engine**) never delete a source the destination already had - (cf8c331) - 0xdev
+- (**engine**) keep a file readable when noting a leftover copy fails - (e19a26a) - 0xdev
+- (**engine**) name the files a move could not put back in the log - (975662f) - 0xdev
+- (**engine**) let a storage move go on when its copy is already there - (4776198) - 0xdev
+- (**engine**) keep a local file readable when its move is refused - (3eb9be1) - 0xdev
+- (**engine**) keep a file readable after a database error before a write - (fc9cdc0) - 0xdev
+- (**engine**) leave no record of a storage copy that was deleted - (294b20a) - 0xdev
+- (**engine**) keep a file public when it is renamed after a storage move - (dd65351) - 0xdev
+- (**engine**) keep a file public when it is moved between storages - (dfacf44) - 0xdev
+- (**engine**) put a bulk move's files back after a database error - (3c0a94b) - 0xdev
+- (**engine**) refuse a media move to a name S3 cannot read back - (d07c36b) - 0xdev
+- (**engine**) remember a source copy that a storage move left behind - (6080403) - 0xdev
+- (**engine**) let an S3 move that wrote nothing be tried again - (0ff0851) - 0xdev
+- (**engine**) free the original when an S3 move is not recorded - (340a55d) - 0xdev
+- (**engine**) keep a file readable when its storage move fails - (b939956) - 0xdev
+- (**engine**) save page drafts without the publication queue - (b8e89b0) - 0xdev
+- (**engine**) keep a file readable when its name is uploaded again - (9c12e7c) - 0xdev
+- (**engine**) keep the site open when a blocked post leaves it - (fbc8aa9) - 0xdev
+- (**engine**) keep the site open when a blocked post changes - (9b60867) - 0xdev
+- (**engine**) keep an investigation open when an author loses access - (891bc42) - 0xdev
+- (**engine**) lock the publication queue before the user everywhere - (4ba24db) - 0xdev
+- (**engine**) offer the encodes of a video with an ampersand in its name - (4142e2d) - 0xdev
+- (**engine**) keep the original usable when a move on S3 cannot copy - (7e9f10d) - 0xdev
+- (**engine**) delete a closed name on the storage its files are on - (300b4fc) - 0xdev
+- (**engine**) block a scheduled post only when access is lost - (b9b8f63) - 0xdev
+- (**engine**) delete an account without a second role cleanup - (6f98610) - 0xdev
+- (**engine**) refuse uploads to a name whose files may remain - (27f9bc8) - 0xdev
+- (**engine**) finish a move on S3 when the original stays - (2c9254e) - 0xdev
+- (**engine**) keep a video's encodes when an operation is refused - (8f7a8f9) - 0xdev
+- (**engine**) let the database choose the files on other storages - (b6870c6) - 0xdev
+- (**engine**) decide a scheduled post when its author loses access - (6e5b6c4) - 0xdev
+- (**engine**) encode a video again after it changes storage - (1f1749c) - 0xdev
+- (**engine**) keep a video's encodes when its details change - (116e429) - 0xdev
+- (**engine**) encode a video again after it is moved - (a477ee6) - 0xdev
+- (**engine**) finish a move when old files cannot be deleted - (e29b441) - 0xdev
+- (**engine**) keep a video's encodes when it is hidden or shown - (3b19f08) - 0xdev
+- (**engine**) send parts of local media files on request - (55ea05d) - 0xdev
+- (**engine**) keep the original in the sources of a video - (c2176cc) - 0xdev
+- (**engine**) serve the encoded files that pages link - (0bf6287) - 0xdev
+- (**engine**) give only uploads five minutes to write to S3 - (f7b0fcc) - 0xdev
+- (**engine**) decide a scheduled post when its time passes - (d9a94d7) - 0xdev
+- (**engine**) give a write to S3 five minutes - (44708d1) - 0xdev
+- (**engine**) send each S3 request only once - (1ab5b20) - 0xdev
+- (**engine**) play http page videos on http sites - (242f642) - 0xdev
+- (**engine**) sign public files on a storage without an address - (fb1d5db) - 0xdev
+- (**engine**) send every reader the same media policy - (bbb038b) - 0xdev
+- (**engine**) return anyhow errors from the upload privacy check - (2dd0583) - 0xdev
+- (**engine**) end a hanging access check on an upload after 30 seconds - (4c7c124) - 0xdev
+- (**engine**) check the session before naming a stored file - (cb07bd8) - 0xdev
+- (**engine**) keep a received upload in the processing queue - (ee027e7) - 0xdev
+- (**engine**) let a slow storage finish an upload - (7779593) - 0xdev
+- (**engine**) receive uploads outside the media folder - (abe4309) - 0xdev
+- (**engine**) redirect /media to files on S3 - (851bb1d) - 0xdev
+- (**engine**) fail a preview whose media cannot be looked up - (3d7ce68) - 0xdev
+- (**engine**) play page videos from https addresses only - (f5e0359) - 0xdev
+- (**engine**) list media from every storage in the editor - (366338e) - 0xdev
+- (**engine**) hold a refused author's due post back in API reads - (1956d42) - 0xdev
+- (**engine**) let slow media uploads finish without blocking others - (c006320) - 0xdev
+- (**engine**) refuse submit keys for a disabled account - (3d21ae5) - 0xdev
+- (**engine**) say where private files go under an S3 default - (904a817) - 0xdev
+- (**engine**) match S3 images to their source line in the editor - (3e45c96) - 0xdev
+- (**engine**) use the storage of background and decoration files - (d7337b9) - 0xdev
+- (**engine**) link media at the storage that holds the file - (eee2971) - 0xdev
+- (**engine**) write a blocked post's file text before its row - (12343ec) - 0xdev
+- (**engine**) keep a refused author's scheduled post off the site - (800ffe9) - 0xdev
+- (**engine**) lock storage after the worker output is read - (6b4ad89) - 0xdev
+- (**engine**) retry a storage lock held for a moment - (f4e5247) - 0xdev
+- (**engine**) log storage changes in the audit log - (4375d37) - 0xdev
+- (**engine**) report private spaces with only disabled admins - (ef72717) - 0xdev
+- (**engine**) keep private uploads off a default S3 storage - (ef4a410) - 0xdev
+- (**engine**) block scheduled posts of disabled accounts - (e3676ad) - 0xdev
+- (**engine**) revoke worker tokens and submit keys on disable - (67ad023) - 0xdev
+- (**engine**) finish a preview's HTML off the runtime thread, in its slot - (7e71017) - 0xdev
+- (**engine**) choose preview sidebars explicitly, not by the held slot - (2b5abf8) - 0xdev
+- (**engine**) report when a page preview is left out for lack of a slot - (a568f40) - 0xdev
+- (**engine**) keep preview slots usable after lock poisoning - (4b062f1) - 0xdev
+- (**engine**) limit page previews to two per account and four total - (766cb74) - 0xdev
+- (**engine**) resolve older space media by exact filename - (a27bba3) - 0xdev
+- (**engine**) release CLI source locks when the writer finishes - (f37a779) - 0xdev
+- (**engine**) reserve enough stack for Windows AVIF uploads - (98a769a) - 0xdev
+- (**engine**) avoid creating media locks for settings changes - (6a1e080) - 0xdev
+- (**engine**) unlock media storage when the last owner finishes - (f4e12a1) - 0xdev
+- (**engine**) require an enabled account for operator access - (4e922cd) - 0xdev
+- (**engine**) release maintenance locks when their owner exits - (0befdfb) - 0xdev
+- (**engine**) require an object for account access changes - (1f283ea) - 0xdev
+- (**engine**) recover saved storage settings before moving files - (a006162) - 0xdev
+- (**engine**) render new post titles as literal text - (ac43228) - 0xdev
+- (**engine**) protect media storage during writes and removal - (730d609) - 0xdev
+- (**engine**) reserve the sidebar compiler only when ready to render - (66505f6) - 0xdev
+- (**engine**) pin uploads to an available storage destination - (b7eabeb) - 0xdev
+- (**engine**) cap a theme's bundled stylesheet at 4 MiB - (5a98e37) - 0xdev
+- (**engine**) leave theme stylesheets over 1 MiB unminified - (ee390c4) - 0xdev
+- (**engine**) list media files on the blocking pool - (d0e2f24) - 0xdev
+- (**engine**) declare theme layer order in linear time - (36db5c7) - 0xdev
+- (**engine**) check shared sidebars on the blocking pool - (bf23a74) - 0xdev
+- (**engine**) prune ended hub jobs as local ends do - (37a0a4a) - 0xdev
+- (**engine**) stream media archives one file at a time - (4e94f03) - 0xdev
+- (**engine**) record every sign-in and new account in the audit log - (709f8b5) - 0xdev
+- (**engine**) finish a dropped media metadata edit - (91f0210) - 0xdev
+- (**engine**) refuse a media move to a name without an allowed extension - (eb2f266) - 0xdev
+- (**engine**) record the contributor of a dropped post-document save - (ca24d7f) - 0xdev
+- (**engine**) finish a dropped Git sync with its push and audit row - (e9e0ceb) - 0xdev
+- (**engine**) build after a failed write only if it may have landed - (89c8079) - 0xdev
+- (**engine**) mirror a newly set Git remote inside the owned save - (fabfb47) - 0xdev
+- (**engine**) request a build after a failed write when one is owed - (7a418e9) - 0xdev
+- (**engine**) check a media migration in the request, not its task - (baeba26) - 0xdev
+- (**engine**) arm the site build only once a write has committed - (26a2ecb) - 0xdev
+- (**engine**) request no rebuild for a refused write - (099e949) - 0xdev
+- (**engine**) lease media work per claim, without source recovery - (6159beb) - 0xdev
+- (**engine**) finish media writes in a task the request does not own - (1c23ae2) - 0xdev
+- (**engine**) request the rebuild before a write's commit is sent - (09ba59f) - 0xdev
+- (**engine**) keep a post's author through trash and restore - (93febb3) - 0xdev
+- (**engine**) move a restored post that has no file - (ec0958c) - 0xdev
+- (**engine**) write names from sakka new as escaped TOML - (a6d9cdd) - 0xdev
+- (**engine**) build the FIFO test helpers only with serve - (c4902ce) - 0xdev
+- (**engine**) record media moves as media.move - (ae2888c) - 0xdev
+- (**engine**) rebuild the site after media writes - (f2940cc) - 0xdev
+- (**engine**) check migrate's named files and its caller - (71e481e) - 0xdev
+- (**engine**) refuse a cover the page could not show - (545615e) - 0xdev
+- (**engine**) put the getrusage safety comment above its unsafe block - (11a2244) - 0xdev
+- (**engine**) measure uploaded media apart from image variants - (024ee22) - 0xdev
+- (**engine**) drop the legacy CSS entry for home-text-body - (ab90bfc) - 0xdev
+- (**engine**) cap the logged home note of a settings import - (a5041ba) - 0xdev
+- (**engine**) log one warning for the home values an import drops - (f7116e3) - 0xdev
+- (**engine**) tighten the home Portal preview and save checks - (6e6d37a) - 0xdev
+- (**engine**) size raster frame and card image buffers to their length - (c7f9ca1) - 0xdev
+- (**engine**) bound cover and icon reads for social cards - (e69f8b6) - 0xdev
+- (**engine**) check the file type of WebP variants and cards from workers - (2eee13a) - 0xdev
+- (**engine**) log WebP variant failures inside the worker - (77bfff9) - 0xdev
+- (**engine**) drop line separators and direction overrides from worker text - (80150c9) - 0xdev
+- (**engine**) grow raster frame buffers only with bytes received - (82b0397) - 0xdev
+- (**engine**) crop social card covers before scaling them - (e903762) - 0xdev
+- (**media**) lock accounts before the files they own - (1b1c588) - 0xdev
+- (**media**) keep the current owner when a move is recorded - (a691063) - 0xdev
+- (**media**) check the uploader again before publishing - (8193121) - 0xdev
+- (**media**) check access before each file of an archive - (2265d00) - 0xdev
+- (**media**) keep covers and icons on a file that is moved - (cfe777c) - 0xdev
+- (**media**) measure free space on a fresh install - (79bbab5) - 0xdev
+- (**posts**) publish a legacy scheduled post only for a current author - (6586603) - 0xdev
+- (**preview**) load the theme's fonts in the preview frame - (85ca539) - 0xdev
+- (**sakka**) answer 503 when a source read cannot recheck a credential - (0843fb6) - 0xdev
+- (**sakka**) answer 503 when a credential cannot be checked - (06b857f) - 0xdev
+- (**sakka**) answer batch media failures with their status - (2d97fbd) - 0xdev
+- (**sakka**) take a waiter's ticket out of the queue however it stops - (69108d3) - 0xdev
+- (**sakka**) give a freed worker permit to the oldest waiting build - (b72a3b0) - 0xdev
+- (**sakka**) let builds wait for a free compiler or card worker - (0b55caa) - 0xdev
+- (**sakka**) name the old address in a repairing restore's audit row - (1aaec5b) - 0xdev
+- (**sakka**) write a repairing restore's audit row as the account - (6faf053) - 0xdev
+- (**sakka**) report no live change after an unpublishing restore - (158c647) - 0xdev
+- (**sakka**) name the space or category a new address breaks - (bff6718) - 0xdev
+- (**sakka**) log what a build left out once, with matching counts - (6c2c03d) - 0xdev
+- (**sakka**) record the slug repair a restore makes - (48e033d) - 0xdev
+- (**sakka**) keep title-following when restore repairs a slug - (b5eaee8) - 0xdev
+- (**sakka**) recover exports with the left-out keys their build used - (835177b) - 0xdev
+- (**sakka**) restore a left-out post as an unpublish of its live text - (0eb9f80) - 0xdev
+- (**sakka**) allow unpublishing a post the build leaves out - (1c36fa9) - 0xdev
+- (**sakka**) refuse publishing posts the build leaves out - (77101c0) - 0xdev
+- (**sakka**) check the space and category of every new post address - (eea497f) - 0xdev
+- (**sakka**) rename a category only when its name changes - (c563f9a) - 0xdev
+- (**sakka**) drop links to left-out content instead of failing builds - (069d9dd) - 0xdev
+- (**sakka**) keep more than a short first word when cutting a slug - (ffd21e7) - 0xdev
+- (**sakka**) start the server when a space slug breaks the rule - (84daa3d) - 0xdev
+- (**sakka**) cut slugs made from long titles and names to fit - (753402c) - 0xdev
+- (**sakka**) leave stored content with invalid slugs out of the build - (c04951c) - 0xdev
+- (**sakka**) refuse slugs the site build rejects - (12594a9) - 0xdev
+- (**sakka**) request no build from a poisoned queue on drop - (ac3adc7) - 0xdev
+- (**sakka**) accept a migrated cover that kept its local copy - (dabba29) - 0xdev
+- (**sakka**) queue a move's rebuild before its commit - (a9c8d5e) - 0xdev
+- (**sakka**) recheck an empty migration's admin without a write lock - (e6339d0) - 0xdev
+- (**sakka**) queue media rebuilds before commit and never panic in drop - (6b7110e) - 0xdev
+- (**sakka**) accept readable covers stored on a remote backend - (f589230) - 0xdev
+- (**sakka**) rebuild and audit committed media batches - (f717d93) - 0xdev
+- (**sakka-db**) drop the old home sections setting after publish - (e3600df) - 0xdev
+- (**scripts**) allow three hours for local release checks - (a585b0f) - 0xdev
+- (**scripts**) run the PostgreSQL role check on Windows - (95fbb77) - 0xdev
+- (**scripts**) stop the cargo-vet install when its test lists are stale - (4c599e1) - 0xdev
+- (**scripts**) run cargo-vet's dump-graph tests again - (6455c80) - 0xdev
+- (**scripts**) skip cargo-vet's tests that need the network - (cd6597d) - 0xdev
+- (**scripts**) check every URL form of the Codeberg remote on push - (ee063fa) - 0xdev
+- (**scripts**) read dep-info where Cargo 1.100 writes it - (9b6745a) - 0xdev
+- (**scripts**) clean sakka's release build with cargo clean - (c0bbe97) - 0xdev
+- (**serve**) run no script in a stored drawing - (de69a2b) - 0xdev
+- (**serve**) give up on an OIDC provider whose discovery never answers - (6fd2897) - 0xdev
+- (**settings**) refuse menu links with a script address - (cdada5a) - 0xdev
+- (**themes**) clip a post by either of its class names - (6bd2a34) - 0xdev
+- (**themes**) escape cover addresses inside CSS - (da94797) - 0xdev
+- (**themes**) keep theme, font and module names in their folder - (cb9fb39) - 0xdev
+- (**web**) update ws and glob for five security advisories - (ee9511b) - 0xdev
+- (**web**) update ws and glob for five security advisories - (12daadb) - 0xdev
+- (**web**) put the cursor into the name field of a new category - (94cefb4) - 0xdev
+- (**web**) do not let a late category list undo a change - (6aecd4c) - 0xdev
+- (**web**) ask for outdated log counts when a failed list is retried - (3164235) - 0xdev
+- (**web**) save a category's new name once and not on Escape - (6cfc049) - 0xdev
+- (**web**) take the category counts after a delete from the server - (feee06f) - 0xdev
+- (**web**) keep the categories of a space in step with the server - (55f148a) - 0xdev
+- (**web**) correct the log counts when another list is shown by then - (bf6ce6a) - 0xdev
+- (**web**) update minimatch to 11.0.25 for GHSA-p9q2-3w37-w9wr - (33bcf39) - 0xdev
+- (**web**) show a refused category action next to the categories - (ca9c577) - 0xdev
+- (**web**) ask for log counts again after an interrupted refresh - (474b833) - 0xdev
+- (**web**) update minimatch to 11.0.25 for GHSA-p9q2-3w37-w9wr - (7deb4d8) - 0xdev
+- (**web**) ask for a missing log count only where its source is shown - (1ca7208) - 0xdev
+- (**web**) update the log counts after unblocking an address - (0f7e805) - 0xdev
+- (**web**) do not call the logs empty when a source failed - (9861e9f) - 0xdev
+- (**web**) ask for a missing log count on every filter change - (0391bdf) - 0xdev
+- (**web**) respect syntax-aware wiki completion in code blocks - (84087e9) - 0xdev
+- (**web**) count migration errors separately from migrated files - (b7f53d9) - 0xdev
+- (**web**) keep spaces on Home when a page of posts fails - (467b68a) - 0xdev
+- (**web**) keep focus in the confirmation dialog after Dismiss - (fb12818) - 0xdev
+- (**web**) discard an earlier S3 choice on return to Private - (80cbb96) - 0xdev
+- (**web**) keep space editor writes and category refreshes current - (be63d99) - 0xdev
+- (**web**) sort inheritance rows by setting key - (436d08c) - 0xdev
+- (**web**) keep confirmed font changes across delayed refreshes - (e0527be) - 0xdev
+- (**web**) hide the last save time while edits are pending - (4e9b317) - 0xdev
+- (**web**) wait for a valid style before loading card previews - (b163f20) - 0xdev
+- (**web**) refresh the encoder queue after cancel and retry - (8a510a3) - 0xdev
+- (**web**) retain selection when no encoding job was accepted - (d1a070c) - 0xdev
+- (**web**) show the new theme while the old request is pending - (75d38a6) - 0xdev
+- (**web**) format valid dates at the limits of local time - (cc49a19) - 0xdev
+- (**web**) put the make-public dialog's messages in the locale chunk - (0cee910) - 0xdev
+- (**web**) open the space page for administrators without operator rights - (50e9c09) - 0xdev
+- (**web**) say "No spaces yet" on Home only after loading - (118b5a8) - 0xdev
+- (**web**) show, count and search every post, not the newest 100 - (eff30dd) - 0xdev
+- (**web**) grey out Bold and Italic while no text is selected - (8ea4f98) - 0xdev
+- (**web**) write the browser copy again after a sign-out elsewhere - (ef47906) - 0xdev
+- (**web**) keep unsaved text in the browser after an old answer - (91d4196) - 0xdev
+- (**web**) keep a newer draft in mind when an old save is answered - (5f42799) - 0xdev
+- (**web**) save again after the browser copy could not be written - (883ea55) - 0xdev
+- (**web**) offer Keep my changes only for somebody else's draft - (990be57) - 0xdev
+- (**web**) let Keep my changes save after an earlier save - (48b789b) - 0xdev
+- (**web**) let a save without an answer out when the draft is newer - (83b0b15) - 0xdev
+- (**web**) keep an asked-for save through a conflict and a failed build - (6aaffe4) - 0xdev
+- (**web**) keep an asked-for save until it has gone out - (1f60510) - 0xdev
+- (**web**) keep an asked-for save through a sign-out and an action - (52d0920) - 0xdev
+- (**web**) keep a wanted save through sign-in and scheduling - (289e3e7) - 0xdev
+- (**web**) remember the last save the writer asked for - (5668a06) - 0xdev
+- (**web**) save with the schedule the writer saw when asking - (5c7c277) - 0xdev
+- (**web**) move only a schedule the writer has been told about - (a07d87a) - 0xdev
+- (**web**) save a draft that another tab made public - (3aafa4b) - 0xdev
+- (**web**) align the names in the wiki page tree - (0976105) - 0xdev
+- (**web**) keep the move dialog open while files are moved - (4a34c9a) - 0xdev
+- (**web**) hold back text when a post becomes readable earlier - (1fcb182) - 0xdev
+- (**web**) update postcss-selector-parser to 7.1.8 - (4729404) - 0xdev
+- (**web**) hold back text that a publish time would make public - (c922d03) - 0xdev
+- (**web**) apply the styles of the wiki page tree - (b89e0cf) - 0xdev
+- (**web**) show why a move was refused in the open dialog - (d7f5445) - 0xdev
+- (**web**) say why an upload is refused when the name is free - (7847a01) - 0xdev
+- (**web**) refuse Publish now and Schedule on a page that has changed - (230292b) - 0xdev
+- (**web**) keep a post's visibility when the list cannot be read - (f95f8a2) - 0xdev
+- (**web**) stop other saves after a page got more readers - (8a5974b) - 0xdev
+- (**web**) show the right state and visibility after a quick edit - (9f46340) - 0xdev
+- (**web**) keep automatic saves off a page that got more readers - (a130340) - 0xdev
+- (**web**) announce a failed category delete's error - (5c1dee1) - 0xdev
+- (**web**) make dark colour squares visible in the dark admin - (1b8f3e5) - 0xdev
+- (**web**) wrap long theme names in the Assign dialog - (2a6cf9d) - 0xdev
+- (**web**) tie the Name label to its field in New theme - (9e3afbe) - 0xdev
+- (**web**) show no space count while it is unknown - (ea94965) - 0xdev
+- (**web**) hide only the font file that was deleted - (116014f) - 0xdev
+- (**web**) offer a token theme's own fonts in the editor - (b2f2208) - 0xdev
+- (**web**) show a failed category delete's error in its dialog - (bd83e49) - 0xdev
+- (**web**) keep the arrow out of the colour group names - (3497179) - 0xdev
+- (**web**) open the New theme dialog empty - (6378574) - 0xdev
+- (**web**) list light and dark values on the theme page - (ca4a7ae) - 0xdev
+- (**web**) name symbols in the theme reset dialog - (132b876) - 0xdev
+- (**web**) report theme page errors where they belong - (39840e1) - 0xdev
+- (**web**) clear old errors and keep the focus in the theme gallery - (4c43de3) - 0xdev
+- (**web**) keep a failed row's error in the Assign dialog - (3dcda3a) - 0xdev
+- (**web**) take a deleted font off the list at once - (3ef0ae8) - 0xdev
+- (**web**) show that the Assign dialog waits for its saves - (d7cd870) - 0xdev
+- (**web**) keep old results off the theme page - (8d36c3e) - 0xdev
+- (**web**) name what a theme reset deletes - (56987c7) - 0xdev
+- (**web**) show a failed theme create in its dialog - (a530601) - 0xdev
+- (**web**) keep the keyboard focus on the theme pages - (c5d51a4) - 0xdev
+- (**web**) save quick changes in the Assign dialog in order - (7463a46) - 0xdev
+- (**web**) ignore outdated reloads on the theme pages - (ba6091b) - 0xdev
+- (**web**) name the text field of each theme color - (a397575) - 0xdev
+- (**web**) name color group buttons without their squares - (421afef) - 0xdev
+- (**web**) refresh the font list once a file is deleted - (927ac8d) - 0xdev
+- (**web**) keep the theme delete dialog busy after a success - (5041e14) - 0xdev
+- (**web**) keep the focus in the Duplicate name field - (d7c6d05) - 0xdev
+- (**web**) keep Enter from pressing Dismiss in a form - (79358ce) - 0xdev
+- (**web**) close the theme page dialogs when the theme changes - (8502276) - 0xdev
+- (**web**) give the new theme dialog a valid width - (376f3e3) - 0xdev
+- (**web**) open color groups from the keyboard - (c52a6b2) - 0xdev
+- (**web**) show and name the font delete button - (f736a28) - 0xdev
+- (**web**) count dark mode only changes on the theme page - (a89dfb2) - 0xdev
+- (**web**) use the error banner in the theme confirm dialogs - (175d848) - 0xdev
+- (**web**) take the preview toggle titles from the locale file - (9d5f91b) - 0xdev
+- (**web**) make theme card buttons 44 px on a phone - (55301cc) - 0xdev
+- (**web**) ask with the admin's dialogs in the theme pages - (4f153b7) - 0xdev
+- (**web**) draw the selected Light button as a selected item - (f7a23c4) - 0xdev
+- (**web**) give the Assign button a hover colour for dark mode - (c9a495c) - 0xdev
+- (**web**) name the theme page's Portal link "Portal" - (0621da8) - 0xdev
+- (**web**) make component cards reachable with the keyboard - (bf723dc) - 0xdev
+- (**web**) show the saved colours on the theme page - (af40be7) - 0xdev
+- (**web**) save theme assignments made with the keyboard - (979082d) - 0xdev
+- (**web**) offer the background colour in themes with tokens - (3ba8417) - 0xdev
+- (**web**) name a category delete's progress bar for screen readers - (dfbc05d) - 0xdev
+- (**web**) keep a space's local storage when it is made private - (12b9991) - 0xdev
+- (**web**) show why a discard was refused - (acd360a) - 0xdev
+- (**web**) publish the draft that the server has after a rename - (9b036e0) - 0xdev
+- (**web**) name the storage uploads go to on a space's page - (0095f98) - 0xdev
+- (**web**) refuse a passed time in the Schedule dialog - (bf75324) - 0xdev
+- (**web**) draw the editor error bar with the admin danger tokens - (72574c9) - 0xdev
+- (**web**) save the text of a post while its rename field is empty - (e7f8f66) - 0xdev
+- (**web**) do not count an open rename field as a change of the post - (f1f20b2) - 0xdev
+- (**web**) keep an article shown as published while the next save fails - (9016a57) - 0xdev
+- (**web**) drop the error of Publish now when the post turns out published - (0e14bdf) - 0xdev
+- (**web**) show an article that is public now as published in its head - (36c8988) - 0xdev
+- (**web**) keep the list of failed files inside its warning box - (a2e19aa) - 0xdev
+- (**web**) say that an article is public now, whatever button was refused - (3a5dc1c) - 0xdev
+- (**web**) end a rename that was refused, and send only a confirmed slug - (ee35aad) - 0xdev
+- (**web**) ask for a refused new address again with the next press - (dd234c2) - 0xdev
+- (**web**) keep the time of a draft on every save of a note or wiki page - (6c16623) - 0xdev
+- (**web**) keep the local copy when a post is not found after a lost answer - (5cb4d26) - 0xdev
+- (**web**) keep the reason of a refused press past automatic saves - (eb754e8) - 0xdev
+- (**web**) say on every tab why a save failed, and name the next one - (410c460) - 0xdev
+- (**web**) name the pressed action when the post changed meanwhile - (cabccac) - 0xdev
+- (**web**) ask again before saving to more readers than the editor knew - (bf9b737) - 0xdev
+- (**web**) compare publish times as points in time - (8cdbc3d) - 0xdev
+- (**web**) keep text of a blocked article off a page published meanwhile - (3238a90) - 0xdev
+- (**web**) let the server decide whether a save still fits the post - (e6bd988) - 0xdev
+- (**web**) show the time of a blocked article in its schedule dialog - (b228c17) - 0xdev
+- (**web**) grey out disabled buttons of a post selection - (cf30af7) - 0xdev
+- (**web**) show a clean add-on scan in the success colour - (ddcab4b) - 0xdev
+- (**web**) end the Scheduled label in the editor at the publish time - (fcbde7b) - 0xdev
+- (**web**) read the post again after a save without an answer - (739f7fe) - 0xdev
+- (**web**) send the draft state with a new publish time - (d394797) - 0xdev
+- (**web**) show the state a post has after a save - (f7647b2) - 0xdev
+- (**web**) draw Published in the page editor without a dot - (e6cd2c6) - 0xdev
+- (**web**) send visibility, draft state and time only when changed - (d3adbf8) - 0xdev
+- (**web**) say that at least so many files were uploaded - (4b6b5ac) - 0xdev
+- (**web**) keep a space private when an older page saves it - (1acf873) - 0xdev
+- (**web**) select no file when only part of an upload succeeded - (105fde4) - 0xdev
+- (**web**) use the files stored before an upload failed - (b1c8074) - 0xdev
+- (**web**) save only the space settings that were changed - (38e9162) - 0xdev
+- (**web**) read the status only once a publish has finished - (12af4cc) - 0xdev
+- (**web**) show the file list when a storage move moved nothing - (3e58128) - 0xdev
+- (**web**) warn when a private space stores its files on S3 - (1bf8dea) - 0xdev
+- (**web**) clear a space's optional settings when they are emptied - (f1c0c6d) - 0xdev
+- (**web**) say why the server refused a quick edit - (ca16457) - 0xdev
+- (**web**) offer no bulk move or trash for a post changed only in part - (a8f8c2c) - 0xdev
+- (**web**) keep an article blocked when an administrator empties its time - (9eda0e5) - 0xdev
+- (**web**) end the blocked label once a post has a new time - (7da8263) - 0xdev
+- (**web**) keep a later schedule and an unseen save error - (3f19178) - 0xdev
+- (**web**) let a page be left after its save was refused for good - (28fd50b) - 0xdev
+- (**web**) keep a public page public when a copy has a later time - (e346a06) - 0xdev
+- (**web**) save a removed publish time before the page is left - (045924f) - 0xdev
+- (**web**) keep a page's draft state when a local copy is opened - (8e20bd7) - 0xdev
+- (**web**) keep Schedule blocked while the time field is empty - (3c88f6f) - 0xdev
+- (**web**) treat an unreadable publish time as not public yet - (8ae1e1e) - 0xdev
+- (**web**) make a scheduled page a draft when its time is removed - (5d6be1e) - 0xdev
+- (**web**) keep the editor open while a blocked post is published - (4a6a3c0) - 0xdev
+- (**web**) take only what may be changed from the copy in the browser - (8c21574) - 0xdev
+- (**web**) do not offer to move or trash a post changed only in part - (f03dcbe) - 0xdev
+- (**web**) keep the blocked time when an administrator saves a draft - (a0ee82c) - 0xdev
+- (**web**) offer every field again after a quick edit ends a block - (8ba387c) - 0xdev
+- (**web**) keep the editor open to its author while a block ends - (bdbca06) - 0xdev
+- (**web**) disable what an administrator may not change in a post - (a8704ff) - 0xdev
+- (**web**) read the time field again when it is left - (36d7e1d) - 0xdev
+- (**web**) keep the schedule time while its year is typed - (920c087) - 0xdev
+- (**web**) let the editor take input again after a failed route change - (139463d) - 0xdev
+- (**web**) keep a blocked draft for a time that is over - (959a5b3) - 0xdev
+- (**web**) take no input while a save ends the block of a post - (1cb63ed) - 0xdev
+- (**web**) do not recreate a missing note that was loaded before - (3024783) - 0xdev
+- (**web**) update the row of a post whose block a quick edit ended - (e86c263) - 0xdev
+- (**web**) keep the publication time while a new one is incomplete - (d4c6999) - 0xdev
+- (**web**) schedule a blocked note that the server made a draft - (8e09fde) - 0xdev
+- (**web**) autosave a note only with a complete publication time - (cd75b7f) - 0xdev
+- (**web**) close a blocked post when its new time hides it from the user - (2dbb85a) - 0xdev
+- (**web**) say that a note is not found instead of opening an empty one - (c051e81) - 0xdev
+- (**web**) load the messages of a status pill only once - (0233c59) - 0xdev
+- (**web**) show a blocked schedule in the list of notes - (a282622) - 0xdev
+- (**web**) show the dashboard when only the blocked count fails - (b1b71a4) - 0xdev
+- (**web**) count blocked posts out of the blocked list - (6b3aa63) - 0xdev
+- (**web**) show the new state of a post after a quick edit - (3bfc4fa) - 0xdev
+- (**web**) retry pictures that fail soon after a media list reading - (b8c2573) - 0xdev
+- (**web**) store uploads from space and page settings in the space - (81478a3) - 0xdev
+- (**web**) keep the folder of a space's cover and cover video - (0863de9) - 0xdev
+- (**web**) store the name of a picked media file, not its address - (37ae3af) - 0xdev
+- (**web**) keep the media addresses of an editor preview - (93b7d11) - 0xdev
+- (**web**) say that an upload took too long instead of HTTP 504 - (c70b505) - 0xdev
+- (**web**) keep the preview when the retry for its page fails - (798dcbf) - 0xdev
+- (**web**) stop waiting for a preview that never answers - (999b7af) - 0xdev
+- (**web**) mark S3 storages in the space editor's storage picker - (8a43847) - 0xdev
+- (**web**) store files added in the post editor in the post's space - (49fda87) - 0xdev
+- (**web**) use a picked storage for one upload only - (9f6b1b5) - 0xdev
+- (**web**) keep the try again text when no server answered - (864798a) - 0xdev
+- (**web**) drop a wrong warning from the storage removal dialog - (4bf9bc4) - 0xdev
+- (**web**) show why an account access change was refused - (7dcfdf4) - 0xdev
+- (**web**) translate the question asked before deleting a post - (cfc5555) - 0xdev
+- (**web**) let a note be deleted while it is being autosaved - (badc2cb) - 0xdev
+- (**web**) say why a post cannot be renamed while the form is incomplete - (48df767) - 0xdev
+- (**web**) ask again for a post page the server had no slot for - (0e75bd7) - 0xdev
+- (**web**) keep one preview request in flight per page editor - (90ddb93) - 0xdev
+- (**web**) update postcss-selector-parser to 7.1.8 - (5b0d664) - 0xdev
+- (**web**) reopen images outside the newest 500 media files - (15a2b85) - 0xdev
+- (**web**) confirm moving a note to Trash only once - (3eff3dd) - 0xdev
+- (**web**) connect inline note actions on both sides of the editor - (1397ac4) - 0xdev
+- (**web**) save a note's new slug from the Note info prompt - (916c0b5) - 0xdev
+- (**web**) wrap long account names in confirmation dialogs - (5a9da0f) - 0xdev
+- (**web**) keep Trash retries limited to unfinished posts - (770ebae) - 0xdev
+- (**web**) show known Trash counts and clarify who can restore posts - (e486daa) - 0xdev
+- (**web**) keep default uploads available without storage settings - (63d32ab) - 0xdev
+- (**web**) expand dialogs around open search results - (2c43a32) - 0xdev
+- (**web**) give section editor fields 44px phone targets - (8e207e0) - 0xdev
+- (**web**) prevent Add from overwriting an existing media backend - (599b933) - 0xdev
+- (**web**) give gallery alt text and its checkbox 44px targets on a phone - (bb3f3c2) - 0xdev
+- (**web**) give the focal point buttons 44px touch targets on a phone - (edb15e6) - 0xdev
+- (**web**) offer only tags of the same kind as merge targets - (c675469) - 0xdev
+- (**web**) put every merged locale file in the locale chunk - (40a3d15) - 0xdev
+- (**web**) type the confirmation text helper by the calls it makes - (cf886f2) - 0xdev
+- (**web**) give the tag list count a singular form - (4cb5498) - 0xdev
+- (**web**) mark deleted accounts in the audit log - (f116d35) - 0xdev
+- (**web**) close the date filter when Enter chooses a preset - (04e3a19) - 0xdev
+- (**web**) update vite to 7.3.8 for GHSA-p4f5-76q4-ffq7 - (e10951c) - 0xdev
+- (**web**) align sortable DataTable header labels to the left - (1f653df) - 0xdev
+- (**web**) ask again for the signed-in user after a server error - (9689dc4) - 0xdev
+- (**web**) name the Git authentication and migration pickers - (55cf9e9) - 0xdev
+- (**web**) reload the media list when a batch request fails - (b7b3962) - 0xdev
+- (**web**) read the managed editor fixtures' WASM from its build - (21893ee) - 0xdev
+- (**web**) set sortable DataTable headers in the header font - (b6c1e73) - 0xdev
+- (**web**) draw the DataTable header and row lines - (9cce767) - 0xdev
+- (**web**) read the post file test worker's WASM from its build - (754cfce) - 0xdev
+- (**web**) name the media Type picker by its label - (7c41d69) - 0xdev
+- (**web**) read the editor WASM builds the variables name under vitest - (719e9af) - 0xdev
+- (**web**) update semver to 7.8.6 for GHSA-rfgr-cjwv-66j6 - (bc49d3a) - 0xdev
+- (**web**) let a selected media card show its accent tint - (f72a84c) - 0xdev
+- (**web**) let the active media space show its accent tint - (bf94868) - 0xdev
+- (**web**) let the active history entry show its accent tint - (8635b44) - 0xdev
+- (**web**) let the media visibility toggle show its state fill - (c861593) - 0xdev
+- (**web**) fill unselected tag filter rows with the accent tint on hover - (c75ef49) - 0xdev
+- (**web**) outline tinted controls in their text colour on hover - (4abd236) - 0xdev
+- (**web**) draw the address rename input on the warning tint - (3d2d166) - 0xdev
+- (**web**) draw the Paired card style label as the amber Badge - (f9bdfba) - 0xdev
+- (**web**) draw the bundle star tile on the warning tint - (0f57b2f) - 0xdev
+- (**web**) draw the homepage scope tile in Badge's teal colours - (7a8d7da) - 0xdev
+- (**web**) draw a selected media backend like the selected All button - (9175781) - 0xdev
+- (**web**) give remove buttons on hovered rows a danger-tint hover - (0b45189) - 0xdev
+- (**web**) draw the users card Delete button on the danger tint - (6af8d58) - 0xdev
+- (**web**) draw a frozen bundle's toggle on the warning tint - (4a62356) - 0xdev
+- (**web**) draw a private file's visibility toggle on the warning tint - (597b2ea) - 0xdev
+- (**web**) draw the active Light button on the warning tint - (2514cd5) - 0xdev
+- (**web**) draw the theme component override count as a Badge - (ab6e82b) - 0xdev
+- (**web**) collapse DataTable borders so a click anywhere opens a row - (1f2aa18) - 0xdev
+- (**web**) draw the component inheritance chips as Badges - (1d5aca0) - 0xdev
+- (**web**) draw the decoration placement chips as Badges - (8f75f36) - 0xdev
+- (**web**) draw the delete category draft chip as the draft Badge - (3bd449e) - 0xdev
+- (**web**) draw the media card chips as Badges - (30e00d2) - 0xdev
+- (**web**) draw the snippet type chip as a Badge - (3791ba6) - 0xdev
+- (**web**) draw the history panel change types as Badges - (f67af4a) - 0xdev
+- (**web**) draw the command palette kind chips as Badges - (d752d00) - 0xdev
+- (**web**) add a teal Badge variant - (98bb67b) - 0xdev
+- (**web**) draw the tag filter's included and excluded tags on the tints - (0df1715) - 0xdev
+- (**web**) draw filter pills in the admin fills and text colours - (8c368b6) - 0xdev
+- (**web**) draw danger hovers on the danger tint - (fb14c9b) - 0xdev
+- (**web**) draw success notices on the success tint - (25fb179) - 0xdev
+- (**web**) draw warning notices on the warning tint - (4b2e5a5) - 0xdev
+- (**web**) draw error notices on the danger tint - (e24a33b) - 0xdev
+- (**web**) add status tints for notices and danger hovers - (2487e85) - 0xdev
+- (**web**) draw draft space pages with the Draft badge - (2a29255) - 0xdev
+- (**web**) draw grey and placeholder text in the admin text colours - (6410350) - 0xdev
+- (**web**) draw the cover and spoiler image remove links in danger text - (fed0db0) - 0xdev
+- (**web**) draw amber text and icons in the warning text colour - (42373c7) - 0xdev
+- (**web**) draw green success text in the success text colour - (2e7b984) - 0xdev
+- (**web**) draw red error text on the surface in the danger text colour - (aa543ba) - 0xdev
+- (**web**) draw published space pages with the Published badge - (0ec5ff2) - 0xdev
+- (**web**) draw text on the accent tint in the accent text colour - (5b87b56) - 0xdev
+- (**web**) mix badge and tag chip fills into the surface colour - (a7a91d0) - 0xdev
+- (**web**) use the shared badge for theme chips and add-on scan results - (8efe35d) - 0xdev
+- (**web**) darken named colour badge text to keep contrast - (6e27448) - 0xdev
+- (**web**) draw the Private badge on a tint of the text colour - (b681f9c) - 0xdev
+- (**web**) lighten dark muted text to keep 4.5:1 on the accent tint - (e6f5dff) - 0xdev
+- (**web**) add an accent text colour for Scheduled and accent labels - (c6b67cc) - 0xdev
+- (**web**) darken success and warning text to keep contrast on badges - (9e46b9a) - 0xdev
+- (**web**) add a danger text colour and use it for red text - (c85105f) - 0xdev
+- (**web**) draw success and warning text in their text colours - (02a8d27) - 0xdev
+- (**web**) draw Published in the Posts table with the shared badges - (87ee441) - 0xdev
+- (**web**) draw status badge text with contrast-checked colour tokens - (006912b) - 0xdev
+- (**web**) write media.move audit rows as "Moved {item}" - (99a91c4) - 0xdev
+- (**web**) draw every empty list with the shared empty state - (1108cb4) - 0xdev
+- (**web**) write audit log rows as sentences - (da60a1e) - 0xdev
+- (**web**) say why editor buttons are disabled - (6e7f91b) - 0xdev
+- (**web**) show the value that applies in unset settings - (176a6e7) - 0xdev
+- (**web**) draw every post status with the shared badge - (df70ae1) - 0xdev
+- (**web**) name the firewall switch in its status panel - (e5757a1) - 0xdev
+- (**web**) use the page width on Home and the Library modules tab - (d10ca80) - 0xdev
+- (**web**) drop repeated component names and test-site sample text - (a1998cd) - 0xdev
+- (**web**) make phone tap targets at least 44 px - (2afa8bf) - 0xdev
+- (**web**) open the phone menu with the current view on screen - (e185707) - 0xdev
+- (**web**) show a tab's focus ring at once instead of animating it - (4d4d7a0) - 0xdev
+- (**web**) say some changes are live after a partly failed theme publish - (d2d6313) - 0xdev
+- (**web**) keep the Invitations table and side panel at 1280 px - (7cdc573) - 0xdev
+- (**web**) line Invitations and Members up with the page title - (40a919e) - 0xdev
+- (**web**) let a stacked settings form row shrink to a phone - (179c9f4) - 0xdev
+- (**web**) count generated image variants with Build on the Dashboard - (69aefc9) - 0xdev
+- (**web**) read Unpublished changes for a draft ahead of the live page - (00c601c) - 0xdev
+- (**web**) open space Settings and Customize with the page header - (f89be8b) - 0xdev
+- (**web**) show the data sources line on the Firewall Automated tab - (6302a96) - 0xdev
+- (**web**) fill destructive buttons with the admin danger colour - (d45d04b) - 0xdev
+- (**web**) give every settings page the 768 px card width - (9fc544b) - 0xdev
+- (**web**) draw Add rule as the primary button - (3710c71) - 0xdev
+- (**web**) update vue-i18n and intlify packages to 11.4.24 - (2a76a4e) - 0xdev
+- (**web**) type a settings import file as the engine reads it - (c4c6f5c) - 0xdev
+- (**web**) give the location filter and the space rail one name order - (a0868be) - 0xdev
+- (**web**) name the add-ons scope select - (aa55caf) - 0xdev
+- (**web**) read a bare date as a calendar day in relative times - (a86db89) - 0xdev
+- (**web**) sort location filter names like the space rail - (682f430) - 0xdev
+- (**web**) show no page count before the pages list loads - (a052a15) - 0xdev
+- (**web**) open a legacy page whose stored body is not a list - (8b7017a) - 0xdev
+- (**web**) make the space name a link in the spaces list - (ec318dc) - 0xdev
+- (**web**) take the settings export type from the engine contract - (8a1360c) - 0xdev
+- (**web**) hide member actions when the signed-in user is unknown - (f8644f5) - 0xdev
+- (**web**) show date and time in the log feed - (b8bd090) - 0xdev
+- (**web**) keep the admin entry chunk under the build size limit - (1b95e80) - 0xdev
+- (**web**) show and keep an unset spaces count in the section editor - (9f53a7b) - 0xdev
+- (**web**) keep the Add member dialog usable on phones and the count honest - (a0535e9) - 0xdev
+- (**web**) leave yourself out of draft-share suggestions - (518ab3c) - 0xdev
+- (**web**) count yourself in Members and use the shared role select - (ac9fb25) - 0xdev
+- (**web**) keep Publish off when a block page fails to parse - (f74dbf3) - 0xdev
+- (**web**) let a failed publish be retried and keep publish states honest - (28d2554) - 0xdev
+- (**web**) name the save action Publish where it goes live - (b8007e4) - 0xdev
+- (**web**) remove explanation text from Firewall, Encoding and Profile - (9663c2a) - 0xdev
+- (**web**) pick white or black Sign in text by contrast with the accent - (1f36da3) - 0xdev
+- (**web**) use the さ mark on the editor rails and sign-in pages - (bdea6f4) - 0xdev
+- (**web**) show the side navigation on the Layout screen - (597725b) - 0xdev
+- (**web**) close the phone menu on resize and keep the phone title on one line - (e565dc4) - 0xdev
+- (**web**) keep rail tiles in place and highlight one rail item - (5108f9f) - 0xdev
+- (**web**) drop the typed plus from the table editor buttons - (abd77b9) - 0xdev
+- (**web**) give account settings the page header and drop typed plus signs - (0bd645e) - 0xdev
+- (**web**) start every admin screen with the shared page header - (72c6b83) - 0xdev
+- (**web**) let the page header wrap and expose its count - (a6d86ea) - 0xdev
+- (**web**) keep the table page in range when rows are removed - (e1c26d9) - 0xdev
+- (**web**) use the shared select for the Trash space filter - (a1c09c5) - 0xdev
+- (**web**) confirm invitation revokes and keep create and edit errors apart - (ba9a1f5) - 0xdev
+- (**web**) rebuild the Invitations screen on the shared parts - (57411d0) - 0xdev
+- (**web**) label Restore and move permanent delete into the Trash row menu - (8c937d3) - 0xdev
+- (**web**) name the instance default media backend in the space editor - (873c5de) - 0xdev
+- (**web**) put the role limit in the control column and test failed writes - (bb7371f) - 0xdev
+- (**web**) show space permission status in the row descriptions - (ab83a21) - 0xdev
+- (**web**) show the override role as a badge and align the add row - (a297ee7) - 0xdev
+- (**web**) add security overrides from one settings row - (1b12eb3) - 0xdev
+- (**web**) name the instance default media backend - (c3b1db7) - 0xdev
+- (**web**) name the default license in quick edit and post settings - (56d468f) - 0xdev
+- (**web**) name the instance default and its value - (c99b0d1) - 0xdev
+- (**web**) drop the last disabled fades and the hover on disabled selects - (399be48) - 0xdev
+- (**web**) keep disabled selects and inputs readable in dark mode - (13c8a7d) - 0xdev
+- (**web**) show date and time in logs, encoding and the table view - (35bca74) - 0xdev
+- (**web**) show nothing for a missing admin date instead of failing - (d24f3ea) - 0xdev
+- (**web**) show admin dates in the UI language - (f30b6a5) - 0xdev
+- (**web**) keep the OptionSelect highlight on the chosen value while closed - (7a6d1ca) - 0xdev
+- (**web**) keep a chosen OptionSelect value when Tab leaves the list - (39375dc) - 0xdev
+- (**web**) reach Firewall tabs by arrow key in the focus-ring check - (d45aded) - 0xdev
+- (**web**) let the parent own TabBar selection and keep Firewall tab links - (92dbc0e) - 0xdev
+- (**web**) keep package.json values on one line in the notices - (af31143) - 0xdev
+- (**web**) list the icon sets and package sources in the licence notices - (7c12683) - 0xdev
+- (**web**) tighten licence file names and keep cached worker packages - (ddd7ee9) - 0xdev
+- (**web**) poll for changes every second in the dev container - (b5947c9) - 0xdev
+- (**web**) ship NOTICE files and every licence file in the notices file - (80b0f19) - 0xdev
+- (**web**) take licence package roots from the path and cover worker builds - (c890b06) - 0xdev
+- (**web**) stop stale upload requests and a stale allowance message - (1ad072a) - 0xdev
+- (**web**) refuse a default allowance below 1 MB in Settings > Media - (785397e) - 0xdev
+- (**web**) give the role select its own line on the Users phone card - (4698aba) - 0xdev
+- (**web**) show refused drops in the code editor - (d9f6b4c) - 0xdev
+- (**web**) round the used upload figure down in "X of Y" - (b0504a8) - 0xdev
+- (**web**) end /write upload refusals with one full stop - (e78e876) - 0xdev
+- (**web**) keep the newest upload usage figure - (18c2e67) - 0xdev
+- (**web**) state the real upload percent past the site cap - (8d5e25b) - 0xdev
+- (**web**) show the upload cap only in the md storage widget - (52b76e1) - 0xdev
+- (**web**) place allowance save errors by the chosen option - (6c82a53) - 0xdev
+- (**web**) name the allowance dialog's radio group - (07dccca) - 0xdev
+- (**web**) wrap long dialog titles in BaseModal - (8f6e64f) - 0xdev
+- (**web**) show the load error on a failed Media settings load - (e606676) - 0xdev
+- (**web**) load Media settings when upload usage fails - (e31d832) - 0xdev
+- (**web**) offer Undo on the upload limit rows - (dc8f020) - 0xdev
+- (**web**) mark size text that is not a size invalid - (86b9038) - 0xdev
+- (**web**) name the unit select in the byte size input - (dc9945a) - 0xdev
+- (**web**) reload the media list after a refused upload batch - (8c5ece8) - 0xdev
+- (**web**) keep the MIT notice of the ported WebAuthn helpers - (45e1120) - 0xdev
+- (**web**) let the fetch allowlist test pass the type check - (02fc94f) - 0xdev
+- (**web**) keep the allowance dialog open while it saves - (9c534c2) - 0xdev
+- (**web**) wire the meta rail's slug, licence and delete actions in every editor layout - (b41540d) - 0xdev
+- (**web**) name the command palette and media preview dialogs - (72f55c3) - 0xdev
+- (**web**) disable colour swatches on a read-only theme - (c7920df) - 0xdev
+- (**web**) show LSP hover docs formatted again - (5df97d1) - 0xdev
+- (**web**) open shared popovers from their pressed button - (1480e41) - 0xdev
+- (**web**) keep Escape on the colour swatch from the row around it - (166ae46) - 0xdev
+- (**web**) keep the New post modal open on Escape in its category field - (5642c88) - 0xdev
+- (**web**) let editor keys through EditorDialog, quiet shortcuts behind it - (06f3dc6) - 0xdev
+- (**web**) gate modal dismissal on the current prop, keep editor keys in - (b64f250) - 0xdev
+- (**web**) centre modal dialogs and expect native Tab handling - (4771d01) - 0xdev
+- (**web**) keep modals at the end of body and in step with the browser - (7c18d34) - 0xdev
+- stop a category delete when its account is disabled - (3e9607e) - 0xdev
+- refuse addresses the site build cannot write - (dfd65fd) - 0xdev
+- stop invitations bound to a provider identity - (f9742f4) - 0xdev
+- end the share links of an account that loses access - (98970e4) - 0xdev
+- reject malformed workflows and duplicate required steps - (89037ee) - 0xdev
+- run overlapping binary tests in their first matching group - (71dd182) - 0xdev
+- start on a copied site folder - (04ba076) - 0xdev
+- keep the text of a schedule that the writer has not seen - (47fab87) - 0xdev
+- say why an OIDC sign-in needs two-factor authentication - (b9c166f) - 0xdev
+- upload to the storage chosen on the space's page - (f5bf826) - 0xdev
+- check the size of a file before it is uploaded - (265f3c7) - 0xdev
+- answer a stalled upload with 400 instead of 408 - (5aa49a0) - 0xdev
+- update the upload default on the media config route - (2d995a5) - 0xdev
+- name the tags in refusals and keep Ribotag text out of answers - (06a3267) - 0xdev
+- name merge and implication refusals without internal ids - (96369d5) - 0xdev
+- name deleted accounts by username and id in the audit log - (e7a03d1) - 0xdev
+- keep the username on audit rows of deleted accounts - (1f1efee) - 0xdev
+- record media migrations as media.migrate - (a075bc9) - 0xdev
+- move media visibility to its own /media-visibility route - (3955770) - 0xdev
+- export documents that link to left-out content - (4d8b2ff) - 0xdev
+- audit the older route's trashing of file-backed posts - (9b242b1) - 0xdev
+- check the database in GET /api/health - (c481a92) - 0xdev
+- audit post moves and post document deletes - (56f7e4c) - 0xdev
+- audit post document restores and draft discards - (6f33f95) - 0xdev
+- audit post document schedules - (a1df3ce) - 0xdev
+- audit post document creates, imports and first saves - (23e619b) - 0xdev
+- audit post document saves, publishes and unpublishes - (358acd3) - 0xdev
+- preserve recovery errors and trim duplicate media checks - (f48242b) - 0xdev
+- unify media resolution and cover authorization - (4bbd714) - 0xdev
+- draw social card text at 4.5:1 contrast or better - (a6885e8) - 0xdev
+- refuse S3 backends missing a setting they need - (65d323c) - 0xdev
+- hide a post whose publish time is not a time - (50d0379) - 0xdev
+- wait for a rootless dev server container in one WSL call - (f9a2db0) - 0xdev
+- ship highlight.js's licence beside the vendored bundle - (117df7b) - 0xdev
+- tell a dev server kill from a stop and refuse an unproxied port - (1fb919b) - 0xdev
+- keep shutdown steps out of reach of a further Ctrl+C - (763eeaa) - 0xdev
+- tie pasta to its own start and pass on Vite's exit code - (a615137) - 0xdev
+- stop the dev server cleanly and name the checkout holding its port - (a7ab8df) - 0xdev
+- leave podman errors out of the just web lock hint - (ee9a070) - 0xdev
+- send the latest signal to pnpm and trap before the prologue - (7742b16) - 0xdev
+- suggest just web lock only after pnpm itself failed the install - (8f46721) - 0xdev
+- label lint-fix's list of untracked files as untracked - (e9fff39) - 0xdev
+- compare local packages only when web/package.json names some - (1129e9b) - 0xdev
+- pass on INT and TERM that arrive before pnpm handles them - (269ddd8) - 0xdev
+- narrow web container rights and clarify just web output - (a6d0ec7) - 0xdev
+- let Ctrl+C stop web installs and dependency changes - (20bdc86) - 0xdev
+- treat edits to local file: packages as a stale web install - (51f34fd) - 0xdev
+- show what the deps scratch copy refused and how to recover - (1c9f442) - 0xdev
+- check the scratch copy before writing back web/ package files - (4acc052) - 0xdev
+- mount the corepack volume read-only in offline web kinds - (eca9eff) - 0xdev
+- let web kinds that write the checkout set file modes - (4c37e72) - 0xdev
+- run dependency changes in a scratch copy of web/ - (4ad6eb4) - 0xdev
+- put a pnpm command on PATH in the web container - (4a4f751) - 0xdev
+- tighten the Playwright image and env path checks - (d5c26b6) - 0xdev
+- write managed-post draft audit rows in their transactions - (7c6779d) - 0xdev
+- write the honeypot audit row with the hit - (9f4944e) - 0xdev
+- write post audit rows in the post's transaction - (69edb3e) - 0xdev
+- write media audit rows with their metadata change - (d59b1ed) - 0xdev
+- write the space invitation audit row with the invitation - (a1e4f40) - 0xdev
+- write settings audit rows in the settings transaction - (5f2ae6c) - 0xdev
+- write space policy audit rows in the policy's transaction - (b7e7b38) - 0xdev
+- write user role and delete audit rows in their transaction - (be3142b) - 0xdev
+- write theme audit rows with their change - (df8a6a6) - 0xdev
+- write lib audit rows in the lib write's transaction - (48d29a0) - 0xdev
+- write git audit rows with their change - (6a3ccdc) - 0xdev
+- write space audit rows in the space's transaction - (71af4a8) - 0xdev
+- write category audit rows in the category's transaction - (27a87b9) - 0xdev
+- write second-factor audit rows in their write's transaction - (b95700c) - 0xdev
+- write sign-in and registration audit rows with their change - (83a5b9d) - 0xdev
+- keep the scripts importable on Python 3.11 - (d70201b) - 0xdev
+- match podman volume errors anywhere in stderr - (fdad924) - 0xdev
+- tighten just web output and forget-windows checks - (aa77bf3) - 0xdev
+- keep the forget-windows code and tests portable - (50f1080) - 0xdev
+- name named pipes when the web output check fails - (27f5f55) - 0xdev
+- run the web link checks in tests and report pipes - (29eb5fe) - 0xdev
+- name the linked path and reject links left in web outputs - (20d3ef5) - 0xdev
+- refuse symlinked outputs and tighten web container setup - (7c88c88) - 0xdev
+- trust the checkout path when reading the local CI config - (1857326) - 0xdev
+- point the local CI config docs and route test at the common git dir - (c822c8e) - 0xdev
+- check a job's source after its credential in admission - (98a5f6a) - 0xdev
+- stamp the job source revision inside job admission - (3d9aef4) - 0xdev
+- recheck the credential in account self-service writes - (7ca39e8) - 0xdev
+- write the password change audit row in its transaction - (73db548) - 0xdev
+- apply the network zone to optional sign-in on public routes - (f0ff7a7) - 0xdev
+- find the compiler probe from Cargo's build messages - (a3d80aa) - 0xdev
+#### Performance Improvements
+- (**api**) look up a category's files off the runtime thread - (fc0493d) - 0xdev
+- (**db**) build the log indexes before dropping the old ones - (f527a74) - 0xdev
+- (**db**) seek to the SQLite encoding log cursor - (db80779) - 0xdev
+- (**db**) index the log tables in their page order - (d7b6e09) - 0xdev
+- (**db**) count tagged files per space from a generated column - (e295894) - 0xdev
+- (**engine**) count encoding jobs without reading their error logs - (3c97bc6) - 0xdev
+- (**engine**) look up administrators only for blocked posts - (f406ebd) - 0xdev
+- (**engine**) warm PostgreSQL pools before cancellation tests - (7ac60eb) - 0xdev
+- (**engine**) add in-process WebP and card baselines to the raster bench - (dd73657) - 0xdev
+- (**engine**) set raster worker limits from measurements - (a2659a6) - 0xdev
+- (**engine**) restore and snapshot PostgreSQL worlds on fixture pools - (12f2956) - 0xdev
+- (**engine**) list a world's tables once per fixture - (d591fb5) - 0xdev
+- (**engine**) hash the test API token and password once per process - (ad801bc) - 0xdev
+- (**engine**) dump a SQLite world in two queries per database - (6bacb17) - 0xdev
+- (**sakka**) canonicalize the media folder once per card build - (223fab7) - 0xdev
+- (**web**) keep one date formatter per language - (1d6e069) - 0xdev
+- (**web**) load theme validators with their pages - (c00af8c) - 0xdev
+- drop the podman volume exists call before each web run - (3ae6373) - 0xdev
+#### Revert
+- fix(engine): publish from the list no wider than the list shows - (bb2aacb) - 0xdev
+- fix(engine): tell a save that somebody else saved the record meanwhile - (a1609ff) - 0xdev
+#### Documentation
+- (**backend**) put the origin_from note on origin_from - (fa15d3f) - 0xdev
+- (**db**) correct the lock order of the upload limit - (50b2c2a) - 0xdev
+- (**engine**) tell when text is stored despite another draft state - (cef22f4) - 0xdev
+- (**engine**) correct two comments on upload limits - (20eabb1) - 0xdev
+- (**engine**) say what owned work holds until it ends - (463aa25) - 0xdev
+- (**engine**) say share links default to 24 hours - (872338e) - 0xdev
+- (**engine**) correct raster worker comments and test names - (5696c49) - 0xdev
+- (**web**) say what a more visible post is - (7c7cd9f) - 0xdev
+- (**web**) describe the FormField row column as up to 320px wide - (bada97f) - 0xdev
+- (**web**) drop the live line comment's reference to a removed helper - (93ca4a0) - 0xdev
+- say how to end the share links of a post - (97170b1) - 0xdev
+- add upgrade notes for share links, invitations and themes - (2d67002) - 0xdev
+- add the video tools on Windows and macOS to the upgrade notes - (17f4448) - 0xdev
+- say what to do with older covers of private spaces - (12102f7) - 0xdev
+- add account and schedule changes to the upgrade notes - (66fbad4) - 0xdev
+- say where trusted_proxies goes and when it applies - (ebd1b72) - 0xdev
+- explain how to run Sakka behind a reverse proxy - (25c5548) - 0xdev
+- clarify restore targets and storage removal prerequisites - (2621167) - 0xdev
+- explain how to back up and restore a Sakka site - (d6e0f3c) - 0xdev
+- say every push of main needs a passed local release check - (08d15aa) - 0xdev
+- correct the home Portal theme and downgrade notes - (b85d203) - 0xdev
+- say the home sections keep the section-wrap class - (4152199) - 0xdev
+- add upgrade notes for the home Portal - (f8b9b4f) - 0xdev
+- list the image worker limits in the README - (a6d52c6) - 0xdev
+- say site builds fail without the worker - (6862f55) - 0xdev
+- state the Linux 6.12 requirement for image uploads - (d83d554) - 0xdev
+- say what logout and encoding submit check now - (4e5be5c) - 0xdev
+#### Tests
+- (**api**) keep the time limit of a delete batch in the sign-in test - (0fda3c4) - 0xdev
+- (**api**) expect the deletion count to refuse the files of the name walk - (2afb66e) - 0xdev
+- (**api**) require both outcomes in the account deletion races - (ee89e96) - 0xdev
+- (**api**) cover share links made with the instance token - (5bcdae8) - 0xdev
+- (**api**) meet an account deletion at every step of a request - (0f807af) - 0xdev
+- (**api**) expect Windows to refuse a stored category named con - (fb97a0d) - 0xdev
+- (**api**) tighten the origin-check and GET-walk tests - (83f3423) - 0xdev
+- (**api**) send every GET from a sibling origin and fail on writes - (8f9b2e9) - 0xdev
+- (**api**) send session writes to every route from other origins - (c71d9ac) - 0xdev
+- (**api**) keep the cancelled capture test's deadline below the cap - (8cd2d0b) - 0xdev
+- (**api**) keep investigation test deadlines below the one-hour cap - (ae9c9fa) - 0xdev
+- (**api**) release a held write once the revocation waits on its lock - (1a6225a) - 0xdev
+- (**api**) scan reader_routes in the top-level router allowlist - (e606b58) - 0xdev
+- (**api**) seed the spaces and sources the shared gate checks - (63e1aa4) - 0xdev
+- (**api**) attack the remaining public output transitions - (ca9b022) - 0xdev
+- (**api**) classify route parameters and walk hidden spaces - (ba58ab7) - 0xdev
+- (**api**) give tests an API router that records an origin - (8e7feb6) - 0xdev
+- (**api**) require a fixture or exemption for every mutating route - (3f8eda7) - 0xdev
+- (**api**) record the private-space verdicts of the admin fixtures - (d9a6df2) - 0xdev
+- (**api**) prove sidebar, page, navigation and portal previews write nothing - (2777c4f) - 0xdev
+- (**api**) remove a kept admin's space role only in private spaces - (d8bd619) - 0xdev
+- (**api**) attack writes by admins who keep one of two roles - (c79f311) - 0xdev
+- (**api**) present the instance token from localhost in the CSRF test - (eccc895) - 0xdev
+- (**api**) run the writer fixtures now that account delete works - (7b4e1db) - 0xdev
+- (**api**) attack capabilities of jobs a remote hub runs - (141fb28) - 0xdev
+- (**api**) attack localhost credentials from the LAN and on public routes - (6c23d53) - 0xdev
+- (**api**) attack credentials used outside the zone that minted them - (33d2bc7) - 0xdev
+- (**api**) run the protected route fixtures through the new harness - (d05b3f4) - 0xdev
+- (**api**) find the passkey MFA branch by its admission refusal - (2f390f9) - 0xdev
+- (**api**) walk read routes for private data - (a85f72c) - 0xdev
+- (**api**) add write fixtures for space pages, shares and previews - (30df907) - 0xdev
+- (**api**) add write fixtures for self-service, theme and site routes - (d77b078) - 0xdev
+- (**api**) walk every job action after every way authority ends - (d0ac005) - 0xdev
+- (**api**) merge the reworked write harness - (5a0b8a7) - 0xdev
+- (**api**) attack admin routes and classify revocations that wait - (c7b5c94) - 0xdev
+- (**api**) add write fixtures for content, settings and theme routes - (56d167a) - 0xdev
+- (**api**) attack session and account admission - (c611ebd) - 0xdev
+- (**api**) attack background job authority - (a4c6491) - 0xdev
+- (**api**) race revocations against held mutating requests - (0cf3d8b) - 0xdev
+- (**backend**) watch the lock waits of the backend the request recorded - (5b87f22) - 0xdev
+- (**backend**) record the held request's backend at its check point - (aeb2f7c) - 0xdev
+- (**backend**) cover the floor at upload and migrate, and real usage - (0201297) - 0xdev
+- (**backend**) pin the allowance refusal in the allowance change test - (5a9b055) - 0xdev
+- (**content**) move the <html> attribute tests to their own file - (89fe6e3) - 0xdev
+- (**db**) sort a fixed array in the log ordering test - (1f9caa2) - 0xdev
+- (**db**) benchmark log pages and counts on both databases - (1108c70) - 0xdev
+- (**db**) read the backend of an authorized write in tests - (d0654d8) - 0xdev
+- (**db**) expect a hidden scheduled post to answer as missing - (301574d) - 0xdev
+- (**db**) pin upload limit boundaries and the no-limit path - (def6393) - 0xdev
+- (**db**) make the failed session insert fail on PostgreSQL - (767e87f) - 0xdev
+- (**db**) seed old-schema sessions without the second factor column - (cc36b5d) - 0xdev
+- (**db**) pin the admission boundary with walking tests - (f83045d) - 0xdev
+- (**db**) decode the media presence check on PostgreSQL - (c97d66b) - 0xdev
+- (**e2e**) wait longer for a publication to show - (c9c7ca7) - 0xdev
+- (**e2e**) wait for the saved address before opening Article settings - (4be9d61) - 0xdev
+- (**e2e**) give each file of the make-public tests its own content - (3f5b4c9) - 0xdev
+- (**e2e**) wait longer for the editor to open - (7517781) - 0xdev
+- (**e2e**) match how links, Retry and publishing work now - (7c505ec) - 0xdev
+- (**e2e**) cover tag lists and media tagging - (73d099b) - 0xdev
+- (**e2e**) cover media alt text, focal point and decorative images - (3636ca2) - 0xdev
+- (**e2e**) expect 404 when purging in a space that does not exist - (8018b41) - 0xdev
+- (**e2e**) register a passkey and sign in with it - (7523f5f) - 0xdev
+- (**engine**) measure a preview's cost on the runtime thread itself - (b94e420) - 0xdev
+- (**engine**) cover a failing second read of the attribute names - (a7dccc1) - 0xdev
+- (**engine**) use expect_err for the refused log cursor - (c8cdf17) - 0xdev
+- (**engine**) count a delete for an author and leave trashed posts out - (b421ddd) - 0xdev
+- (**engine**) pin that a moved post keeps its refused publication time - (9f70c57) - 0xdev
+- (**engine**) check Quick Edit after a failed first publication - (04e3880) - 0xdev
+- (**engine**) cover both category delete responses for legacy posts - (610699a) - 0xdev
+- (**engine**) cover a scheduled post across a failed build start - (b48d072) - 0xdev
+- (**engine**) cover byte-preserving source envelope edits - (31204a1) - 0xdev
+- (**engine**) bound the open stream shutdown delay - (859d3db) - 0xdev
+- (**engine**) finish background category deletes after a timeout - (8372835) - 0xdev
+- (**engine**) check lock outcomes without formatting the lease - (b3eb556) - 0xdev
+- (**engine**) cover Quick Edit after a failed first publication - (3a1de4f) - 0xdev
+- (**engine**) stop two tests from depending on database speed - (6ca05fc) - 0xdev
+- (**engine**) read the title of a saved post on Linux - (e8cd6e7) - 0xdev
+- (**engine**) clear the refused read before the next round - (6103cac) - 0xdev
+- (**engine**) check how long a shutdown waits for open requests - (39f01d3) - 0xdev
+- (**engine**) cover a restore and a schedule around a publication - (aaef621) - 0xdev
+- (**engine**) hold a category delete inside its write gate task - (d9ad6df) - 0xdev
+- (**engine**) walk the category deletions list - (78ecba5) - 0xdev
+- (**engine**) cover the time and the block of a post that is published - (e2f8564) - 0xdev
+- (**engine**) delete 12,000 posts through a crash with a second writer - (5efdd1d) - 0xdev
+- (**engine**) pin the write gate's arrival order - (8031ac0) - 0xdev
+- (**engine**) expect the links to a blocked page in one space - (793c212) - 0xdev
+- (**engine**) give the uploader a role in the private space - (7d4504c) - 0xdev
+- (**engine**) wait for work with a running clock too - (15b1e4a) - 0xdev
+- (**engine**) cover private uploads to a name that was used before - (dfc9be0) - 0xdev
+- (**engine**) let the clock run after an answer of a silent storage - (34e7849) - 0xdev
+- (**engine**) cover which links to a blocked page are listed - (89e0c18) - 0xdev
+- (**engine**) reuse names as the account they belong to - (a11973c) - 0xdev
+- (**engine**) move a file whose name was used before between storages - (678e325) - 0xdev
+- (**engine**) check the storage lock while the file is written - (e977bcc) - 0xdev
+- (**engine**) give the record of an earlier file its owner - (121a167) - 0xdev
+- (**engine**) take no lock in a test function that returns a result - (1cb721d) - 0xdev
+- (**engine**) list no blocked post at the address of a record - (8437ba9) - 0xdev
+- (**engine**) wait for the end of an upload before its publication - (ed333e0) - 0xdev
+- (**engine**) wait for the project in the S3 version read test - (a50b62d) - 0xdev
+- (**engine**) fail instead of hanging when a time limit is missing - (19a1001) - 0xdev
+- (**engine**) count the publications of a post in every state - (b78a34d) - 0xdev
+- (**engine**) let the author give a blocked post its new time - (961413e) - 0xdev
+- (**engine**) use expect_err in the media store tests - (1a3bcbb) - 0xdev
+- (**engine**) look for the manifest in the media folder - (e0788f1) - 0xdev
+- (**engine**) list the storage move's audit write as checked - (6be82fc) - 0xdev
+- (**engine**) find the upload's last write check by its name - (e665514) - 0xdev
+- (**engine**) import the media helper in the plain preview test - (00ae645) - 0xdev
+- (**engine**) give the receiver tests the upload route's body limit - (c86d4ac) - 0xdev
+- (**engine**) read the size of an upload in progress from its file - (d8155f9) - 0xdev
+- (**engine**) put both storages of the shared folder test in one folder - (07442ec) - 0xdev
+- (**engine**) let the author move its scheduled post - (62b5d13) - 0xdev
+- (**engine**) reschedule another author's post as a site administrator - (d7e1f2c) - 0xdev
+- (**engine**) expect no time on a wiki post without an author - (137b3ff) - 0xdev
+- (**engine**) use the configured second storage in the bucket test - (0f27836) - 0xdev
+- (**engine**) cover a refused detail change and a closed name in use - (4b84114) - 0xdev
+- (**engine**) cover lost roles and hidden blocked posts - (34d5683) - 0xdev
+- (**engine**) cover blocked schedules and hidden media further - (c91a4db) - 0xdev
+- (**engine**) cover compressed ranges and escaped video names - (940863e) - 0xdev
+- (**engine**) check a video's last source in one place - (ff8cc4e) - 0xdev
+- (**engine**) cover uploads whose sign-in check or storage fails - (fe269b2) - 0xdev
+- (**engine**) change visibility through the settings endpoint - (7ed8a5f) - 0xdev
+- (**engine**) compare the name a repeated upload answers with - (791e34f) - 0xdev
+- (**engine**) cover the storage lock of a stalled upload - (60d52e3) - 0xdev
+- (**engine**) cover a disconnect while preview files are prepared - (b7d4611) - 0xdev
+- (**engine**) preserve storage settings and locks in test sites - (173d885) - 0xdev
+- (**engine**) cover passkey and provider handoffs to TOTP - (05e7716) - 0xdev
+- (**engine**) cover operator access and retained account settings - (a0fd43d) - 0xdev
+- (**engine**) terminate the storage lock release statement - (721673e) - 0xdev
+- (**engine**) AVIF uploads through the cleaning worker - (eccc399) - 0xdev
+- (**engine**) keep the commit wait going while its connection is held - (d664011) - 0xdev
+- (**engine**) build the compiler bench with the source scan module - (1104d02) - 0xdev
+- (**engine**) judge the many-posts category delete by its commit - (2bb0f73) - 0xdev
+- (**engine**) hold a category delete past its route timeout - (3bd745b) - 0xdev
+- (**engine**) use the shared test-only file rule in two more scans - (38adddc) - 0xdev
+- (**engine**) scan for parser and archive calls outside their bounds - (73dee4f) - 0xdev
+- (**engine**) add resource-bounds attacks through the API router - (8cd0eda) - 0xdev
+- (**engine**) accept the table-source snapshot's session-only state - (de0f4e9) - 0xdev
+- (**engine**) exempt the bulk media audit writes in their owned bodies - (4d98e32) - 0xdev
+- (**engine**) wait for a dropped space update's build request - (c833dab) - 0xdev
+- (**engine**) let the dropped mirror test fail on the mirror - (e90e05e) - 0xdev
+- (**engine**) show the next claim refuses a revoked bulk move - (46ce852) - 0xdev
+- (**engine**) check that owned work outlives a dropped caller - (942a197) - 0xdev
+- (**engine**) revoke a bulk move between two of its files - (fd03f60) - 0xdev
+- (**engine**) reach a retained media name through a failed audit insert - (36e66cb) - 0xdev
+- (**engine**) give the dropped page and privacy tests a buildable site - (2c503c6) - 0xdev
+- (**engine**) drop media moves and refused settings writes - (12f54bf) - 0xdev
+- (**engine**) drop page, space and media writes after their commit - (b57dfe5) - 0xdev
+- (**engine**) scan Git indexes, history and remotes after every write - (fd3a3cd) - 0xdev
+- (**engine**) check a private upload over a retained public name - (f15f84f) - 0xdev
+- (**engine**) drop write requests part-way and check what they leave - (13ac02e) - 0xdev
+- (**engine**) share one shard macro across harness modes - (b4abe95) - 0xdev
+- (**engine**) build and pass sakka's tests without default features - (b0120e6) - 0xdev
+- (**engine**) give sakka-git and sakka-media hang checks 60 s - (ef584a5) - 0xdev
+- (**engine**) bound hang checks with one shared 60 s limit - (da70866) - 0xdev
+- (**engine**) retry the loopback test's unconfined control - (6488211) - 0xdev
+- (**engine**) gate the Windows test module with a plain cfg(test) - (9e14b7e) - 0xdev
+- (**engine**) give the last two fault-worker tests the shared wait - (0579d16) - 0xdev
+- (**engine**) check the SVG pool's Busy answer without timing it - (26ddafe) - 0xdev
+- (**engine**) check a full upload pool's Busy answer without timing it - (0f5911f) - 0xdev
+- (**engine**) keep the parent-death test's record from other launches - (e0df9b6) - 0xdev
+- (**engine**) give fault-worker tests a wait that outlasts load - (9cad374) - 0xdev
+- (**engine**) tell the revocation's transaction apart without clocks - (bc0b63b) - 0xdev
+- (**engine**) attack a plain user's role in the space it acts in - (6d5f15c) - 0xdev
+- (**engine**) require every request space field to be declared - (d20bca6) - 0xdev
+- (**engine**) prove private covers reach public social cards - (ccff60f) - 0xdev
+- (**engine**) declare second spaces in the revocation harness - (55ba370) - 0xdev
+- (**engine**) poll the revocation while a released request finishes - (e6aa01b) - 0xdev
+- (**engine**) report a stuck revocation before the route timeout - (a8e601a) - 0xdev
+- (**engine**) wait for CPU limits by CPU time, not wall time - (89e640a) - 0xdev
+- (**engine**) cover an import racing a home Portal save - (e0f3fce) - 0xdev
+- (**engine**) return an error from the log buffer instead of unwrapping - (bfc9616) - 0xdev
+- (**engine**) cover the end of a wait for a compiler permit - (74e379b) - 0xdev
+- (**engine**) make raster tests fail on a broken implementation - (a61cab3) - 0xdev
+- (**engine**) cover social card cover and error cases - (71f60eb) - 0xdev
+- (**engine**) scan for every public in-process image decode - (913d95c) - 0xdev
+- (**engine**) forbid raster decodes outside the confined worker - (300fc51) - 0xdev
+- (**engine**) prove the worker's image limits and card mapping - (9234cac) - 0xdev
+- (**engine**) cover default ACL inheritance on Linux - (011502b) - 0xdev
+- (**engine**) give serial write_after_revocation pools one connection - (527364d) - 0xdev
+- (**engine**) cover raster text cuts inside a character - (e505a86) - 0xdev
+- (**engine**) print a fixture's run table before releasing its worlds - (e9dc671) - 0xdev
+- (**engine**) check that a capture refuses a generated column - (193b0c3) - 0xdev
+- (**engine**) refuse PostgreSQL worlds whose rules fire in replica mode - (db6101b) - 0xdev
+- (**engine**) see a table a run adds where the table list missed it - (64caaa6) - 0xdev
+- (**engine**) keep file modification times in restored worlds - (e14110d) - 0xdev
+- (**engine**) drop captured world schemas at release - (e10082c) - 0xdev
+- (**engine**) give up dropping a fixture schema held by a lock - (08b0487) - 0xdev
+- (**engine**) refuse worlds a PostgreSQL restore cannot rebuild - (963a79e) - 0xdev
+- (**engine**) always drop the role the replication-role test creates - (b304d0f) - 0xdev
+- (**engine**) join the BLOCKED timeout message of an exclusive gate - (94257ad) - 0xdev
+- (**engine**) fail a restore that comes too long after its capture - (6133c64) - 0xdev
+- (**engine**) copy a PostgreSQL capture from one snapshot - (89aa980) - 0xdev
+- (**engine**) refuse each_run on a fresh_worlds fixture - (3cd43ec) - 0xdev
+- (**engine**) state the real connection peak of a restoring fixture - (6e37d7b) - 0xdev
+- (**engine**) name the timeout in write_after_revocation panics - (c98190c) - 0xdev
+- (**engine**) build fresh worlds for the TOTP confirm fixture - (a198e22) - 0xdev
+- (**engine**) restore one built world per run in write_after_revocation - (ef75724) - 0xdev
+- (**media**) cover changes to a file another server took over - (6cac7a8) - 0xdev
+- (**media**) a link in place of a file is not a missing file - (695b41f) - 0xdev
+- (**sakka**) give the walk's world-changing tests copies of one world - (ed424e7) - 0xdev
+- (**sakka**) check permit counts after a cancelled or shut-down wait - (5259df5) - 0xdev
+- (**sakka**) read the commit a repairing legacy restore writes - (5853601) - 0xdev
+- (**sakka**) check that a refused move names the category - (336bac0) - 0xdev
+- (**sakka**) reach the reservation check in the case-alias test - (a8e43d1) - 0xdev
+- (**sakka**) give each trash fixture statement its own bind list - (e3e05a2) - 0xdev
+- (**sakka**) cover setting a record post to draft from the post list - (bf9083c) - 0xdev
+- (**sakka**) move the stored published input with a moved record post - (9451075) - 0xdev
+- (**sakka**) run the log capture check in its own process - (d664fe1) - 0xdev
+- (**sakka**) refuse a new post at a case alias of a reserved route - (761f46c) - 0xdev
+- (**sakka**) move the trash restore tests into their own module - (096a71b) - 0xdev
+- (**sakka**) capture log lines that other threads reached first - (6c39276) - 0xdev
+- (**sakka**) drop a /media check that passes for any missing file - (cdf2e3b) - 0xdev
+- (**sakka**) check variant and scoped remote covers answer alike - (0a34f50) - 0xdev
+- (**sakka**) check the account named in media batch audit rows - (ab0c99c) - 0xdev
+- (**sakka-content**) drop home render tests the section page path covers - (7bc76ba) - 0xdev
+- (**sakka-db**) capture a test database and make copies of it - (9299b7c) - 0xdev
+- (**sakka-db**) compare definitions in the PostgreSQL copy guard - (f8ff963) - 0xdev
+- (**sakka-db**) report a failed template build instead of retrying it - (636f5f3) - 0xdev
+- (**sakka-db**) list the held orphan first in the sweep lock test - (5eeaa44) - 0xdev
+- (**sakka-db**) sweep only names of the fixture form - (470ee0a) - 0xdev
+- (**sakka-db**) test the orphan grace at a chosen time - (0908793) - 0xdev
+- (**sakka-db**) say what keeps the shared-database firewall schema - (134e9e2) - 0xdev
+- (**sakka-db**) hold the legacy firewall schema across its reopen - (6fbc564) - 0xdev
+- (**sakka-db**) keep fixture pool connections open for the pool's life - (cc06b51) - 0xdev
+- (**sakka-db**) copy PostgreSQL fixtures from a migrated template - (d09550b) - 0xdev
+- (**sakka-db**) drop each orphaned fixture schema in one sweeper - (143b10e) - 0xdev
+- (**sakka-db**) copy SQLite fixtures from one migrated image - (2503231) - 0xdev
+- (**sakka-db**) reuse one content database in the firewall limit test - (35acb95) - 0xdev
+- (**sakka-db**) cover a space restore beside the home Portal row - (ef5494f) - 0xdev
+- (**scripts**) check both workspace test passes - (22540ea) - 0xdev
+- (**scripts**) name the compiler probe for the S3 storage tests - (9c0e20b) - 0xdev
+- (**scripts**) run sakka's own tests of S3 storages - (7ef2970) - 0xdev
+- (**scripts**) drop a pre-push test that repeats another - (137b6ed) - 0xdev
+- (**web**) keep the seeded encode row on the first Logs page - (0586935) - 0xdev
+- (**web**) check the empty Logs page next to a source error again - (939bf9a) - 0xdev
+- (**web**) seed an audit entry for each logs layout check - (741a7e2) - 0xdev
+- (**web**) verify saved wiki contributors before reloading - (9a072e8) - 0xdev
+- (**web**) check the full wiki document after autosave - (8593776) - 0xdev
+- (**web**) wait for contributor updates on the edited wiki page - (dbb7598) - 0xdev
+- (**web**) verify wiki moves and rollback on cycle rejection - (e7dee7f) - 0xdev
+- (**web**) match wiki autosaves and parent updates - (575aedd) - 0xdev
+- (**web**) verify specific note saves and forward links - (2b066aa) - 0xdev
+- (**web**) verify the missing wiki page request returns 404 - (6e73337) - 0xdev
+- (**web**) cover a failed first group in a multi-file upload - (a7d388b) - 0xdev
+- (**web**) match the published post and require valid retry IDs - (22ace36) - 0xdev
+- (**web**) load category deletions in space privacy tests - (f75650a) - 0xdev
+- (**web**) preserve pending title saves after a refused rename - (1a89c8e) - 0xdev
+- (**web**) move the tests of asked-for saves to their own file - (294716c) - 0xdev
+- (**web**) compare the positions of names in the wiki page tree - (d7efe2b) - 0xdev
+- (**web**) use a set clock for text saved before a button - (bf20037) - 0xdev
+- (**web**) find the theme card before deleting it - (1d07069) - 0xdev
+- (**web**) check the theme card after a delete - (2657879) - 0xdev
+- (**web**) read the source files once in the text colour checks - (ac9d899) - 0xdev
+- (**web**) cover a background category delete end to end - (5b255ae) - 0xdev
+- (**web**) drop the Enter steps that could not fail - (ef9dd9c) - 0xdev
+- (**web**) cover an article whose first publication failed - (5479048) - 0xdev
+- (**web**) cover a save that is refused while a post is being published - (f015085) - 0xdev
+- (**web**) give the editor page test the state its head reads - (833f2f9) - 0xdev
+- (**web**) cover more changes that a save may or may not go over - (e8d14c4) - 0xdev
+- (**web**) cover a button on a post that fewer people may read by now - (3d2672d) - 0xdev
+- (**web**) cover a chosen visibility and time after the post changed - (b8ed9c5) - 0xdev
+- (**web**) cover the decisions about a save as tables - (5dd2c9c) - 0xdev
+- (**web**) allow the fixed colours of the editor's error bar - (acd2a59) - 0xdev
+- (**web**) count the English texts after one was removed - (db3f056) - 0xdev
+- (**web**) clear unused storage answers between upload tests - (50a2778) - 0xdev
+- (**web**) read the options of the open row menu only - (3026db6) - 0xdev
+- (**web**) tell the visibility tests which kind of space they save in - (b4266a9) - 0xdev
+- (**web**) allow more time for three checks on Woodpecker - (0b7e168) - 0xdev
+- (**web**) account for the removed note deletion prompt - (0467f1d) - 0xdev
+- (**web**) find the space again after returning to the list - (0337e64) - 0xdev
+- (**web**) wait for publication before checking the request log - (1131f17) - 0xdev
+- (**web**) trash the draft as its author before removing users - (2015069) - 0xdev
+- (**web**) find the picker menu through its listbox ID - (42c2089) - 0xdev
+- (**web**) account for the storage and Trash messages - (be1face) - 0xdev
+- (**web**) click the empty padding in the theme footer - (adac254) - 0xdev
+- (**web**) restore space policies after each permissions case - (5f9bda3) - 0xdev
+- (**web**) give media usage fixtures distinct image contents - (0c98653) - 0xdev
+- (**web**) check a gallery image's touch targets in the section editor - (ff14445) - 0xdev
+- (**web**) share the 44px touch-target check between editor specs - (9335dc1) - 0xdev
+- (**web**) measure a labelled input by its label in the block editor spec - (c0f9998) - 0xdev
+- (**web**) check the remix editor's focal point picker in its layout spec - (c19affe) - 0xdev
+- (**web**) load the app's merged messages in the search index test - (4965a57) - 0xdev
+- (**web**) give the router tests' useAuth mocks the check fields - (c2ccabd) - 0xdev
+- (**web**) cover 500 and 429 in the signed-in user retry test - (00cab4b) - 0xdev
+- (**web**) check UI dates in two languages instead of stubbing navigator - (ac1ae2f) - 0xdev
+- (**web**) wait for the server's write lock when seeding e2e databases - (8385b06) - 0xdev
+- (**web**) flag static fills that hide a bound state fill - (7145930) - 0xdev
+- (**web**) expect one fill utility on the selected media card - (0c6c569) - 0xdev
+- (**web**) expect one fill utility on the active media space - (ecdad9d) - 0xdev
+- (**web**) expect one fill utility on the active history entry - (da9f94d) - 0xdev
+- (**web**) expect one fill utility on the media visibility toggle - (503e657) - 0xdev
+- (**web**) expect unselected tag filter rows to take the accent tint on hover - (26d0a56) - 0xdev
+- (**web**) expect a hover outline on tinted controls without a hover fill - (66f1d30) - 0xdev
+- (**web**) expect the critical storage figure in the danger text colour - (b564930) - 0xdev
+- (**web**) expect the address rename input on the warning tint - (53a6849) - 0xdev
+- (**web**) expect the Paired card style label as the amber Badge - (4472c28) - 0xdev
+- (**web**) expect the bundle star on the warning tint - (bfe1e55) - 0xdev
+- (**web**) expect dark and high contrast colours on the homepage tile - (2f2a6d6) - 0xdev
+- (**web**) expect a selected media backend drawn like the All button - (4a33275) - 0xdev
+- (**web**) expect remove buttons on hovered rows to take the danger tint - (4ba627e) - 0xdev
+- (**web**) expect the users card Delete button on the danger tint - (b8d470a) - 0xdev
+- (**web**) expect a frozen bundle's toggle on the warning tint - (338c00a) - 0xdev
+- (**web**) expect a private file's visibility toggle on the warning tint - (5674346) - 0xdev
+- (**web**) expect the active Light button on the warning tint - (985f5bd) - 0xdev
+- (**web**) expect the theme component override count as a Badge - (8909edf) - 0xdev
+- (**web**) expect the component inheritance chips as Badges - (d44cc24) - 0xdev
+- (**web**) expect the decoration placement chips as Badges - (30627cc) - 0xdev
+- (**web**) expect the delete category draft chip as the draft Badge - (33f2d45) - 0xdev
+- (**web**) expect the media card chips as Badges - (1981463) - 0xdev
+- (**web**) expect the snippet type chip as a Badge - (a71d349) - 0xdev
+- (**web**) expect the history panel change types as Badges - (a59ac10) - 0xdev
+- (**web**) expect the command palette kind chips on Badge colours - (75a5731) - 0xdev
+- (**web**) expect a teal Badge variant - (3fbe613) - 0xdev
+- (**web**) expect the tag filter rows on the status tints - (bffaf82) - 0xdev
+- (**web**) check filter pills draw admin fills and text colours - (e44ce5f) - 0xdev
+- (**web**) check the status tints for notices and danger hovers - (2135ee0) - 0xdev
+- (**web**) check draft space pages show the Draft badge - (07b8abd) - 0xdev
+- (**web**) check text colours do not fall back from undefined tokens - (9fac288) - 0xdev
+- (**web**) check success text on the accent tint - (77e8598) - 0xdev
+- (**web**) check a published space page shows the Published badge - (a33a8f8) - 0xdev
+- (**web**) check no admin text is drawn in a fixed colour - (876d760) - 0xdev
+- (**web**) click the boundary between two Logs table cells - (e34bb64) - 0xdev
+- (**web**) build the relative module id on the fixture's own drive - (ad891f5) - 0xdev
+- (**web**) expect the TOTP date in the UI language, not the system's - (83695c6) - 0xdev
+- (**web**) check text on the accent tint uses the accent text colour - (d4b6332) - 0xdev
+- (**web**) check badge text on hovered rows and badge fill bases - (e332b2a) - 0xdev
+- (**web**) check badge, chip and status text contrast in every theme - (1e16e67) - 0xdev
+- (**web**) upload a real cover in the card source test - (3d3a22c) - 0xdev
+- (**web**) find the editor status bar by a test id - (d46ee0b) - 0xdev
+- (**web**) start the phone theme test from the auto theme mode - (d38a50f) - 0xdev
+- (**web**) name the theme reset test after unpublished changes - (57f98da) - 0xdev
+- (**web**) require the menu row to be fully on screen - (533f76a) - 0xdev
+- (**web**) say why the space name is checked after the resize - (1975930) - 0xdev
+- (**web**) scroll the Invitations table with a sideways wheel - (c2fd103) - 0xdev
+- (**web**) create and reach a space from the phone menu - (ddbd8c2) - 0xdev
+- (**web**) switch the admin theme from the phone menu - (0e74a74) - 0xdev
+- (**web**) switch the admin theme from a desktop-width window - (e52122f) - 0xdev
+- (**web**) test rail creation in a short window, not a phone - (ac87c15) - 0xdev
+- (**web**) find the active view in the phone menu at 320px - (4afcb66) - 0xdev
+- (**web**) check the phone menu and Layout's side navigation - (2bcbaa2) - 0xdev
+- (**web**) read the theme editor status for unpublished changes - (a0d956b) - 0xdev
+- (**web**) find the account settings titles as page headings - (8c9f0dd) - 0xdev
+- (**web**) check the Invitations columns past the panel scroll into view - (48a4556) - 0xdev
+- (**web**) check Fit available space against the preview area width - (7d07d25) - 0xdev
+- (**web**) quote the left edge test name so the spec parses - (7180709) - 0xdev
+- (**web**) check the Invitations table fits beside the details panel - (8a6ff24) - 0xdev
+- (**web**) revoke the invitations the layout checks seed - (0fdbc53) - 0xdev
+- (**web**) rebuild after the Pages focus ring check in an afterEach - (b37d6ef) - 0xdev
+- (**web**) check Fit available space against the preview frame width - (dbb3100) - 0xdev
+- (**web**) prove a failed theme save keeps the edit unpublished - (fa6f12b) - 0xdev
+- (**web**) stub the home Portal page in the redirect test - (22d7aa8) - 0xdev
+- (**web**) read Unpublished changes for a home edit saved after Publish - (df8a185) - 0xdev
+- (**web**) rebuild after the focus ring check deletes its page - (345e39e) - 0xdev
+- (**web**) wait for the rebuild before checking a deleted page - (d760f46) - 0xdev
+- (**web**) find the spaces search and New space in the page - (7430756) - 0xdev
+- (**web**) find the new theme Create button by its exact name - (59a87ec) - 0xdev
+- (**web**) read the theme editor's publish status - (9094c2b) - 0xdev
+- (**web**) give the role select check a member to look at - (0c8834c) - 0xdev
+- (**web**) measure the Layout preview against the editor area - (6fb341f) - 0xdev
+- (**web**) wait for the invitations API answer after a reload - (3f91f1a) - 0xdev
+- (**web**) check the top bar tab focus ring above phone width - (fdefa5f) - 0xdev
+- (**web**) compare touch target heights in whole layout units - (1e7dea6) - 0xdev
+- (**web**) find the Your settings headings in the page header - (5fde649) - 0xdev
+- (**web**) bundle only the client and contracts in the client test - (96be3a4) - 0xdev
+- (**web**) check the home Portal panes and phone navigation as built - (76e35f4) - 0xdev
+- (**web**) tighten the home Portal e2e checks and restores - (4b1fabb) - 0xdev
+- (**web**) move e2e specs off the removed home sections API - (567d1f5) - 0xdev
+- (**web**) cover the home Portal draft and publish in e2e - (c11a314) - 0xdev
+- (**web**) cover the RowMenu click wiring - (da7eb3b) - 0xdev
+- (**web**) skip the popover polyfill in node-environment tests - (d554aba) - 0xdev
+- (**web**) install the popover polyfill for every test - (f9d8c97) - 0xdev
+- (**web**) find the allowance dialog by its <dialog> element - (18d0981) - 0xdev
+- (**web**) cover writers' upload usage and refusals end to end - (edb39be) - 0xdev
+- (**web**) check the /write refusal ends in one full stop - (148ded7) - 0xdev
+- (**web**) share the noise PNG and file drop e2e helpers - (b13b2e4) - 0xdev
+- (**web**) wait for upload usage before asserting the site line is gone - (edde537) - 0xdev
+- (**web**) cover upload limits end to end - (e8e57a7) - 0xdev
+- (**web**) read the source tree asynchronously in two tests - (c150c49) - 0xdev
+- (**web**) count the command palette's name among the locale keys - (ff7c434) - 0xdev
+- (**web**) scope the dialog Tab checks and cover the forced Escape - (47e9a2d) - 0xdev
+- (**web**) test the media preview against clicks a browser can make - (9a0a965) - 0xdev
+- (**web**) find the move modal through its dialog role - (26b5aec) - 0xdev
+- (**web**) expect no stored capabilities on local encoding jobs - (317a5d6) - 0xdev
+- record where the inline style filter bounds the CSS parser - (345b691) - 0xdev
+- send every route the names a file system reads otherwise - (85aac4b) - 0xdev
+- check the honeypot plan of the query the logs really run - (3d38905) - 0xdev
+- attack sign-in providers and the escaping of built pages - (d6eef97) - 0xdev
+- add an opt-in diagnostic for overlapping video claims - (742a8ce) - 0xdev
+- diagnose overlapping local video claims on one source - (d6e67d1) - 0xdev
+- compare the storage tests with real answers and texts - (2b19590) - 0xdev
+- use the published signature format for repair fixtures - (78a9d42) - 0xdev
+- compare a refused merge's file tags with those stored before it - (be37be7) - 0xdev
+- pin the 500 for Ribotag errors and list where each can come from - (a1f1a1b) - 0xdev
+- run the category delete attacks in the one-worker pass - (3dc7d6f) - 0xdev
+- check the PostgreSQL test role before the postgres scope runs - (2dd74de) - 0xdev
+- fake lstat only for web/node_modules in forget-windows tests - (37625b7) - 0xdev
+- copy every script module into the test runner fixtures - (286b846) - 0xdev
+- check that _web.py does not import the dev server module - (94153f1) - 0xdev
+- pin the upload allowance route's audit action - (7e2c7c1) - 0xdev
+- split the audit failure mode into one test per fixture shard - (319716d) - 0xdev
+- pin the audit actions each harness route writes - (23b5d3e) - 0xdev
+- follow an audit write's result through blocks and helpers - (b7c5240) - 0xdev
+- skip test-only functions whose signature has a comma - (0bd2caa) - 0xdev
+- exempt only the one crawler audit write the scan allows - (c919f99) - 0xdev
+- check the failed sign-in row's action and resource - (8b79820) - 0xdev
+- show a record's post.publish row commits with its publication - (c31db99) - 0xdev
+- cover media deletes whose account is deleted after the claim - (fec2b4d) - 0xdev
+- drop two sign-in audit row tests that passed by timing - (75d1133) - 0xdev
+- read the audit harness's control rows once, without waiting - (22be91e) - 0xdev
+- flag audit writes whose error is dropped or spawned - (007490c) - 0xdev
+- fail when an audit write can be lost while its change stands - (885c3aa) - 0xdev
+- exempt /packages from the read access walk - (44dc241) - 0xdev
+#### Build system
+- (**deps**) pin baitai to a147cea for AVIF cleaning - (a155230) - 0xdev
+- (**deps**) drop the unused events package - (f54aa45) - 0xdev
+- (**deps**) refuse npm package versions younger than 7 days - (537a7d1) - 0xdev
+- (**deps**) drop the unused rquickjs dependency - (4a8c485) - 0xdev
+- (**web**) load mood-web as its own chunk - (51f216f) - 0xdev
+- embed web files without their timestamps - (86a3cf6) - 0xdev
+- exempt four advisory fixes from the release age check - (a8ca035) - 0xdev
+- take the baitai crates from their own repository - (5bad842) - 0xdev
+- run editor browser specs in a Playwright container - (2b29361) - 0xdev
+- build the frontend in the container for dev runs - (451d778) - 0xdev
+- run web tests, audit and contracts in the container - (e0e89b1) - 0xdev
+- pin the CI tools built with Rust 1.100.0 - (7384c84) - 0xdev
+- move to Rust 1.100.0 - (2f7fc86) - 0xdev
+- compile sakka-git and mamori only with the serve feature - (1fbf549) - 0xdev
+#### Continuous Integration
+- give the release check four hours - (d197e2d) - 0xdev
+- keep trying to download the dependencies for 45 minutes - (3bb6b67) - 0xdev
+- unpack nasm on Windows with Python - (1da1eda) - 0xdev
+- run the Rust tests and clippy on Windows on GitHub - (30aa35c) - 0xdev
+- run the browser tests on GitHub - (8373320) - 0xdev
+- test a branch whose files equal those of main - (8f72b1d) - 0xdev
+- stop checking the secrets of a push pipeline that no longer exists - (e2c8420) - 0xdev
+- run every release check on GitHub but the browser tests - (9143d4a) - 0xdev
+- run the script tests on GitHub for every file they read - (3c356e1) - 0xdev
+- test main on GitHub, and every branch without a difference from it - (c7ace0d) - 0xdev
+- run Codeberg's pipeline only for releases and by hand - (4f6bf06) - 0xdev
+- run every Linux check on GitHub for pushed branches - (42343a1) - 0xdev
+- fetch the dependencies once for GitHub's test jobs - (03cbc70) - 0xdev
+- start GitHub's test containers with an init process - (d51a85b) - 0xdev
+- run the binaries' PostgreSQL tests on GitHub too - (429b703) - 0xdev
+- run the binaries' SQLite tests on GitHub - (57a1c6f) - 0xdev
+- compile fewer times on CircleCI - (c273476) - 0xdev
+- run the binaries' unit tests on CircleCI - (9107b91) - 0xdev
+- install nasm in the x86-64 steps that build the engine - (f9945f5) - 0xdev
+- test sakka without default features in the release check - (53c46b9) - 0xdev
+- update runner tests and help text for the sakka-media s3 pass - (de1d3d2) - 0xdev
+- test and lint sakka-media with s3 in the local release check - (530d02b) - 0xdev
+- pin the first compile cache snapshots - (942f967) - 0xdev
+- pin sccache 0.19.0 - (769a369) - 0xdev
+- check the push pipeline's secrets before main is pushed - (97fb3cb) - 0xdev
+- read the compile cache in the Rust build steps - (6edcafc) - 0xdev
+- restore and upload compile cache snapshots - (d0a56ea) - 0xdev
+- build sccache 0.19.0 as a prebuilt tool - (575a022) - 0xdev
+- install psql in the release check's PostgreSQL bin test steps - (cdb2c27) - 0xdev
+- admit the template connections in the PostgreSQL test budget - (bf59728) - 0xdev
+- raise the push time checks to 40 minutes - (be2b83b) - 0xdev
+- run the Rust steps when clippy.toml changes - (9d3e5c2) - 0xdev
+- say the time check measures each workflow, with first-estimate budgets - (4e09c69) - 0xdev
+- fail a pipeline that runs past its time budget - (d3888e9) - 0xdev
+- run the sakka-db PostgreSQL tests only when their inputs change - (df457b4) - 0xdev
+- lint with clippy on Codeberg and in the local release check - (0c50d2f) - 0xdev
+- run the heavy test suites only in the local release check - (1d285ff) - 0xdev
+- lint the web app in test-web - (20778cc) - 0xdev
+- cap the test workers of the steps that run side by side - (d59b34c) - 0xdev
+- run the PostgreSQL tests side by side after one build - (4edc753) - 0xdev
+- run the SQLite binary tests in three parallel steps - (d724fc0) - 0xdev
+- run the PostgreSQL tests in a workflow of their own - (5ad0f0b) - 0xdev
+- add a step script that waits for another workflow of the pipeline - (9aeba70) - 0xdev
+- check the secrets of every workflow file Woodpecker reads - (7d5c240) - 0xdev
+#### Refactoring
+- (**api**) move revocation kinds out of the harness runner - (f844242) - 0xdev
+- (**api**) move the registration tests to auth/tests/register.rs - (cd552a2) - 0xdev
+- (**backend**) move the route coverage tests into their own file - (31e29bc) - 0xdev
+- (**backend**) share the size unit between the size formatters - (e24f7b7) - 0xdev
+- (**backend**) move the users handler tests to their own file - (3b9c6f4) - 0xdev
+- (**content**) move the social card tests into their own file - (d16eb64) - 0xdev
+- (**content**) move the media space scope rule to sakka-content - (5b4ad22) - 0xdev
+- (**db**) share the audit event visibility filter - (5f1f525) - 0xdev
+- (**db**) one effective allowance rule for enforcement and usage - (7f2ea2b) - 0xdev
+- (**db**) name upload and writer audit actors without wrappers - (819f344) - 0xdev
+- (**db**) take a WriteTransaction in audit::lock_actor - (97ffd87) - 0xdev
+- (**db**) document audit::log and name upload audit actors plainly - (3bcdfeb) - 0xdev
+- (**db**) name the checked actor in writer audit rows - (de40d85) - 0xdev
+- (**db**) build the pool writers requests no longer use for tests - (02d2bcb) - 0xdev
+- (**db**) let allowance and usage reads join a transaction - (51fe83e) - 0xdev
+- (**db**) one SQL visibility predicate for spaces, posts and media - (3ed1444) - 0xdev
+- (**db**) move the raw session, account and token inserts to tests - (7f2e0f7) - 0xdev
+- (**db**) move the users test module to users/tests.rs - (6f87eef) - 0xdev
+- (**engine**) keep the private file rule in one function - (21230dc) - 0xdev
+- (**engine**) decide who may read a media file in one place - (31faf7a) - 0xdev
+- (**engine**) share the draft form of a live text - (4e83949) - 0xdev
+- (**engine**) rank each visibility by name - (4be8da6) - 0xdev
+- (**engine**) share the child-process test helpers - (07ed59e) - 0xdev
+- (**engine**) move the publish time checks to their own module - (583f353) - 0xdev
+- (**engine**) count blocked posts in all spaces only - (f2aa75c) - 0xdev
+- (**engine**) split the filename claims by topic - (9794589) - 0xdev
+- (**engine**) shorten the upload's folder and store steps - (23283f1) - 0xdev
+- (**engine**) name the media upload route in one place - (f5c98b4) - 0xdev
+- (**engine**) move the preview handler tests to their own file - (2903658) - 0xdev
+- (**engine**) make the per-account slot table reusable - (db7e3ec) - 0xdev
+- (**engine**) move the preloaded graph input to its own file - (4c0438f) - 0xdev
+- (**engine**) move OIDC claim validation into its own module - (d6ea257) - 0xdev
+- (**engine**) move the category scan into its own file - (0aa19b5) - 0xdev
+- (**engine**) give a migration alias and a test local clear names - (b07b8a4) - 0xdev
+- (**engine**) move minimal_config out of the serve-only builder tests - (d084baa) - 0xdev
+- (**engine**) move the revocation wait out of the harness - (9570ecb) - 0xdev
+- (**engine**) drop the home text CSS rule no markup uses - (b946783) - 0xdev
+- (**engine**) create themes as full copies - (dc5614e) - 0xdev
+- (**engine**) share the Portal script checks and catalog choices - (2a74223) - 0xdev
+- (**engine**) clear clippy lints in Linux-only modules - (70e31b8) - 0xdev
+- (**engine**) share table lists only between PostgreSQL worlds - (555c02c) - 0xdev
+- (**media**) keep stored-variant paths in sakka-media - (aeb462d) - 0xdev
+- (**sakka**) share world copying between the walk and revocation tests - (4a87b45) - 0xdev
+- (**sakka**) move the walk world's seeding into its own module - (41b146e) - 0xdev
+- (**sakka**) recheck an empty migration's admin in grant_authority - (8822f93) - 0xdev
+- (**sakka**) share the media row loop of local and remote reads - (fb2ed58) - 0xdev
+- (**sakka**) check a cover's other space before its file - (37b309f) - 0xdev
+- (**sakka**) isolate social card cover-row tests - (7a22915) - 0xdev
+- (**sakka-content**) remove the legacy home page renderer - (a3b8e6c) - 0xdev
+- (**sakka-db**) move PostgreSQL fixture setup into its own module - (92fefc0) - 0xdev
+- (**sakka-db**) remove the home sections build setting reader - (13a9a91) - 0xdev
+- (**scripts**) tidy the sakka-db inputs check - (3e58085) - 0xdev
+- (**serve**) mount the reader routes from one function - (8a9d214) - 0xdev
+- (**web**) move the categories of a space into a component - (a3d1b47) - 0xdev
+- (**web**) remove the unused log source clients - (1fc1be7) - 0xdev
+- (**web**) remove leftovers of the section style page - (820e1a0) - 0xdev
+- (**web**) keep the theme editor's variable groups together - (61919f5) - 0xdev
+- (**web**) remove the unused section CSS rekey helper - (260d7ce) - 0xdev
+- (**web**) delete the section style page - (a60ed36) - 0xdev
+- (**web**) drop a line that no longer changes the rename field - (77df573) - 0xdev
+- (**web**) move the category API calls into their own module - (a3a0b53) - 0xdev
+- (**web**) move the decisions about a save into their own module - (56bb599) - 0xdev
+- (**web**) move the schedule dialog into a component of its own - (450b8ee) - 0xdev
+- (**web**) drop the rules for an emptied time in notes and wiki pages - (307863a) - 0xdev
+- (**web**) move theme, card and section reads out of the API client - (5a326aa) - 0xdev
+- (**web**) move media settings types into their own module - (f6e56b9) - 0xdev
+- (**web**) drop unused colour classes from the content type filter - (406330f) - 0xdev
+- (**web**) drop the width condition of the compact rail - (52ab421) - 0xdev
+- (**web**) remove the home sections editor leftovers - (bd2dfa9) - 0xdev
+- (**web**) remove the home sections editor and its client calls - (08e218d) - 0xdev
+- (**web**) build OptionSelect on the mood-web combobox - (fe78e47) - 0xdev
+- (**web**) share the size unit and the allowance minimum - (0cb6d05) - 0xdev
+- (**web**) share the upload usage bar - (e20d0d1) - 0xdev
+- (**web**) name the read batch size and keep linked .vue files - (ce3eefe) - 0xdev
+- (**web**) remove palette and theme code the modal change made dead - (3c13a83) - 0xdev
+- (**web**) let mood-web keep modals open and unmount silently - (1955588) - 0xdev
+- (**web**) render LSP docs with own Markdown code instead of marked - (91b97ce) - 0xdev
+- (**web**) move popovers to mood-web - (4d7f68a) - 0xdev
+- (**web**) call the WebAuthn API without @simplewebauthn/browser - (5589d8e) - 0xdev
+- (**web**) move native and overlay modals to mood-web - (462dca0) - 0xdev
+- (**web**) build BaseModal and EditorDialog on mood-web - (3339b63) - 0xdev
+- remove the unused hero preview route and its client - (bcaec1f) - 0xdev
+- keep the dev container's pasta settings in _web.py - (f34fed1) - 0xdev
+- move the just web command line to its own module - (cf3c8e2) - 0xdev
+- move the dev server's pasta settings and process group helper - (944e26f) - 0xdev
+- split the web runner tests by topic - (63db88b) - 0xdev
+- share the WSL command prefix between local checks - (5d1398d) - 0xdev
+- move baitai key commands and account deletion to modules - (4a5dd89) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) number the category delete migration 0139 - (79aacd7) - 0xdev
+- (**engine**) declare the lock order tests as test code to clippy - (aee56bd) - 0xdev
+- (**web**) generate the contract of a saved post - (5590e5f) - 0xdev
+- (**web**) update mood-web to 0.7.0 - (867efe5) - 0xdev
+- (**web**) vendor mood-web 0.3.0 - (7af0b15) - 0xdev
+- (**web**) vendor mood-web from the domus monorepo - (c365a29) - 0xdev
+- (**web**) vendor mood-web 0.2.1 - (c41f9d1) - 0xdev
+- (**web**) vendor mood-web 0.2.0 - (fb5b007) - 0xdev
+- (**web**) vendor mood-web 0.1.4 - (202f2dd) - 0xdev
+- (**web**) vendor mood-web 0.1.3 - (b4ae36a) - 0xdev
+- generate the contracts for left-out addresses - (5c951d1) - 0xdev
+- generate the contracts for the category deletion count - (7f6617e) - 0xdev
+- integrate the paged logs list - (0b78f9f) - 0xdev
+- integrate the settings response after a save - (15850a5) - 0xdev
+- integrate the opt-in for unconfined video tools - (c2ff612) - 0xdev
+- integrate current main into the next batch - (d7d9053) - 0xdev
+- sync the Logs branch with category deletion on main - (6fca45d) - 0xdev
+- integrate current main for the combined category checks - (0863457) - 0xdev
+- integrate current main for the combined category checks - (eac19c7) - 0xdev
+- integrate current main for the combined category checks - (eeddaa9) - 0xdev
+- integrate current main for the combined category checks - (22aaca9) - 0xdev
+- integrate current main for the combined category checks - (c114add) - 0xdev
+- integrate the current test coverage and binary test groups - (049b54a) - 0xdev
+- include Quick Edit publication regression coverage - (9cef627) - 0xdev
+- integrate the current main before validating space editing - (c457c0d) - 0xdev
+- integrate confirmation dialog keyboard focus fixes - (b920bf4) - 0xdev
+- integrate private space storage safeguards - (e3efec1) - 0xdev
+- integrate background category deletion with local main - (a4b1ad8) - 0xdev
+- regenerate the settings contracts - (49ea33e) - 0xdev
+- regenerate the API schemas and types - (e7ffc79) - 0xdev
+- regenerate the API schemas and types - (f0593c6) - 0xdev
+- regenerate the API schemas and types - (610ab17) - 0xdev
+- merge the batch media status fixes - (35148c9) - 0xdev
+- update vendored secret store script - (c528a68) - 0xdev
+- merge review fixes for the test fixtures - (4aab283) - 0xdev
+- merge faster test fixtures - (df7dc7d) - 0xdev
+- merge waiting for a free compiler during site builds - (02afa9d) - 0xdev
+- merge refusal of slugs the site build cannot load - (9f65293) - 0xdev
+- merge media moves as their own audit event - (55e262f) - 0xdev
+- merge the admin UI review fixes and the engine home head - (d91c815) - 0xdev
+- merge the social card contrast fix - (92bde8e) - 0xdev
+- merge the cross-scope media and cover fixes - (32cc357) - 0xdev
+- merge the loopback test retry - (eca3a67) - 0xdev
+- merge the pool busy test fixes - (d500075) - 0xdev
+- merge the parent-death test fix - (61921c2) - 0xdev
+- merge the media backend restart badge - (84e93a2) - 0xdev
+- merge the release-check fixes - (62c7dc5) - 0xdev
+- merge the release-check fixes - (0a428d5) - 0xdev
+- merge main into the cross-scope fixes - (47f1948) - 0xdev
+- merge the fast Codeberg CI - (2853b72) - 0xdev
+- merge main into the fast-CI branch - (b554a9c) - 0xdev
+- merge the revocation harness route timeout fixes - (0153ecd) - 0xdev
+- merge the CPU-limit test waits - (774e58b) - 0xdev
+- merge raster decoding in a confined child process - (b461041) - 0xdev
+- merge the write-after-revocation lock watch fix - (b09b02b) - 0xdev
+- merge the admin UI fixes for 1.0 - (3db4830) - 0xdev
+- merge the CI test worker cap - (87a71d6) - 0xdev
+- merge the CI engine test split - (6a20cd0) - 0xdev
+- merge the vue-i18n update - (38f9473) - 0xdev
+- remove the generated contracts of the removed home endpoints - (4bd7eb8) - 0xdev
+- merge main into the raster worker branch - (20044d3) - 0xdev
+- merge the Linux clippy fixes - (118e764) - 0xdev
+- merge the PostgreSQL test connection fix - (77ce450) - 0xdev
+- regenerate the baitai jobs schema for the new baitai pin - (978700c) - 0xdev
+- merge the baitai claim check - (f61291f) - 0xdev
+- merge main into the baitai claim check - (83666d9) - 0xdev
+- merge the read access work - (8de11cd) - 0xdev
+- merge the npm hardening work - (ca368f0) - 0xdev
+- merge main into the npm hardening branch - (cb39f06) - 0xdev
+- merge main into the read access work - (63a3c1d) - 0xdev
+- merge the baitai crates from their own repository - (06ad58b) - 0xdev
+- merge upload limits - (4eda9be) - 0xdev
+- merge audit rows into the transaction of the change they record - (cfb1840) - 0xdev
+- merge main into the npm hardening branch - (2efb0a9) - 0xdev
+- merge main into the audit row work - (1be74c3) - 0xdev
+- merge the credential rechecks in account writes and job admission - (50beb9f) - 0xdev
+- merge the hub event relay reconnect fixes - (0bd5014) - 0xdev
+- merge the outbound HTTP timeouts - (b6a8d24) - 0xdev
+- merge the faster write_after_revocation fixtures - (b064ef8) - 0xdev
+- merge the PostgreSQL CI workflow - (9c7d2e5) - 0xdev
+- merge the write_after_revocation follow-ups - (b491df6) - 0xdev
+- merge the write_after_revocation world reuse - (8f15d20) - 0xdev
+- merge the PostgreSQL write recheck fixes - (535478c) - 0xdev
+- merge the write authority rechecks - (dcea8ab) - 0xdev
+- merge main into the write recheck work - (b19b321) - 0xdev
+- merge the session admission fixes - (4bdb9fc) - 0xdev
+- merge the background job authority fixes - (ccbefe3) - 0xdev
+- merge main into the write recheck branch - (8e215d6) - 0xdev
+- merge main (Rust 1.100.0) into the write recheck branch - (07ff945) - 0xdev
+- merge the job authority branch into session admission - (cdb9aa3) - 0xdev
+- merge main into the read access branch - (076be80) - 0xdev
+- merge main into the session admission branch - (68a965a) - 0xdev
+- merge main into the job authority branch - (c5142dd) - 0xdev
+- merge main (Rust 1.100.0) into the read access branch - (1328848) - 0xdev
+- merge main (Rust 1.100.0) into the session admission branch - (a2edef2) - 0xdev
+- merge main (Rust 1.100.0) into the job authority branch - (48fb256) - 0xdev
+- merge the move to Rust 1.100.0 - (42df8fa) - 0xdev
+- inherit the workspace license in every crate - (5217eb3) - 0xdev
+- merge the second batch of write recheck fixtures - (af99225) - 0xdev
+- merge the write recheck fixtures - (c6b6a5c) - 0xdev
+- make clippy reject ureq calls that set no timeout - (271a969) - 0xdev
+#### Style
+- (**api**) format the write-after-revocation harness - (ea9e320) - 0xdev
+- (**engine**) format source envelope and scheduling tests - (8a0b229) - 0xdev
+- (**engine**) wrap two doc comments of blocked schedules - (808af40) - 0xdev
+- (**engine**) format the upload changes - (0f940f0) - 0xdev
+- (**engine**) format the media address changes - (96cd249) - 0xdev
+- (**engine**) format the account and storage changes - (7dc9fd7) - 0xdev
+- (**engine**) format the category delete step - (06c9a0f) - 0xdev
+- (**engine**) format the write_after_revocation snapshot code - (babafdd) - 0xdev
+- (**serve**) format the reader route table - (b12497f) - 0xdev
+- (**themes**) put the image rules' declarations on their own lines - (f24a413) - 0xdev
+- use ok_or and map where nothing is computed - (2ddc1ff) - 0xdev
+- restore spacing in the web output link list - (2f1f07c) - 0xdev
+- format the hub capability check and its record test - (adde493) - 0xdev
+- fix the lints clippy 1.100 reports - (cb7fb6b) - 0xdev
+
+- - -
 ## 1.0.0-rc.29 - 2026-11-23
 #### Features
 - (**scripts**) refuse release tags while Woodpecker lacks a secret - (71c8e36) - 0xdev
