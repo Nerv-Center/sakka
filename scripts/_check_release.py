@@ -208,6 +208,18 @@ def prepare_results(source: Path, evidence: Path) -> Path:
     return results
 
 
+def put_back_tracked_files(source: Path, evidence: Path) -> None:
+    """Undo what a run changed in the source's tracked files, keeping the difference.
+
+    A check that compares a generated file leaves the new one behind when it
+    fails, and the next run refuses a source with changed files.
+    """
+    changes = git(source, 'diff', '--binary', 'HEAD')
+    if changes:
+        (evidence / 'changed-files.patch').write_bytes(changes)
+        git(source, 'reset', '-q', '--hard', 'HEAD')
+
+
 def run(repo: Path, config: dict) -> int:
     try:
         import yaml
@@ -227,7 +239,7 @@ def run(repo: Path, config: dict) -> int:
         evidence.mkdir(parents=True)
         archive = evidence / 'candidate.tar'
         env = {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG', 'SSL_CERT_FILE', 'SSL_CERT_DIR') if k in os.environ}
-        record = {'steps': list(CHECKS), 'evidence': str(evidence), 'status': 'running'}
+        record = {'source': 'local', 'steps': list(CHECKS), 'evidence': str(evidence), 'status': 'running'}
         result_file = evidence / 'result.json'
         result_file.write_text(json.dumps(record, indent=2))
         code = 1
@@ -244,24 +256,27 @@ def run(repo: Path, config: dict) -> int:
             preserve_linker_config(source, evidence)
             commit = stage_snapshot(source, archive, tree)
             archive.unlink()
-            results = prepare_results(source, evidence)
-            print(f'Checking {version}, source tree {tree}\nEvidence: {evidence}', flush=True)
-            with podman_service(cache, evidence, env) as address:
-                command = [str(cli), '--disable-update-check', 'exec', '--backend-engine', 'docker',
-                    '--backend-docker-host', 'unix://' + address, '--backend-docker-api-version', '1.41',
-                    '--backend-docker-limit-cpu-quota', '800000', '--backend-docker-limit-mem', '21474836480',
-                    '--env', 'CARGO_BUILD_JOBS=4', '--env', 'RUST_TEST_THREADS=8',
-                    '--pipeline-event', 'tag', '--commit-ref', 'refs/tags/' + version,
-                    '--commit-branch', 'main', '--commit-sha', commit,
-                    '--commit-message', 'Local release validation', '--repo', '0xdev/sakka',
-                    '--repo-path', str(source)]
-                code = run_woodpecker(command, source, pipeline, env)
-            if code:
-                raise RuntimeError(f'Woodpecker failed with exit {code}; see pipeline.log')
-            record['browser'] = verify_results(results)
-            from _ci_image import verify_container
-            record['container'] = verify_container(source, commit, evidence,
-                lambda command, log: run_pipeline(command, source, log, 600, env), env)
+            try:
+                results = prepare_results(source, evidence)
+                print(f'Checking {version}, source tree {tree}\nEvidence: {evidence}', flush=True)
+                with podman_service(cache, evidence, env) as address:
+                    command = [str(cli), '--disable-update-check', 'exec', '--backend-engine', 'docker',
+                        '--backend-docker-host', 'unix://' + address, '--backend-docker-api-version', '1.41',
+                        '--backend-docker-limit-cpu-quota', '800000', '--backend-docker-limit-mem', '21474836480',
+                        '--env', 'CARGO_BUILD_JOBS=4', '--env', 'RUST_TEST_THREADS=8',
+                        '--pipeline-event', 'tag', '--commit-ref', 'refs/tags/' + version,
+                        '--commit-branch', 'main', '--commit-sha', commit,
+                        '--commit-message', 'Local release validation', '--repo', '0xdev/sakka',
+                        '--repo-path', str(source)]
+                    code = run_woodpecker(command, source, pipeline, env)
+                if code:
+                    raise RuntimeError(f'Woodpecker failed with exit {code}; see pipeline.log')
+                record['browser'] = verify_results(results)
+                from _ci_image import verify_container
+                record['container'] = verify_container(source, commit, evidence,
+                    lambda command, log: run_pipeline(command, source, log, 600, env), env)
+            finally:
+                put_back_tracked_files(source, evidence)
             check_candidate(repo, tree, evidence / 'verify.tar')
             record['status'] = 'passed'
             print('All release checks, Chromium tests and container runtime checks passed', flush=True)

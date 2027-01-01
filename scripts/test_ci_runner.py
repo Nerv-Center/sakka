@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from _check_release import (cache_lock, check_candidate, check_space, prepare_results, run_pipeline,
-                            run_woodpecker, tree_workflows)
+from _check_release import (cache_lock, check_candidate, check_space, prepare_results, put_back_tracked_files,
+                            run_pipeline, run_woodpecker, tree_workflows)
 from _ci_pipeline import CHECKS
 from _ci_snapshot import git, snapshot
 from test_ci_snapshot import repository
@@ -55,6 +55,23 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 check_candidate(repo, tree, root/'verify.tar')
             self.assertFalse((root/'verify.tar').exists())
+
+    def test_files_a_run_changed_are_saved_and_put_back(self):
+        # A failed comparison of a generated file leaves the new one behind,
+        # and the next run refuses a source with changed files.
+        with tempfile.TemporaryDirectory() as tmp:
+            source = repository(Path(tmp)/'source')
+            commit = git(source, 'rev-parse', 'HEAD')
+            (source/'built.bin').write_text('build output')
+            put_back_tracked_files(source, Path(tmp))
+            self.assertFalse((Path(tmp)/'changed-files.patch').exists())
+            for change in (lambda: (source/'edit.txt').write_text('generated during checks'), (source/'edit.txt').unlink):
+                change()
+                put_back_tracked_files(source, Path(tmp))
+                self.assertEqual(b'', git(source, 'status', '--porcelain', '--untracked-files=no'))
+                self.assertIn('edit.txt', (Path(tmp)/'changed-files.patch').read_text())
+            self.assertEqual(commit, git(source, 'rev-parse', 'HEAD'))
+            self.assertEqual('build output', (source/'built.bin').read_text())
 
     def test_the_candidate_workflows_are_the_files_woodpecker_reads(self):
         # Every .yml and .yaml file directly in .woodpecker/, by workflow name;
