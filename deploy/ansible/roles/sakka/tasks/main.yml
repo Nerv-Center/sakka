@@ -48,7 +48,7 @@
     name: sakka-network.service
     state: started
     daemon_reload: true
-  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
+  when: not (sakka_skip_runtime | default(false) | bool or ansible_check_mode)
 
 # Podman keeps a network that already exists, whatever its settings are.
 # With another gateway, Sakka would not see the visitors' addresses. Without
@@ -65,7 +65,7 @@
   register: sakka_network_inspect
   changed_when: false
   failed_when: sakka_network_inspect.stdout != sakka_network_gateway ~ ' strict'
-  when: not (sakka_skip_runtime | default(false) or ansible_check_mode)
+  when: not (sakka_skip_runtime | default(false) | bool or ansible_check_mode)
 
 - name: Ensure the state directory exists
   ansible.builtin.file:
@@ -96,7 +96,7 @@
   containers.podman.podman_image:
     name: "{{ sakka_image_repo }}:{{ sakka_image_tag }}"
     state: present
-  when: not sakka_skip_runtime | default(false)
+  when: not sakka_skip_runtime | default(false) | bool
   notify: sakka restart
 
 - name: Probe for existing api_token_hash
@@ -109,7 +109,7 @@
     sakka_should_generate_token: >-
       {{
         (sakka_regenerate_api_token | bool or (not sakka_secrets_stat.stat.exists))
-        and (not sakka_skip_runtime | default(false))
+        and (not sakka_skip_runtime | default(false) | bool)
       }}
 
 - name: Render sakka.container Quadlet
@@ -191,4 +191,4 @@
     name: "sakka-{{ sakka_instance }}.service"
     state: started
     enabled: true
-  when: not sakka_skip_runtime | default(false)
+  when: not sakka_skip_runtime | default(false) | bool
