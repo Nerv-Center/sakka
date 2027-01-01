@@ -388,6 +388,58 @@ fn secrets_apply_to_named_backends() {
     assert_eq!(wasabi.secret_key.as_deref(), Some("SECRET_TEST"));
 }
 
+/// Who can read `.secrets.toml` after [`SiteConfig::save`].
+#[cfg(unix)]
+mod secrets_file {
+    use super::*;
+    use std::fs::{self, Permissions};
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn project() -> (tempfile::TempDir, SiteConfig) {
+        let project = tempfile::tempdir().unwrap();
+        fs::write(
+            project.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        let mut config = SiteConfig::load(project.path()).unwrap();
+        config.git.token = Some("new-git-token".into());
+        (project, config)
+    }
+
+    fn mode(path: &Path) -> u32 {
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn a_new_secrets_file_is_readable_only_by_its_owner() {
+        let (project, config) = project();
+        config.save(project.path()).unwrap();
+        assert_eq!(mode(&project.path().join(".secrets.toml")), 0o600);
+    }
+
+    /// Changing the mode of the file in place is not enough: an account that
+    /// opened it before would read the secrets written after.
+    #[test]
+    fn a_save_closes_a_secrets_file_that_other_accounts_can_read() {
+        let (project, config) = project();
+        let path = project.path().join(".secrets.toml");
+        fs::write(&path, "[git]\ntoken = \"old-git-token\"\n").unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
+        let mut opened_before = fs::File::open(&path).unwrap();
+
+        config.save(project.path()).unwrap();
+
+        assert_eq!(mode(&path), 0o600);
+        let mut seen = String::new();
+        opened_before.read_to_string(&mut seen).unwrap();
+        assert!(!seen.contains("new-git-token"), "{seen}");
+        let saved = SiteConfig::load(project.path()).unwrap();
+        assert_eq!(saved.git.token.as_deref(), Some("new-git-token"));
+    }
+}
+
 /// An operator may have typed a secret into `sakka.toml`. The first save moves
 /// it, so it must not leave that file before the secrets file holds it.
 #[test]

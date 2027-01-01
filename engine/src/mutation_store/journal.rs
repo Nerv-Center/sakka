@@ -4,6 +4,7 @@ use crate::mutation_store::actions::{Action, Expected};
 use crate::mutation_store::cleanup;
 use crate::mutation_store::manifest::{self, Manifest, Record, Resolution, artifact_name};
 use crate::mutation_store::paths::{self, State, checked, ordinary, relative, state};
+use crate::project_lock::Access;
 use anyhow::{Result, ensure};
 use sakka_db::filesystem_mutations::Outcome;
 use std::collections::BTreeMap;
@@ -130,14 +131,25 @@ impl Journal {
     }
 
     pub(crate) fn write(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
-        self.replace_file(path, bytes, false)
+        self.replace_file(path, bytes, false, Access::Kept)
+    }
+
+    /// Writes a file that only its owner can open.
+    pub(crate) fn write_private(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
+        self.replace_file(path, bytes, false, Access::OwnerOnly)
     }
 
     pub(crate) fn create_file(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
-        self.replace_file(path, bytes, true)
+        self.replace_file(path, bytes, true, Access::Kept)
     }
 
-    fn replace_file(&mut self, path: &Path, bytes: &[u8], create_only: bool) -> Result<()> {
+    fn replace_file(
+        &mut self,
+        path: &Path,
+        bytes: &[u8],
+        create_only: bool,
+        access: Access,
+    ) -> Result<()> {
         self.writable()?;
         let relative_path = relative(path)?;
         let absolute = checked(&self.project, &relative_path)?;
@@ -159,22 +171,28 @@ impl Journal {
         let staged = self.reserve()?;
         let staged_path = self.directory.join(&staged);
         #[cfg(windows)]
-        let mut file = crate::project_lock::windows::stage_file(&staged_path, &absolute)?;
+        let mut file = {
+            let _ = access;
+            crate::project_lock::windows::stage_file(&staged_path, &absolute)?
+        };
         #[cfg(target_os = "linux")]
         let mut file = crate::project_lock::linux::stage_file(&staged_path, &absolute)?;
         #[cfg(all(not(windows), not(target_os = "linux")))]
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&staged_path)?;
+        let mut file = match access {
+            Access::OwnerOnly => crate::project_lock::private_file(&staged_path)?,
+            Access::Kept => OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&staged_path)?,
+        };
         file.set_len(0)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         #[cfg(target_os = "linux")]
-        crate::project_lock::linux::finish_file(&file, &absolute)?;
+        crate::project_lock::linux::finish_file(&file, &absolute, access)?;
         drop(file);
         #[cfg(all(not(windows), not(target_os = "linux")))]
-        if before.is_some() {
+        if before.is_some() && access == Access::Kept {
             fs::set_permissions(&staged_path, fs::metadata(&absolute)?.permissions())?;
         }
         let after = state(&staged_path)?

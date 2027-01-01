@@ -50,6 +50,10 @@ sakka-css    = { path = "../sakka-css" }
 # dates), in its own crate so it builds without Typst for the browser editor.
 sakka-source = { path = "../sakka-source" }
 
+[target.'cfg(unix)'.dependencies]
+# Writes the secrets file beside the old one before it takes its place.
+tempfile = { workspace = true }
+
 [dev-dependencies]
 proptest = { workspace = true }
 # The values recorded from chrono in `dates::chrono_cases`, for this crate's

@@ -809,7 +809,8 @@ impl SiteConfig {
         Ok(config)
     }
 
-    /// Save config: non-secret fields → `sakka.toml`, secrets → `.secrets.toml`.
+    /// Save config: non-secret fields → `sakka.toml`, secrets → `.secrets.toml`,
+    /// which only its owner can read.
     pub fn save(&self, project_dir: &Path) -> Result<()> {
         let secrets = SecretsConfig::from_config(self);
 
@@ -835,7 +836,7 @@ impl SiteConfig {
         let secrets_path = project_dir.join(".secrets.toml");
         if !secrets.is_empty() {
             let secrets_str = toml::to_string_pretty(&secrets)?;
-            std::fs::write(&secrets_path, secrets_str)?;
+            crate::private_file::write(&secrets_path, secrets_str.as_bytes())?;
         } else if secrets_path.exists() {
             std::fs::remove_file(&secrets_path)?;
         }

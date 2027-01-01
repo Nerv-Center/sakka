@@ -1,6 +1,7 @@
 //! Linux replacement authority, ownership, ACLs, and extended-attribute recovery.
 
 use crate::mutation_store::{journal::Journal, paths::state};
+use crate::project_lock::Access;
 use sakka_db::filesystem_mutations::Outcome;
 use std::{fs, path::Path, process::Command};
 
@@ -67,6 +68,27 @@ fn linux_replacement_preserves_source_group_acl_and_xattr() {
     journal.resolve(Outcome::Committed).unwrap();
 }
 
+/// An ACL can open a file to an account whatever its group and other bits say.
+#[test]
+fn a_private_file_keeps_its_group_and_attributes_but_no_acl() {
+    let (project, mut journal) = fixture();
+    fs::write(project.path().join(".secrets.toml"), b"before").unwrap();
+    python(
+        project.path(),
+        &format!(
+            "{ACL}\nf=p/'.secrets.toml'\ng=next((g for g in os.getgroups() if g != os.getegid()),os.getegid())\nos.chown(f,-1,g)\nos.setxattr(f,'system.posix_acl_access',acl(mask=4))\nos.setxattr(f,'user.sakka-evidence',b'preserved')\n(p/'expected').write_text(str(f.stat().st_gid))\nos.setxattr(p,'system.posix_acl_default',acl(7,5,4,5,0))"
+        ),
+    );
+    for name in [".secrets.toml", "new-secrets.toml"] {
+        journal.write_private(Path::new(name), b"after").unwrap();
+    }
+    python(
+        project.path(),
+        "import os, pathlib, stat, sys\np=pathlib.Path(sys.argv[1])\nfor name in ('.secrets.toml','new-secrets.toml'):\n    f=p/name\n    assert stat.S_IMODE(f.stat().st_mode) == 0o600,(name,oct(f.stat().st_mode))\n    assert 'system.posix_acl_access' not in os.listxattr(f),(name,'ACL')\nf=p/'.secrets.toml'\nassert f.stat().st_gid == int((p/'expected').read_text()),'group changed'\nassert os.getxattr(f,'user.sakka-evidence') == b'preserved','xattr changed'",
+    );
+    journal.resolve(Outcome::Committed).unwrap();
+}
+
 #[test]
 fn linux_new_file_and_tree_inherit_final_parent_security() {
     let (project, mut journal) = fixture();
@@ -120,7 +142,8 @@ fn linux_acl_changes_without_mode_changes_affect_fingerprints() {
 fn finishing_a_file_for_a_destination_without_a_parent_is_an_error() {
     let scratch = tempfile::tempdir().unwrap();
     let file = fs::File::create(scratch.path().join("staged")).unwrap();
-    let error = crate::project_lock::linux::finish_file(&file, Path::new("")).unwrap_err();
+    let error =
+        crate::project_lock::linux::finish_file(&file, Path::new(""), Access::Kept).unwrap_err();
     assert!(error.to_string().contains("parent"), "{error}");
 }
 

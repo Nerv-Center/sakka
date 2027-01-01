@@ -13,13 +13,24 @@ pub(crate) mod windows;
 
 pub(crate) mod permissions;
 
-pub(crate) const STORE: &str = ".sakka-mutations";
+pub(crate) const STORE: &str = sakka_content::private_file::STORE;
 pub(crate) const MEDIA_LOCKS: &str = ".sakka-media-locks";
 pub(crate) const FORMAT: &[u8] = b"sakka-mutations-v1\n";
 /// How often a process waiting for another process's project lock tries it again.
 pub(crate) const LOCK_POLL: Duration = Duration::from_millis(25);
 /// How long a CLI command waits for a server's project write to end.
 const SOURCE_LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// Which accounts can open a file that takes the place of another.
+#[cfg(feature = "serve")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    /// Those that could open the old file or, without one, those that can open
+    /// any new file in the folder.
+    Kept,
+    /// Its owner. On Windows the same as [`Access::Kept`].
+    OwnerOnly,
+}
 
 pub(crate) fn ordinary(path: &Path) -> Result<Option<Metadata>> {
     let metadata = match fs::symlink_metadata(path) {

@@ -17,8 +17,22 @@ async fn load_configuration(
     pool: &db::Pool,
 ) -> Result<(SiteConfig, crate::mutation_store::WriteGate), crate::api::ApiError> {
     let gate = crate::mutation_store::recovery::acquire(project, pool).await?;
+    // After recovery, which refuses a file whose mode changed since the crash.
+    close_to_other_accounts(&project.join(".secrets.toml"));
     let config = crate::site_config::load(project).await?;
     Ok((config, gate))
+}
+
+/// Earlier versions left the secrets file readable by every account. A file
+/// whose mode cannot be changed does not stop the start.
+fn close_to_other_accounts(file: &std::path::Path) {
+    if let Err(error) = sakka_content::private_file::restrict(file) {
+        tracing::warn!(
+            "Other accounts may be able to read {}, and its mode cannot be changed: {error}. \
+             Give the file to the account that runs Sakka and set its mode to 600.",
+            file.display()
+        );
+    }
 }
 
 /// Sakka's sandbox setting as the encoders' type. `sakka.toml` is parsed into
