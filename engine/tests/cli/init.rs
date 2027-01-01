@@ -184,6 +184,33 @@ fn init_in_a_folder_with_content_adds_no_example() {
 }
 
 #[test]
+fn init_writes_a_name_with_quotes_as_valid_toml() {
+    let folder = tempfile::tempdir().unwrap();
+    let name = r#"The "Best" \ Site"#;
+
+    init(folder.path(), &["--name", name]);
+
+    assert_eq!(title(folder.path()), name);
+}
+
+#[test]
+fn init_names_a_site_after_its_folder() {
+    // Windows does not allow quotes in the name of a folder.
+    let name = if cfg!(windows) {
+        "My Site"
+    } else {
+        r#"My "Best" Site"#
+    };
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join(name);
+    fs::create_dir(&folder).unwrap();
+
+    init(&folder, &[]);
+
+    assert_eq!(title(&folder), name);
+}
+
+#[test]
 fn init_refuses_another_name_for_an_existing_site() {
     let site = tempfile::tempdir().unwrap();
     init(site.path(), &["--name", "First"]);

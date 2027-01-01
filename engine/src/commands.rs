@@ -93,7 +93,8 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
         .get_file(SETTINGS)
         .and_then(|file| file.contents_utf8())
         .ok_or_else(|| anyhow!("Scaffold missing {SETTINGS}"))?;
-    starter_files::write_settings(&settings, &template.replace("{{site_name}}", &site_name))?;
+    let title = toml::Value::from(site_name.as_str()).to_string();
+    starter_files::write_settings(&settings, &template.replace("\"{{site_name}}\"", &title))?;
 
     println!("Initialized Sakka site: {}", site_name);
     println!("\nNext steps:");
