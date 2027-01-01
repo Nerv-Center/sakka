@@ -2,13 +2,15 @@ import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
 import { UserInfo as UserInfoSchema } from '@/api/generated'
 import { validateResponse } from '@/api/validate'
+import { apiFetch, nameAppUser } from '@/api/http-request'
+import { UserChangedError } from '@/api/http-error'
 import { Value } from '@sinclair/typebox/value'
 import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
-// Uses raw fetch() instead of request() to avoid circular dependency with
-// router and to prevent infinite redirect loops (request() redirects to
-// /login on 401, but useAuth is called from the login flow itself).
+// /api/auth/me is asked with raw fetch(), not apiFetch(): it asks who is signed
+// in now, so it must not name a user the server would compare with, and a 401
+// must not open the sign-in page, which asks it too.
 /** Who is signed in, as `currentUser` gives it. */
 export type SignedInUser = { id: string; name: string; username: string }
 
@@ -32,6 +34,13 @@ async function errorText(res: Response): Promise<string | null> {
   return body !== null && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : null
 }
 
+/** The check gave no answer, so the next `ensureLoaded` asks again, also when an earlier check had one. */
+function checkFailed(failure: SignInCheckFailure): void {
+  user.value = null
+  checkFailure.value = failure
+  loaded = false
+}
+
 export function useAuth() {
   async function loadUser(): Promise<void> {
     let res: Response
@@ -40,19 +49,15 @@ export function useAuth() {
         credentials: 'include',
       })
     } catch {
-      // Transient network error — leave `loaded` false so the next
-      // ensureLoaded() retries instead of permanently caching a null user,
-      // which would bounce a valid session to /login until reload.
-      user.value = null
-      checkFailure.value = { kind: 'network' }
+      // Transient network error. Caching a null user would bounce a valid
+      // session to /login until reload.
+      checkFailed({ kind: 'network' })
       return
     }
     if (res.status >= 500 || res.status === 429) {
       // The server could not answer now (a 503 while it cannot check the
-      // session). That is not a sign-out: leave `loaded` false so the next
-      // ensureLoaded() asks again, as after a network error.
-      user.value = null
-      checkFailure.value = { kind: 'server', status: res.status, error: await errorText(res) }
+      // session). That is not a sign-out.
+      checkFailed({ kind: 'server', status: res.status, error: await errorText(res) })
       return
     }
     try {
@@ -77,14 +82,15 @@ export function useAuth() {
         user.value = null
       }
     } catch {
-      // A 200 whose body is not JSON (a proxy's HTML page): not an answer
-      // either, so leave `loaded` false as above.
-      user.value = null
-      checkFailure.value = { kind: 'unreadable' }
+      // A 200 whose body is not JSON (a proxy's HTML page).
+      checkFailed({ kind: 'unreadable' })
       return
     }
     // Got a definitive answer (authenticated, 401 = logged out, or a
-    // drifted 200): cache it so we don't refetch on every navigation.
+    // drifted 200): cache it so we don't refetch on every navigation. Requests
+    // name this user from now on. After a check that failed they keep naming
+    // the last one: the page on screen is still that user's.
+    nameAppUser(user.value ? String(user.value.id) : null)
     checkFailure.value = null
     loaded = true
   }
@@ -100,13 +106,19 @@ export function useAuth() {
 
   /** `currentUserId` with the name to show: the display name, or the username when there is none. */
   async function currentUser(): Promise<SignedInUser | null> {
+    const who = await whoIsSignedIn()
+    return typeof who === 'object' ? who : null
+  }
+
+  /** `currentUser`, which also tells "nobody" from an answer that could not be had or read ("unknown"). */
+  async function whoIsSignedIn(): Promise<SignedInUser | 'nobody' | 'unknown'> {
     try {
       const res = await fetch('/api/auth/me', { credentials: 'include' })
-      if (!res.ok) return null
+      if (!res.ok) return res.status === 401 ? 'nobody' : 'unknown'
       const json: unknown = await res.json()
-      return Value.Check(UserInfoSchema, json) ? { id: String(json.id), name: json.display_name || json.username, username: json.username } : null
+      return Value.Check(UserInfoSchema, json) ? { id: String(json.id), name: json.display_name || json.username, username: json.username } : 'unknown'
     } catch {
-      return null
+      return 'unknown'
     }
   }
 
@@ -132,22 +144,23 @@ export function useAuth() {
     for (const hook of logoutHooks) {
       try { await hook() } catch (error) { console.error('A logout step failed', error) }
     }
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'include',
-    }).catch(() => {})
-    // Unsaved post text kept in this browser must not stay readable after sign-out. Loaded on demand,
+    try { await apiFetch('/auth/logout', { method: 'POST' }) } catch (error) {
+      // Another user is signed in since this page opened: their session and their unsaved text stay.
+      if (error instanceof UserChangedError) return
+    }
+    // Unsaved text kept in this browser must not stay readable after sign-out. Loaded on demand,
     // so the app's first page carries none of it.
     try {
       const { purgeRecoveryStorage } = await import('../editor/visual/recovery-purge')
       await purgeRecoveryStorage()
     } catch (error) {
-      console.error('Could not clear unsaved post copies from this browser', error)
+      console.error('Could not clear unsaved text from this browser', error)
     }
     removeToken() // clean up stale localStorage entries
     // Notify cache modules to clear user-specific data before routing away.
     window.dispatchEvent(new Event('sakka:logout'))
     user.value = null
+    nameAppUser(null)
     loaded = false
     // Dynamic import avoids a circular dependency between composable ↔ router.
     import('../router').then(m => m.router.push('/login')).catch(() => {})
@@ -157,5 +170,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, checkFailure, checkFailedOnPage, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
+  return { user, isAdmin, checkFailure, checkFailedOnPage, loadUser, currentUserId, currentUser, whoIsSignedIn, ensureLoaded, logout, onBeforeLogout, onLogout }
 }

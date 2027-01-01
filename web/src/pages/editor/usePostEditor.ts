@@ -43,6 +43,8 @@ import { useContributors } from '@/composables/useContributors'
 import { useAuth as _useAuthForBack } from '@/composables/useAuth'
 import { useEditorCommands } from './useEditorCommands'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
+import { useOtherUser } from '@/composables/useOtherUser'
 
 /** Owns the post editor's document state and lifecycle. `onMissing` gets the message when the post of the route is not found. */
 export function usePostEditor(onMissing: (message: string) => void) {
@@ -405,6 +407,8 @@ export function usePostEditor(onMissing: (message: string) => void) {
   }
   // After a save without an answer it is not known whether the server has what the form shows.
   const isDirty = computed(() => formChanged.value || isUnsure.value)
+  reportUnsavedWork(() => isDirty.value)
+  const { blocked: otherUserSignedIn } = useOtherUser()
 
   const needsSave = computed(() => isDirty.value || saveState.value === 'error')
 
@@ -431,6 +435,7 @@ export function usePostEditor(onMissing: (message: string) => void) {
     isLiveMode,
     isDirty,
     saving,
+    paused: otherUserSignedIn,
     save: saveAutomatically,
     intervalMs: autosaveIntervalMs,
   })

@@ -24,8 +24,8 @@ export class SignedOutError extends Error {
  */
 export class UserChangedError extends SignedOutError {
   readonly code = 'user_changed'
-  constructor() {
-    super('A different user is signed in.')
+  constructor(message = 'A different user is signed in.') {
+    super(message)
     this.name = 'UserChangedError'
   }
 }

@@ -25,6 +25,8 @@ import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useNavigationI18n } from '@/composables/useNavigationI18n'
 import type { ShellSearchItem } from './shell-search'
 import { isModalDialogOpen } from '@/utils/modal-dialog'
+import OtherUserStatus from '@/components/OtherUserStatus.vue'
+import { useOtherUser, usePageReadOnly } from '@/composables/useOtherUser'
 
 // The phone menu is closed until its button is pressed, so it loads then.
 const ShellMenuDrawer = defineAsyncComponent(() => import('./ShellMenuDrawer.vue'))
@@ -34,6 +36,8 @@ const { t: navText } = useNavigationI18n()
 
 const { user, logout } = useAuth()
 const { isOperator } = useOperator()
+const { windowClosed: otherUserWindowClosed } = useOtherUser()
+const readOnly = usePageReadOnly()
 const router = useRouter()
 
 const launcherOpen = ref(false)
@@ -236,7 +240,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             v-if="phone" ref="menuButton" type="button" class="kanri-menu-button" data-testid="kanri-menu-button"
             :aria-label="navText('menu')" aria-haspopup="dialog" :aria-expanded="menuOpen" @click="menuOpen = true"
           ><span class="i-carbon-menu" aria-hidden="true"></span></button>
-          <div class="kanri-ctx">
+          <!-- On a phone the message about the other user takes this place. -->
+          <div v-if="!phone || !otherUserWindowClosed" class="kanri-ctx">
             <template v-if="shell.level === 'space' && activeSpace">
               <span class="kanri-ctx-glyph">{{ spaceInitial(activeSpace) }}</span>
               <div class="kanri-ctx-text">
@@ -262,6 +267,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             </template>
           </div>
 
+          <OtherUserStatus v-if="otherUserWindowClosed" class="kanri-other-user" />
           <button
             class="kanri-jump"
             data-testid="kanri-jump"
@@ -294,13 +300,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         :hide-nav="phone"
         @navigate="goView">
         <main class="kanri-surface" :class="{ 'own-scroll': $route.meta.ownScroll || isVisualEditor }">
-          <RouterView v-slot="{ Component, route }">
-            <component
-              :is="Component"
-              :key="route.name === 'space-editor' ? route.path : undefined"
-              v-on="route.meta.atom === 'spaces' ? { 'space-created': _onSpaceCreated } : {}"
-            />
-          </RouterView>
+          <!-- Disables every control of the page while another user is signed in; draws no box of its own. -->
+          <fieldset class="contents" role="presentation" :disabled="readOnly">
+            <RouterView v-slot="{ Component, route }">
+              <component
+                :is="Component"
+                :key="route.name === 'space-editor' ? route.path : undefined"
+                v-on="route.meta.atom === 'spaces' ? { 'space-created': _onSpaceCreated } : {}"
+              />
+            </RouterView>
+          </fieldset>
         </main>
       </WorkspaceNavigation>
     </div>
@@ -417,6 +426,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   border-radius: 999px; padding: 6px 12px 6px 14px; cursor: pointer; color: var(--admin-muted);
 }
 .kanri-jump:hover { border-color: var(--admin-accent); }
+.kanri-other-user { margin: 4px 0 0 auto; }
 .kanri-jump-label { font-size: 13px; }
 .kanri-kbd {
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 9px; letter-spacing: .08em;

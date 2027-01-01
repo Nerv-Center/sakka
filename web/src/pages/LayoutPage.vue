@@ -3,6 +3,7 @@ import { ref, computed, watch, onScopeDispose, type Ref } from 'vue'
 import { patchPreview, measurePreviewFrame, type PreviewHighlight } from '@/composables/previewBridge'
 import { useI18n } from 'vue-i18n'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { getLayout, updateLayout, triggerBuild } from '@/api/client'
 import type { LayoutValues, LayoutState, LayoutPatch, LayoutSource } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
@@ -111,6 +112,7 @@ const isDirty = computed(() => {
   if (pendingResets.value.size > 0) return true
   return FIELDS.some(f => fieldValue(f) !== original.value![f])
 })
+reportUnsavedWork(() => isDirty.value)
 
 function applyState(st: LayoutState) {
   maxWidth.value = st.values.max_width

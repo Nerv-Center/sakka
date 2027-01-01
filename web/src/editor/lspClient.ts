@@ -1,6 +1,6 @@
 import { languageServerWithTransport } from 'codemirror-languageserver'
 import { EditorState, type Extension } from '@codemirror/state'
-import { expectedUserHeaders } from '@/api/http-request'
+import { apiFetch } from '@/api/http-request'
 import { MarkdownHoverTransport } from '@/editor/lspTransport'
 
 /**
@@ -71,11 +71,9 @@ export async function typstLspExtension(
   // in all browsers).
   let wsToken = ''
   try {
-    const res = await fetch('/api/auth/lsp-ticket', {
+    const res = await apiFetch('/auth/lsp-ticket', {
       method: 'POST',
-      credentials: 'include',
-      // A post page names its user, so the server issues no ticket to another user signed in since the page opened.
-      headers: { 'Content-Type': 'application/json', ...expectedUserHeaders() },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ space }),
     })
     if (res.ok) {

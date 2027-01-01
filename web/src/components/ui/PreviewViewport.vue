@@ -67,7 +67,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <div class="viewport-details">
         <label class="viewport-width">
           {{ t('ui.previewViewport.width') }}
-          <input :aria-label="t('ui.previewViewport.width')" type="number" min="240" max="3840" step="1" :value="widthDraft ?? width" @input="_onWidthInput" @change="_handleWidthChange">
+          <input :aria-label="t('ui.previewViewport.width')" data-search type="number" min="240" max="3840" step="1" :value="widthDraft ?? width" @input="_onWidthInput" @change="_handleWidthChange">
           <span>px</span>
         </label>
         <div class="viewport-presets" role="group" :aria-label="t('ui.previewViewport.zoom')">

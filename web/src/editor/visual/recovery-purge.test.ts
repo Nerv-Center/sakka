@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { purgeRecoveryStorage, RECOVERY_DATABASE, RECOVERY_PURGE_CHANNEL, RECOVERY_STORE } from './recovery-purge'
+import { PREVIEW_DATABASE, PREVIEW_STORE, purgeRecoveryStorage, RECOVERY_DATABASE, RECOVERY_PURGE_CHANNEL, RECOVERY_STORE } from './recovery-purge'
 import { fileDraftSession } from './recovery'
 
 /** An in-memory IndexedDB holding named databases of named stores, enough for opening, upgrading and clearing. */
-function fakeIndexedDb(existing?: Map<string, Map<string, unknown>>) {
+function fakeIndexedDb(existing?: Map<string, Map<string, unknown>>, previews?: Map<string, unknown>) {
   const databases = new Map<string, { version: number; stores: Map<string, Map<string, unknown>> }>()
   if (existing) databases.set(RECOVERY_DATABASE, { version: 1, stores: existing })
+  if (previews) databases.set(PREVIEW_DATABASE, { version: 1, stores: new Map([[PREVIEW_STORE, previews]]) })
   const opened: { name: string; version?: number; closed: boolean }[] = []
   const factory = {
     open(name: string, version?: number) {
@@ -41,12 +42,14 @@ function fakeIndexedDb(existing?: Map<string, Map<string, unknown>>) {
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals() })
 function storedKeys() { return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!).sort() }
 
-it('clears every stored copy and closes the database', async () => {
+it('clears every stored copy and closes the databases', async () => {
   const documents = new Map<string, unknown>([['["7","blog","draft","a"]', { version: 1 }], ['["8","notes","post","b"]', { version: 1 }]])
-  const { factory, opened } = fakeIndexedDb(new Map([[RECOVERY_STORE, documents]]))
+  const previews = new Map<string, unknown>([['account:7:notes:post:b', { source: 'Unsaved text', html: '<p>Unsaved text</p>' }]])
+  const { factory, opened } = fakeIndexedDb(new Map([[RECOVERY_STORE, documents]]), previews)
   await purgeRecoveryStorage(factory)
   expect(documents.size).toBe(0)
-  expect(opened).toEqual([{ name: RECOVERY_DATABASE, version: 1, closed: true }])
+  expect(previews.size).toBe(0)
+  expect(opened).toEqual([PREVIEW_DATABASE, RECOVERY_DATABASE].map(name => ({ name, version: 1, closed: true })))
 })
 
 it('tells the other tabs once every copy is gone', async () => {
@@ -76,6 +79,15 @@ it('removes the salts that name file post copies, for every user, and leaves oth
   expect(storedKeys()).toEqual(['sakka:theme'])
   // The same post now gets a new session id, so no earlier copy can be found again.
   expect((await fileDraftSession('7', location)).id).not.toBe(first)
+})
+
+it('removes the unsaved text of notes and wiki pages, for every user', async () => {
+  localStorage.setItem('sakka:draft:v2:7:notes/general/idea', '{"body":"Only in this browser"}')
+  localStorage.setItem('sakka:draft:v2:8:new:wiki/guides', '{"body":"Of another user"}')
+  localStorage.setItem('sakka:draft:new', '{"body":"From an older version"}')
+  localStorage.setItem('sakka:theme', 'dark')
+  await purgeRecoveryStorage(fakeIndexedDb().factory)
+  expect(storedKeys()).toEqual(['sakka:theme'])
 })
 
 it('resolves when the browser has no IndexedDB, still removing the salts', async () => {

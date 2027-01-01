@@ -234,6 +234,7 @@ defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.val
             <input
               v-if="!hideFilter"
               v-model="filterText"
+              data-search
               class="panel-filter"
               :placeholder="t('ui.uiEditor.filterPlaceholder')"
               @keydown.escape="filterText = ''"

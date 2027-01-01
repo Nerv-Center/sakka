@@ -12,6 +12,11 @@ afterEach(() => {
 // so the test doesn't try a real fetch.
 vi.mock('@/api/client', () => ({ listSpaces: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/post-lists', () => ({ listEveryReadablePost: vi.fn().mockResolvedValue([]) }))
+const otherUser = await vi.hoisted(async () => {
+  const { ref } = await import('vue')
+  return { windowClosed: ref(false), signedInNow: ref('unknown'), signIn: vi.fn() }
+})
+vi.mock('@/composables/useOtherUser', () => ({ useOtherUser: () => otherUser }))
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import TopBar from './TopBar.vue'
@@ -38,6 +43,19 @@ function mkSpace(slug: string, space_type: string, name: string = slug): SpaceIn
     backend_name: null, git_remote: null,
   }
 }
+
+describe('TopBar while another user is signed in', () => {
+  it('offers the sign-in once the window is closed', async () => {
+    const wrapper = mount(TopBar, { props: { space: 'drafts', category: 'essays', slug: 'borrow', savedAt: '' }, global: globalPlugins })
+    const status = () => wrapper.find('[data-testid="other-user-status"]')
+    expect(status().exists()).toBe(false)
+    otherUser.windowClosed.value = true
+    await flushPromises()
+    expect(status().get('[role=status]').text()).toBe('Another user signed in')
+    otherUser.windowClosed.value = false
+    wrapper.unmount()
+  })
+})
 
 describe('TopBar — blog mode (default behavior)', () => {
   beforeEach(() => {

@@ -1,7 +1,9 @@
-// Guard: every direct fetch() bypasses the contract-validation layer in
-// request(), so each bypass must be a conscious, documented decision. A new
-// fetch() call site fails here until it either routes through request() or
-// is allowlisted below with its reason.
+// Guards for requests that do not go through request():
+// - Every request has to name the user it was made for, so only the files in
+//   SENDS reach the network themselves; everything else calls apiFetch() or
+//   request().
+// - apiFetch() leaves the answer to its caller, past the contract validation
+//   in request(), so each file that calls it is listed in UNVALIDATED.
 import { describe, it, expect } from 'vitest'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative, dirname } from 'path'
@@ -9,16 +11,25 @@ import { fileURLToPath } from 'url'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-// path relative to src/ (forward slashes) -> why raw fetch is legitimate
-const ALLOWED: Record<string, string> = {
-  'api/http-request.ts': 'hosts the canonical request() cookie-auth and response-validation boundary',
-  'api/client.ts': 'its raw sites (FormData uploads, blob/text downloads, and endpoints that read the error body directly) all validate any JSON response via validateResponse',
-  'api/media.ts': 'its raw sites (the FormData upload and the zip blob download) validate any JSON response via validateResponse',
-  'composables/useAuth.ts': 'avoids the request()<->router circular dependency; request() redirects to /login on 401, which the login flow itself must not do',
-  'editor/lspClient.ts': 'provisions a short-lived WS auth ticket for the LSP socket; the empty catch swallows any failure so LSP support silently stays off instead of request()\'s 401 handler redirecting the open editor away to /login',
-  'composables/usePreviewFrame.ts': 'bounded preview requests validate JSON and report failures in place without redirecting the editor on 401',
-  'components/ui/FixturePreview.vue': 'best-effort load of the server-rendered home-spaces partial for the theme preview fixture; any failure must silently leave the cache empty so the fixture falls back to static markup, not throw or redirect the admin out of the theme editor via request()\'s 401 handling',
+// Both lists: path relative to src/ (forward slashes) -> why.
+const SENDS: Record<string, string> = {
+  'api/http-request.ts': 'hosts apiFetch(), which names the user',
+  'composables/useAuth.ts': 'asks /auth/me who is signed in now, so it must name nobody, and a 401 must not open the sign-in page that asks it too',
+  'api/media-upload.ts': 'an XMLHttpRequest reports upload progress; it sets the header from expectedUserHeaders()',
+  'composables/useBaitaiQueue.ts': 'an EventSource cannot send headers; it only reads the queue',
 }
+const SEND = /\bfetch\s*\(|\bnew (?:XMLHttpRequest|EventSource)\b|\bsendBeacon\s*\(/
+
+const UNVALIDATED: Record<string, string> = {
+  'api/http-request.ts': 'requestResponse() reads the error body; request() validates the answer',
+  'api/client.ts': 'FormData uploads, blob downloads, and endpoints that read the error body directly; any JSON answer goes through validateResponse',
+  'api/media.ts': 'the FormData upload and the zip download; any JSON answer goes through validateResponse',
+  'composables/useAuth.ts': 'the sign-out answer has no body',
+  'editor/lspClient.ts': 'provisions a short-lived ticket for the LSP socket; a failure leaves LSP support off instead of sending the open editor to /login',
+  'composables/usePreviewFrame.ts': 'preview requests validate JSON and report failures in place instead of leaving the editor on a 401',
+  'components/ui/FixturePreview.vue': 'best-effort load of the home-spaces partial for the preview fixture; any failure falls back to static markup',
+}
+const UNVALIDATED_CALL = /\bapiFetch\s*\(/
 
 async function walk(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true })
@@ -39,23 +50,20 @@ async function readAll(files: string[]): Promise<string[]> {
   return texts
 }
 
-describe('direct fetch() allowlist', () => {
-  it('every fetch() call site is allowlisted with a reason', async () => {
-    const offenders: string[] = []
+describe.each([
+  { name: 'a request sent without apiFetch()', calls: SEND, allowed: SENDS },
+  { name: 'an answer read past request()', calls: UNVALIDATED_CALL, allowed: UNVALIDATED },
+])('$name', ({ calls, allowed }) => {
+  it('is listed with a reason', async () => {
     const files = await walk(SRC)
     const texts = await readAll(files)
-    files.forEach((file, i) => {
-      const rel = relative(SRC, file).replaceAll('\\', '/')
-      if (!/\bfetch\s*\(/.test(texts[i]!)) return
-      if (!(rel in ALLOWED)) offenders.push(rel)
-    })
-    expect(offenders, 'new direct fetch() call sites — route through request() or allowlist with a reason').toEqual([])
+    const found = files.map(file => relative(SRC, file).replaceAll('\\', '/')).filter((_, i) => calls.test(texts[i]!))
+    expect(found.filter(rel => !(rel in allowed)), 'new call sites: route them through request(), or list them with a reason').toEqual([])
   })
 
-  it('the allowlist has no stale entries', async () => {
-    const rels = Object.keys(ALLOWED)
+  it('has no stale entries in its list', async () => {
+    const rels = Object.keys(allowed)
     const texts = await Promise.all(rels.map(rel => readFile(join(SRC, rel), 'utf8').catch(() => null)))
-    const stale = rels.filter((_, i) => texts[i] === null || !/\bfetch\s*\(/.test(texts[i]!))
-    expect(stale, 'allowlisted files no longer call fetch() — remove them').toEqual([])
+    expect(rels.filter((_, i) => texts[i] === null || !calls.test(texts[i]!)), 'listed files without such a call: remove them').toEqual([])
   })
 })

@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
+import { getCurrentScope, onScopeDispose, watch, type Ref } from 'vue'
 
 /**
  * Schedules a debounced backend save in live-mode editors (notes + wiki).
@@ -17,6 +17,8 @@ import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
  *   - Skip when there's nothing dirty (avoids no-op API calls).
  *   - Skip when a save is already in flight (`saving === true`). The trailing
  *     edge of the next doc change will pick it up.
+ *   - Wait while `paused` (the server refuses saves because another user is
+ *     signed in). Ending the pause saves what was typed meanwhile.
  */
 export interface UseLiveBackendAutosaveOptions {
   /** Reactive: whether the current space is live (notes/wiki). */
@@ -25,6 +27,8 @@ export interface UseLiveBackendAutosaveOptions {
   isDirty: Ref<boolean>
   /** Reactive: whether a save is currently in flight to the backend. */
   saving: Ref<boolean>
+  /** Reactive: whether saves have to wait. */
+  paused?: Readonly<Ref<boolean>>
   /** Creates the post, or saves its text and leaves its draft state and publish time as they are. */
   save: () => void
   /** Reactive debounce delay (ms). Same source as the local-draft autosave so
@@ -54,7 +58,7 @@ export function useLiveBackendAutosave(
 
   function fire() {
     timer = null
-    if (!opts.isLiveMode.value) return
+    if (!opts.isLiveMode.value || opts.paused?.value) return
     if (!opts.isDirty.value) return
     if (opts.saving.value) {
       // Re-arm so the trailing edge fires once the in-flight save finishes
@@ -70,6 +74,7 @@ export function useLiveBackendAutosave(
     timer = setTimeout(fire, opts.intervalMs.value)
   }
 
+  if (opts.paused) watch(opts.paused, paused => { if (!paused && opts.isDirty.value) schedule() })
   if (getCurrentScope()) onScopeDispose(cancel)
   return { schedule, cancel }
 }

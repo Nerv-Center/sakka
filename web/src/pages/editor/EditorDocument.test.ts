@@ -22,6 +22,12 @@ vi.mock('./usePostEditor', () => ({
     }),
 }))
 
+const otherUser = await vi.hoisted(async () => {
+  const { ref } = await import('vue')
+  return { blocked: ref(false) }
+})
+vi.mock('@/composables/useOtherUser', () => ({ useOtherUser: () => otherUser }))
+
 // Renders its slot only while open, so exactly the visible layout's rail mounts.
 const SidebarStub = defineComponent({
   name: 'EditorSidebar',
@@ -146,4 +152,14 @@ it('gives the manuscript head the time of a blocked schedule only', () => {
     return wrapper.getComponent(ManuscriptHead).props('blockedTime')
   }
   expect([blockedTime(true), blockedTime(false)]).toEqual([publishAt, null])
+})
+
+it('cannot save while another user is signed in', async () => {
+  const wrapper = mountLayout('pinned', 'right', { canSave: ref(true) })
+  const canSave = () => wrapper.findComponent({ name: 'EditorTabStrip' }).props('canSave')
+  expect(canSave()).toBe(true)
+  otherUser.blocked.value = true
+  await nextTick()
+  expect(canSave()).toBe(false)
+  otherUser.blocked.value = false
 })
