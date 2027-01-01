@@ -147,13 +147,13 @@ export function useAuth() {
       // Another user is signed in since this page opened: their session and their unsaved text stay.
       if (error instanceof UserChangedError) return
     }
-    // Unsaved post text kept in this browser must not stay readable after sign-out. Loaded on demand,
+    // Unsaved text kept in this browser must not stay readable after sign-out. Loaded on demand,
     // so the app's first page carries none of it.
     try {
       const { purgeRecoveryStorage } = await import('../editor/visual/recovery-purge')
       await purgeRecoveryStorage()
     } catch (error) {
-      console.error('Could not clear unsaved post copies from this browser', error)
+      console.error('Could not clear unsaved text from this browser', error)
     }
     removeToken() // clean up stale localStorage entries
     // Notify cache modules to clear user-specific data before routing away.

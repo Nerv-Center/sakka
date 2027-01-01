@@ -1,6 +1,7 @@
 import { ref, type Ref } from 'vue'
 import type { StoredState } from './useEditorState'
 import { applyEditorForm, readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
+import { TEXT_COPY_PREFIX } from '@/editor/visual/recovery-purge'
 
 type DraftData = Partial<EditorForm> & Pick<EditorForm, 'title' | 'body' | 'tags' | 'summary' | 'draft'> & {
   space?: string
@@ -63,7 +64,7 @@ function validDraft(value: unknown, fields: EditorFormRefs): value is DraftData 
 
 export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOptions) {
   const pendingDraft = ref<DraftData | null>(null)
-  const prefix = opts.accountId == null ? '' : `sakka:draft:v2:${encodeURIComponent(String(opts.accountId))}:`
+  const prefix = opts.accountId == null ? '' : `${TEXT_COPY_PREFIX}v2:${encodeURIComponent(String(opts.accountId))}:`
   let currentServerHash = ''
   /** The stored copy that this page wrote or took into its form. */
   let ownCopy: string | null = null
