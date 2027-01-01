@@ -21,7 +21,11 @@ pub(super) async fn oidc_harness(username: &str) -> (Harness, tokio::task::JoinH
             Router::new()
                 .route(
                     "/token",
-                    post(|| async { axum::Json(serde_json::json!({"access_token": "synthetic"})) }),
+                    // Reads the form: a connection that closes with unread
+                    // data can lose the answer, most often on Windows.
+                    post(|_form: axum::body::Bytes| async {
+                        axum::Json(serde_json::json!({"access_token": "synthetic"}))
+                    }),
                 )
                 .route(
                     "/userinfo",

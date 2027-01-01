@@ -477,10 +477,7 @@ async fn denied_oidc_login_does_not_create_a_local_account() {
         axum::serve(
             listener,
             Router::new()
-                .route(
-                    "/token",
-                    post(|| async { Json(serde_json::json!({"access_token": "attacker"})) }),
-                )
+                .route("/token", closed_registration::token_endpoint("attacker"))
                 .route(
                     "/userinfo",
                     get(|| async {
@@ -794,7 +791,7 @@ async fn late_callback_keeps_binding_for_the_whole_exchange_window() {
     state.oidc_providers[0].userinfo_url = format!("{provider_url}/userinfo");
     let provider = tokio::spawn(async move {
         axum::serve(listener, Router::new()
-            .route("/token", post(|| async { Json(serde_json::json!({"access_token":"local-provider-token"})) }))
+            .route("/token", closed_registration::token_endpoint("local-provider-token"))
             .route("/userinfo", get(|| async { Json(serde_json::json!({"sub":"late-callback", "preferred_username":"late-user"})) })))
             .await.unwrap();
     });
