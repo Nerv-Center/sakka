@@ -16,6 +16,8 @@ use std::sync::Arc;
 use tokio::time::timeout;
 use tower::ServiceExt;
 
+mod posts;
+
 async fn next_writer_queued(project: &Path) {
     while gate_observe::counts(project).exclusive_waiting == 0 {
         tokio::task::yield_now().await;

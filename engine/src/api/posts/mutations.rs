@@ -4,6 +4,7 @@ use super::publish_time::{requested_publish_at, requests_schedule, sets_time, st
 use crate::api::posts::*;
 use sakka_content::content::post_visibility::PostVisibility;
 use sakka_content::content::source_envelope::SourceEnvelope;
+use sakka_db::post_documents::PostLocation;
 use sakka_db::post_schedules::{forget_refusal_in, refused_schedule_at, set_scheduled_by_in};
 
 fn validate_publication_date(value: &str) -> Result<(), ApiError> {
@@ -252,13 +253,13 @@ pub async fn create(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         )
         .await?;
+        let saved_at = PostLocation {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+        };
         if sets_time(None, &fm) {
-            let location = sakka_db::post_documents::PostLocation {
-                space: space.clone(),
-                category: category.clone(),
-                slug: slug.clone(),
-            };
-            set_scheduled_by_in(&mut tx, &location, auth_user.account_id()).await?;
+            set_scheduled_by_in(&mut tx, &saved_at, auth_user.account_id()).await?;
         }
         sakka_db::audit::log_in(
             &mut tx,
@@ -270,51 +271,24 @@ pub async fn create(
             None,
         )
         .await?;
-        operation.finish(tx.commit().await).await?;
-
-        record_contributor(&state, &auth_user, &space, &category, &slug).await;
-
-        let rel = format!("content/{}/{}/{}.typ", space, category, slug);
-        crate::api::commit_for_space(
+        let guard = operation.finish_and_hold(tx.commit().await).await?;
+        let modified = crate::blocking::run(move || read_post_mtime(&path)).await;
+        let history = mirror_saved_post(
             &state,
-            &space,
-            vec![rel],
-            format!("Create {}/{}/{}", space, category, slug),
+            &saved_at,
+            codename.as_deref(),
+            head_before.as_ref(),
+            format!("Create {space}/{category}/{slug}"),
+            author_id,
         )
         .await;
+        drop(guard);
 
-        // The queue can combine a deletion and this creation into one Git commit.
-        // Record that new commit as the owner's first readable revision, rather
-        // than inferring ownership from the reused filename.
-        if let Some(codename) = codename.as_deref()
-            && auth_user.id != 0
-        {
-            let repo_rel = format!("{space}/{category}/{slug}.typ");
-            let project_dir = &state.project_dir;
-            let before = head_before.as_ref();
-            if let Some(head_after) =
-                crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before)
-                    .await
-            {
-                sakka_db::posts::record_history_start(
-                    &state.pool,
-                    &space,
-                    &category,
-                    &slug,
-                    &head_after,
-                    auth_user.id,
-                )
-                .await?;
-            }
-        }
-
-        // Rebuild so the post is immediately live (serialized via BuildQueue)
+        record_contributor(&state, &auth_user, &space, &category, &slug).await;
         state.build_queue.build_background();
-
+        history?;
         let mut info = post_info(slug, &fm);
-        let _sources =
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-        info.modified = read_post_mtime(&path);
+        info.modified = modified;
         Ok(Json(info))
     })
     .await
@@ -412,7 +386,7 @@ pub async fn update(
             ),
             None => parse_frontmatter(&raw)?,
         };
-        let location = sakka_db::post_documents::PostLocation {
+        let location = PostLocation {
             space: space.clone(),
             category: category.clone(),
             slug: slug.clone(),
@@ -596,7 +570,7 @@ pub async fn update(
         if loses_public_readability {
             sakka_db::build_revision::mark_privacy_change_in(&mut tx).await?;
         }
-        let saved_at = sakka_db::post_documents::PostLocation {
+        let saved_at = PostLocation {
             slug: new_slug.clone(),
             ..location
         };
@@ -638,61 +612,70 @@ pub async fn update(
         )
         .await?;
         let schedule_blocked = is_told(&mut tx, sender, &saved_at, &fm).await?;
-        operation.finish(tx.commit().await).await?;
-
-        record_contributor(&state, &auth_user, &space, &category, &new_slug).await;
-
-        // Helper: append user note as commit body if present
-        let append_note = |subject: String| -> String {
-            match &payload.note {
-                Some(n) if !n.trim().is_empty() => format!("{}\n\n{}", subject, n.trim()),
-                _ => subject,
-            }
+        let guard = operation.finish_and_hold(tx.commit().await).await?;
+        let modified = crate::blocking::run(move || read_post_mtime(&final_path)).await;
+        let subject = edit_subject(&new_slug, is_publishing, &changes);
+        let message = match payload.note.as_deref().map(str::trim) {
+            Some(note) if !note.is_empty() => format!("{subject}\n\n{note}"),
+            _ => subject,
         };
-
-        {
-            let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
-            let msg = append_note(edit_subject(&new_slug, is_publishing, &changes));
-            crate::api::commit_for_space(&state, &space, vec![rel_path], msg).await;
-        }
-
         // A legacy row has no trustworthy creation revision. Its first newly
         // committed edit becomes the lower history bound.
-        if record.is_none()
-            && let Some(codename) = codename.as_deref()
-            && let Some(author_id) = author_id
-        {
-            let repo_rel = format!("{space}/{category}/{new_slug}.typ");
-            let project_dir = &state.project_dir;
-            let before = head_before.as_ref();
-            if let Some(head_after) =
-                crate::api::posts::mirror_head::after(project_dir, codename, &repo_rel, before)
-                    .await
-            {
-                sakka_db::posts::record_history_start(
-                    &state.pool,
-                    &space,
-                    &category,
-                    &new_slug,
-                    &head_after,
-                    author_id,
-                )
-                .await?;
-            }
-        }
+        let history = mirror_saved_post(
+            &state,
+            &saved_at,
+            codename.as_deref(),
+            head_before.as_ref(),
+            message,
+            author_id.filter(|_| record.is_none()),
+        )
+        .await;
+        drop(guard);
 
+        record_contributor(&state, &auth_user, &space, &category, &new_slug).await;
         state.build_queue.build_background();
-
-        // The file's effective path may have changed due to slug rename — recompute
-        // before reading mtime so we always look at the current location.
-        let final_path = cat_dir.join(format!("{}.typ", new_slug));
+        history?;
         let mut info = post_info(new_slug, &fm);
-        let _sources =
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-        info.modified = read_post_mtime(&final_path);
+        info.modified = modified;
         Ok(SaveAnswer::stored(info, schedule_blocked))
     })
     .await
+}
+
+/// Mirror the committed source and store a verified lower history bound for
+/// an eligible author. The caller still owns the project write guard.
+async fn mirror_saved_post(
+    state: &AppState,
+    location: &PostLocation,
+    codename: Option<&str>,
+    before: Option<&String>,
+    message: String,
+    history_author: Option<i64>,
+) -> Result<(), ApiError> {
+    let Some(codename) = codename else {
+        return Ok(());
+    };
+    let PostLocation {
+        space,
+        category,
+        slug,
+    } = location;
+    let relative = format!("content/{space}/{category}/{slug}.typ");
+    let revision =
+        super::mirror_head::commit_saved(&state.project_dir, codename, relative, message, before)
+            .await;
+    if let (Some(revision), Some(author)) = (revision, history_author) {
+        sakka_db::posts::record_history_start(
+            &state.pool,
+            space,
+            category,
+            slug,
+            &revision,
+            author,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// The first line of the git commit of an edit. A draft turned off without
