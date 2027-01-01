@@ -27,23 +27,15 @@ use axum::http::header::EXPECT;
 use axum::middleware::Next;
 use axum::response::Response;
 use http_body_util::BodyExt;
-use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout_at};
 use tokio_stream::Stream;
 
 use super::web_config::{BODY_IDLE_TIMEOUT, UPLOAD_ROUTE_TIMEOUT, route_timeout};
 use super::{ApiState, auth::AuthUser};
-use crate::serve::AppState;
+use crate::serve::{AppState, stopped};
 
 #[cfg(test)]
 pub(super) mod tests;
-
-/// Ends when `stopping` turns true, which it does when the server shuts down.
-pub(super) async fn stopped(mut stopping: watch::Receiver<bool>) {
-    if stopping.wait_for(|stop| *stop).await.is_err() {
-        std::future::pending::<()>().await;
-    }
-}
 
 struct Rest {
     body: BodyDataStream,
@@ -123,7 +115,7 @@ pub(super) async fn read_on<Answer: Future>(
         .map_or(Duration::ZERO, |path| route_timeout(request.method(), path));
     // Work on stored files may run for a day, which is no time to wait for bytes.
     let deadline = Instant::now() + limit.min(UPLOAD_ROUTE_TIMEOUT);
-    let stopping = state.upload_stop.subscribe();
+    let stopping = state.stopping.subscribe();
     let (parts, body) = request.into_parts();
     let rest = Arc::new(Mutex::new(Rest {
         body: body.into_data_stream(),

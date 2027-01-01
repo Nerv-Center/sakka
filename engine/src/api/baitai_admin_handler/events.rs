@@ -6,6 +6,7 @@
 //! event when the last one is older than [`ACCESS_RECHECK`], and every
 //! [`IDLE_RECHECK`] while there are no events. It ends when the check fails.
 //! The browser then opens a new stream, which the route refuses.
+//! A stream also ends when the server stops, because the shutdown waits for it.
 //!
 //! An event is checked when there is room for it in the queue to the client,
 //! which holds one. For a client that stops reading, at most that one and what
@@ -81,7 +82,13 @@ pub async fn events(
     };
     let (client, receiver) = mpsc::channel(1);
     let events = state.baitai_events.subscribe();
-    tokio::spawn(forward(events, reader, client, IDLE_RECHECK));
+    let stopping = state.stopping.subscribe();
+    tokio::spawn(async move {
+        tokio::select! {
+            () = crate::serve::stopped(stopping) => {}
+            () = forward(events, reader, client, IDLE_RECHECK) => {}
+        }
+    });
     Ok(Sse::new(ReceiverStream::new(receiver)).keep_alive(KeepAlive::default()))
 }
 

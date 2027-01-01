@@ -321,8 +321,8 @@ podman build -t sakka .
 # Build with image and video conversion tools
 podman build -t sakka --build-arg MEDIA_TOOLS=true .
 
-# Run (mount your site directory)
-podman run -v ./mysite:/site:Z -p 4444:4444 sakka
+# Run (mount your site directory). When it stops, open requests get up to 35 seconds.
+podman run --stop-timeout 40 -v ./mysite:/site:Z -p 4444:4444 sakka
 ```
 
 Build args: `TARGETARCH` (`amd64` or `arm64`, detected for native builds) and

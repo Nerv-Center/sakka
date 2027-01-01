@@ -11,6 +11,14 @@ mod session_cache;
 pub use session_cache::SessionCache;
 mod session_mutation;
 
+/// Ends when `stopping` turns true, which it does when the server shuts down
+/// ([`AppState::stopping`]).
+pub(crate) async fn stopped(mut stopping: tokio::sync::watch::Receiver<bool>) {
+    if stopping.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// Resolved OIDC / OAuth2 provider ready for use in request handlers.
 /// Computed once at startup from `sakka.toml` and cached for the server lifetime.
 #[derive(Clone)]
@@ -196,9 +204,11 @@ pub struct AppState {
     /// Bounds the media uploads of people, held from the first byte of the
     /// body to the end of the request.
     pub(crate) upload_slots: Arc<UploadSlots>,
-    /// True once the server shuts down, which ends uploads still sending and
-    /// limits how long requests for work on stored files wait for an answer.
-    pub(crate) upload_stop: tokio::sync::watch::Sender<bool>,
+    /// True once the server shuts down. The shutdown waits for open requests,
+    /// so event streams and uploads that are still sending end with it
+    /// ([`stopped`]), and work on stored files gets a last time limit. A slow
+    /// download goes on until the shutdown drops it.
+    pub(crate) stopping: tokio::sync::watch::Sender<bool>,
     /// The files being renamed. No post that names one is queued for publication.
     pub(crate) media_renames: Arc<crate::media_renames::MediaRenames>,
     /// Retained by investigation response buffers until their bytes are released.
@@ -464,7 +474,7 @@ pub(crate) fn test_app_state_over(
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         upload_slots: Arc::default(),
-        upload_stop: tokio::sync::watch::Sender::new(false),
+        stopping: tokio::sync::watch::Sender::new(false),
         media_renames: Arc::default(),
         investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_slots: Arc::default(),

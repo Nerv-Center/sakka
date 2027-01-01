@@ -156,6 +156,8 @@ pub fn run(
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+    #[cfg(target_os = "linux")]
+    super::open_files::raise_limit();
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
@@ -595,7 +597,7 @@ pub fn run(
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             upload_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             upload_slots: Arc::default(),
-            upload_stop: tokio::sync::watch::Sender::new(false),
+            stopping: tokio::sync::watch::Sender::new(false),
             media_renames: Arc::default(),
             investigation_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
             preview_slots: Arc::default(),
@@ -704,7 +706,7 @@ pub fn run(
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
         let global_limit_state = state.clone();
-        let upload_stop = state.upload_stop.clone();
+        let stopping = state.stopping.clone();
         let (api_routes,maintenance) = api::protected_router(state).into_parts();
 
         // Serve static files, falling back to 404.html for missing paths
@@ -805,7 +807,7 @@ pub fn run(
         let listener = tokio::net::TcpListener::bind(&addr).await?;
         let shutdown = async move {
             shutdown_signal().await;
-            upload_stop.send_replace(true);
+            stopping.send_replace(true);
         };
         kiban::server::serve(listener,app,shutdown).await?;
 

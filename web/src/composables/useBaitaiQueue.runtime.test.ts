@@ -5,7 +5,9 @@ import { listBaitaiJobs } from '@/api/client'
 
 vi.mock('@/api/client', () => ({ listBaitaiJobs: vi.fn() }))
 class FakeEvents {
+  static readonly CLOSED = 2
   static current: FakeEvents
+  readyState = 0
   onopen?: () => void
   onerror?: () => void
   onmessage?: (e: { data: string }) => void
@@ -49,6 +51,36 @@ describe('queue reconciliation', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(listBaitaiJobs).toHaveBeenCalledTimes(2)
     expect(FakeEvents.current.close).toHaveBeenCalledOnce()
+  })
+  it('opens a new event stream after the browser gave up on the last one', async () => {
+    await queue.initialLoad()
+    const refused = FakeEvents.current
+    refused.readyState = FakeEvents.CLOSED
+    refused.onerror?.()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(FakeEvents.current).not.toBe(refused)
+    FakeEvents.current.onopen?.()
+    expect(queue.connected.value).toBe(true)
+  })
+  it('fetches the queue again when a lost event stream is back', async () => {
+    await queue.initialLoad()
+    FakeEvents.current.onopen?.()
+    FakeEvents.current.onerror?.()
+    let fail!: (error: Error) => void
+    vi.mocked(listBaitaiJobs).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    await vi.advanceTimersByTimeAsync(15_000)
+    FakeEvents.current.onopen?.()
+    fail(new Error('Bad gateway'))
+    await flushPromises()
+    expect(listBaitaiJobs).toHaveBeenCalledTimes(3)
+    expect(queue.error.value).toBe('')
+  })
+  it('leaves a lost connection to the browser, which opens it again', async () => {
+    await queue.initialLoad()
+    const lost = FakeEvents.current
+    lost.onerror?.()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(FakeEvents.current).toBe(lost)
   })
   it('does not open a connection after unmount during initial load', async () => {
     let resolve!: (value: { jobs: []; encoder_online: boolean }) => void

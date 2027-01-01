@@ -53,7 +53,7 @@ async fn a_server_shutdown_ends_the_wait_for_a_slot() {
     tokio::time::pause();
     let (answer, _busy) = queued(project.path(), &state, &session).await;
     let stopping = Instant::now();
-    state.upload_stop.send_replace(true);
+    state.stopping.send_replace(true);
     let (status, body) = read(answer.await.unwrap()).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(body.contains("The server is shutting down."), "{body}");

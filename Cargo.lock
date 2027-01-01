@@ -5857,6 +5857,7 @@ dependencies = [
  "regex",
  "rpassword",
  "rust-embed",
+ "rustix",
  "sakka-analytics",
  "sakka-auth",
  "sakka-content",

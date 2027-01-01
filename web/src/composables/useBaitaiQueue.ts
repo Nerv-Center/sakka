@@ -75,6 +75,7 @@ export function useBaitaiQueue() {
   let reconcileTimer: ReturnType<typeof setInterval> | null = null
   let refreshDebounce: ReturnType<typeof setTimeout> | null = null
   let es: EventSource | null = null
+  let streamLost = false
   let disposed = false
   let inFlight: Promise<void> | null = null
 
@@ -103,7 +104,10 @@ export function useBaitaiQueue() {
     if (reconcileTimer !== null && reconcileCadence === cadence) return
     stopReconcile()
     reconcileCadence = cadence
-    reconcileTimer = setInterval(() => { void refresh() }, cadence)
+    reconcileTimer = setInterval(() => {
+      void refresh()
+      startEvents()
+    }, cadence)
   }
 
   /** Coalesce rapid status-change events into a single list refetch. */
@@ -132,13 +136,24 @@ export function useBaitaiQueue() {
     startReconcile()
     if (typeof EventSource === 'undefined') return
     es = new EventSource(EVENTS_URL)
-    es.onopen = () => { connected.value = true; startReconcile() }
+    es.onopen = () => {
+      connected.value = true
+      startReconcile()
+      // Jobs changed while there was no stream, and a refresh may have failed.
+      if (streamLost) {
+        streamLost = false
+        void refresh({ afterChange: true })
+      }
+    }
     es.onmessage = (e: MessageEvent) => {
       try { applyEvent(JSON.parse(e.data as string) as BaitaiEvent) } catch { /* ignore malformed */ }
     }
     es.onerror = () => {
-      // The browser auto-reconnects; until it does, reconcile slowly so the
-      // queue doesn't go stale.
+      // The browser opens a lost connection again, but gives up when the server
+      // answers with an error, as a proxy does while Sakka restarts. The next
+      // reconcile then opens a new one.
+      if (es?.readyState === EventSource.CLOSED) es = null
+      streamLost = true
       connected.value = false
       startReconcile()
     }

@@ -1,0 +1,33 @@
+---
+# How the sakka role makes and replaces the API token. A stand-in for `podman`
+# (files/podman) makes the tokens and plays Sakka, so no image is pulled and
+# every step can be made to fail.
+#
+#   molecule test -s token
+
+driver:
+  name: podman
+
+platforms:
+  - name: sakka-token-test
+    image: quay.io/almalinuxorg/10-init:latest
+    pre_build_image: true
+    privileged: true
+    systemd: "true"
+    command: /usr/sbin/init
+    capabilities:
+      - SYS_ADMIN
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/roles
+  config_options:
+    defaults:
+      stdout_callback: ansible.builtin.default
+      result_format: yaml
+
+verifier:
+  name: ansible
