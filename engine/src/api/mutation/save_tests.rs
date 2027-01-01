@@ -16,6 +16,7 @@ use std::sync::Arc;
 use tokio::time::timeout;
 use tower::ServiceExt;
 
+mod categories;
 mod posts;
 
 async fn next_writer_queued(project: &Path) {

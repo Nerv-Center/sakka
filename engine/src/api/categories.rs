@@ -408,39 +408,34 @@ pub async fn update(
         if renamed && old_dir.exists() {
             operation.move_path(&old_dir, &new_dir).await?;
         }
-        operation.finish(tx.commit().await).await?;
-        let final_slug = new_slug;
-
-        super::commit_for_space(
-            &state,
-            &space,
-            vec![],
-            if final_slug != slug {
-                format!(
-                    "Rename category {}/{} to {}/{}",
-                    space, slug, space, final_slug
-                )
-            } else {
-                format!("Update category {}/{}", space, slug)
-            },
-        )
+        let guard = operation.finish_and_hold(tx.commit().await).await?;
+        let codename = sakka_db::spaces::get(&state.pool, &space)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.git_remote);
+        let post_count = async {
+            let refused = RefusedPosts::in_space(&state.pool, &space).await?;
+            tokio::task::spawn_blocking(move || count_posts(&new_dir, &new_slug, &refused))
+                .await
+                .map_err(ApiError::from)
+        }
         .await;
+        drop(guard);
 
-        let cat_dir = state
-            .project_dir
-            .join("content")
-            .join(&space)
-            .join(&final_slug);
-        let refused = RefusedPosts::in_space(&state.pool, &space).await?;
-        let sources =
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-        let post_count = tokio::task::spawn_blocking(move || {
-            let _sources = sources;
-            count_posts(&cat_dir, &final_slug, &refused)
-        })
-        .await?;
+        // The committed update needs its mirror request even if the response count failed.
+        if let Some(codename) = codename {
+            let message = if renamed {
+                format!("Rename category {space}/{slug} to {space}/{}", row.slug)
+            } else {
+                format!("Update category {space}/{slug}")
+            };
+            state
+                .commit_queue
+                .commit_to_codename_fire_and_forget(codename, vec![], message);
+        }
 
-        Ok(Json(info_from_row(&row, post_count)))
+        Ok(Json(info_from_row(&row, post_count?)))
     })
     .await
 }
