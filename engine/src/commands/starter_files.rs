@@ -11,7 +11,7 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, ensure};
 use include_dir::{Dir, DirEntry};
 
-use super::extract_dir_overwrite;
+use super::{extract_dir_overwrite, refuse_link};
 use crate::builder::BASE_THEME;
 
 /// Write the example and the themes of `scaffold`.
@@ -86,8 +86,10 @@ pub(super) fn read_settings(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Write the settings of a site that has none.
+/// Write the settings of a site that has none. A link to an empty file is an
+/// error, so that nothing outside the site is written.
 pub(super) fn write_settings(path: &Path, text: &str) -> Result<()> {
+    refuse_link(path)?;
     let failed = || format!("Failed to write {}", path.display());
     let mut file = File::options()
         .write(true)

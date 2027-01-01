@@ -28,6 +28,7 @@ use include_dir::{Dir, include_dir};
 
 use crate::builder::BASE_THEME;
 use crate::cli::{NewKind, SetupTokenAction, TokenAction};
+use crate::project_lock::ordinary;
 use sakka_content::config::SiteConfig;
 
 /// The settings file at the root of a site and of the scaffold.
@@ -66,9 +67,9 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 
     // Write sakka.typ stub so tinymist (Typst LSP) can resolve #import "sakka.typ"
     // Uses LSP-specific stub without html.elem for proper type checking.
-    std::fs::write(
-        project_dir.join("sakka.typ"),
-        sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP,
+    overwrite(
+        &project_dir.join("sakka.typ"),
+        sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP.as_bytes(),
     )?;
 
     if present.is_some() {
@@ -115,7 +116,9 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 /// too, so a stale file left over from an older binary can't linger and break
 /// template loading.
 pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
-    restore_default_theme_at(&project_dir.join("themes").join(BASE_THEME))
+    let themes = project_dir.join("themes");
+    refuse_link(&themes)?;
+    restore_default_theme_at(&themes.join(BASE_THEME))
 }
 
 /// Populate a staged theme without requiring a second project directory.
@@ -124,7 +127,6 @@ pub(crate) fn restore_default_theme_at(target: &Path) -> Result<()> {
         .get_dir(format!("themes/{BASE_THEME}"))
         .ok_or_else(|| anyhow!("Scaffold missing themes/{BASE_THEME} directory"))?;
 
-    std::fs::create_dir_all(target)?;
     extract_dir_overwrite(default_theme_scaffold, target, true)?;
     Ok(())
 }
@@ -143,7 +145,6 @@ pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
         return Ok(()); // no built-in addons shipped with this binary
     };
     let target = project_dir.join("addons");
-    std::fs::create_dir_all(&target)?;
     // No pruning here: `target` (project_dir/addons/) is a MIX of the
     // scaffold's built-in ids and user-authored addons — pruning at this
     // level would delete every user addon the scaffold doesn't happen to
@@ -162,14 +163,16 @@ pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
 /// every descendant is safe to remove; a `target` that mixes scaffold-owned
 /// and user-owned entries (like the shared `addons/` directory) must pass
 /// `false`.
+///
+/// A link in the place of `target` or of anything `dir` has is an error, as it
+/// is when the server replaces these files. Behind it can be a folder of the user.
 fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path, prune: bool) -> Result<()> {
+    refuse_link(target)?;
+    std::fs::create_dir_all(target)
+        .with_context(|| format!("Failed to create {}", target.display()))?;
     for file in dir.files() {
         let rel = file.path().strip_prefix(dir.path()).unwrap_or(file.path());
-        let dest = target.join(rel);
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&dest, file.contents())?;
+        overwrite(&target.join(rel), file.contents())?;
     }
     for sub in dir.dirs() {
         let sub_name = sub.path().strip_prefix(dir.path()).unwrap_or(sub.path());
@@ -178,6 +181,23 @@ fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path, prune: bool) -> Result<()
     if prune {
         prune_extra_entries(dir, target)?;
     }
+    Ok(())
+}
+
+/// Write `contents` to `path`. A file that has them already is not written.
+fn overwrite(path: &Path, contents: &[u8]) -> Result<()> {
+    refuse_link(path)?;
+    if std::fs::read(path).is_ok_and(|present| present == contents) {
+        return Ok(());
+    }
+    std::fs::write(path, contents).with_context(|| format!("Failed to write {}", path.display()))
+}
+
+/// Refuse a link at `path`, and also a pipe, a device or any other special file:
+/// reading one can block, and what is written to it is lost. On Windows that is
+/// every reparse point. An ordinary file or folder, or nothing at all, is fine.
+fn refuse_link(path: &Path) -> Result<()> {
+    ordinary(path).with_context(|| format!("Failed to replace {}", path.display()))?;
     Ok(())
 }
 
@@ -213,11 +233,12 @@ fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
             continue;
         }
         let path = entry.path();
-        if path.is_dir() {
-            std::fs::remove_dir_all(&path)?;
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
         } else {
-            std::fs::remove_file(&path)?;
-        }
+            std::fs::remove_file(&path)
+        };
+        removed.with_context(|| format!("Failed to delete {}", path.display()))?;
         tracing::warn!(
             "pruning file the scaffold no longer ships: {}",
             path.display()

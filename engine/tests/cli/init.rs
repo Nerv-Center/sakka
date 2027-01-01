@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use crate::{sakka, stderr};
 
@@ -293,7 +294,7 @@ fn init_completes_what_a_stopped_run_left() {
 }
 
 /// The limit on the size of a file stops the run in the middle of a write, as a
-/// full disk does.
+/// full disk does. It is so low that the run ends in the default theme.
 #[cfg(unix)]
 #[test]
 fn init_completes_what_a_run_on_a_full_disk_left() {
@@ -332,6 +333,89 @@ fn link_folder(target: &Path, link: &Path) {
             .output()
             .unwrap();
         assert!(made.status.success(), "{}", stderr(&made));
+    }
+}
+
+/// init deletes what Sakka does not ship from the default theme, and that can be
+/// a folder elsewhere if it follows a link.
+#[test]
+fn init_does_not_write_through_links_in_the_folders_it_replaces() {
+    for folder in [
+        "themes/vanilla-base",
+        "themes/vanilla-base/static",
+        "themes",
+        "addons",
+        "addons/crt-screen",
+    ] {
+        let site = tempfile::tempdir().unwrap();
+        init(site.path(), &["--name", "First"]);
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::write(elsewhere.path().join("keep.txt"), "mine").unwrap();
+        let link = site.path().join(folder);
+        fs::remove_dir_all(&link).unwrap();
+        link_folder(elsewhere.path(), &link);
+
+        let output = sakka(site.path(), &["init"]);
+
+        let printed = stderr(&output);
+        assert_eq!(
+            files(elsewhere.path()).into_keys().collect::<Vec<_>>(),
+            ["keep.txt"],
+            "{folder}"
+        );
+        assert_eq!(output.status.code(), Some(1), "{folder}: {printed}");
+        let name = link.file_name().unwrap().to_str().unwrap();
+        assert!(printed.contains(name), "{folder}: {printed}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn init_does_not_write_through_links_in_the_place_of_its_files() {
+    // Without settings in `sakka.toml`, init writes them.
+    for (file, text) in [
+        ("sakka.typ", "mine"),
+        ("themes/vanilla-base/base.html", "mine"),
+        ("sakka.toml", ""),
+    ] {
+        let site = tempfile::tempdir().unwrap();
+        init(site.path(), &["--name", "First"]);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let target = elsewhere.path().join("keep.txt");
+        fs::write(&target, text).unwrap();
+        let link = site.path().join(file);
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let output = sakka(site.path(), &["init"]);
+
+        assert_eq!(fs::read_to_string(&target).unwrap(), text, "{file}");
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    }
+}
+
+#[test]
+fn init_does_not_need_to_write_files_that_are_current() {
+    let site = tempfile::tempdir().unwrap();
+    init(site.path(), &["--name", "New"]);
+    fs::remove_file(site.path().join("sakka.toml")).unwrap();
+    let written = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let current = ["themes/vanilla-base/base.html", "themes/codex/theme.toml"]
+        .map(|file| site.path().join(file));
+    for path in &current {
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(written).unwrap();
+        let mut permissions = file.metadata().unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(path, permissions).unwrap();
+    }
+
+    init(site.path(), &["--name", "New"]);
+
+    // Root can write to a read-only file. Then only the time shows it.
+    for path in &current {
+        let modified = fs::metadata(path).unwrap().modified().unwrap();
+        assert_eq!(modified, written, "{}", path.display());
     }
 }
 
