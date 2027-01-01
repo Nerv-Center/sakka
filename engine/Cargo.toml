@@ -87,6 +87,9 @@ rpassword          = "7"
 [target.'cfg(unix)'.dependencies]
 # Runs root's commands as the account of the site. zip uses the same version.
 nix = { version = "0.31", features = ["user"] }
+# Keeps the terminal of root from the build hooks of another account. tempfile
+# uses the same version.
+rustix = { version = "1.1", features = ["event", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1.11"
@@ -122,6 +125,10 @@ sqlx             = { workspace = true, features = ["sqlite", "sqlite-deserialize
 # Integration tests spin up the real hub router in-process to verify the
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
 baitai-hub       = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+# Opens a terminal for a test.
+rustix = { version = "1.1", features = ["pty"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # Reads the test process's peak memory.

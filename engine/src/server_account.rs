@@ -19,6 +19,7 @@ use nix::unistd::{self, Gid, Uid, User};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cli::Command;
 use sakka_content::private_file::{ServerAccount, server_account};
@@ -87,6 +88,14 @@ pub fn enter(project: &Path, command: &Command) -> Result<()> {
     };
     bail!("Cannot tell which account runs Sakka in {site}. {action}{action_of_root}")
 }
+
+/// Whether this process was root and now runs as the account of the site. Its
+/// terminal and the files it inherited are still those of root.
+pub fn left_root() -> bool {
+    LEFT_ROOT.load(Ordering::Relaxed)
+}
+
+static LEFT_ROOT: AtomicBool = AtomicBool::new(false);
 
 /// The first folder on the way into `project` that this process cannot enter.
 fn closed_folder(project: &Path) -> Option<&Path> {
@@ -172,6 +181,7 @@ fn run_as(account: &ServerAccount, user: Option<&User>) -> Result<()> {
             && (gid == root.1 || unistd::setgid(root.1).is_err()),
         "The system still lets this process act as root"
     );
+    LEFT_ROOT.store(true, Ordering::Relaxed);
     set_environment(environment(user, std::env::vars_os()));
     Ok(())
 }

@@ -5,6 +5,7 @@ mod cli_build;
 pub(crate) use cli_build::build as build_cli;
 #[cfg(feature = "serve")]
 mod enrichment;
+mod hooks;
 #[cfg(feature = "serve")]
 mod jobs;
 mod markup;

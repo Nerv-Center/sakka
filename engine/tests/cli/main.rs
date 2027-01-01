@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 #[cfg(all(unix, feature = "serve", feature = "sqlite"))]
+mod build_hooks;
+#[cfg(all(unix, feature = "serve", feature = "sqlite"))]
 mod private_files;
 #[cfg(all(unix, feature = "serve", feature = "sqlite"))]
 mod server_account;
