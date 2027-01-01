@@ -70,6 +70,7 @@ All notable changes to this project will be documented in this file. See [conven
 - (**cli**) refuse links in the places that init writes to - (18a5673) - 0xdev
 - (**cli**) write a site name with quotes as valid TOML - (f0ce597) - 0xdev
 - (**cli**) keep the files of a site when init runs again - (cd52cae) - 0xdev
+- (**config**) save sakka.toml again when it is a pipe or a device - (99f2c61) - 0xdev
 - (**config**) keep root from following links of other accounts - (4142508) - 0xdev
 - (**config**) close .secrets.toml to other accounts - (f6a715e) - 0xdev
 - (**config**) keep a secret typed into sakka.toml when its save fails - (828ccfb) - 0xdev
@@ -100,6 +101,7 @@ All notable changes to this project will be documented in this file. See [conven
 #### Tests
 - (**api**) fail the crash tests when the author stops saving - (d414551) - 0xdev
 - (**api**) save every post before the delete of the crash tests - (0f0a949) - 0xdev
+- (**auth**) let the sign-in provider of the tests read the whole request - (bef31de) - 0xdev
 - (**builder**) accept custom CSS that is written before the first poll - (ea34c77) - 0xdev
 - (**deploy**) cover how the role makes and replaces the API token - (ccd0d3a) - 0xdev
 - (**deploy**) check that Podman keeps its range of user IDs - (2124a5b) - 0xdev
