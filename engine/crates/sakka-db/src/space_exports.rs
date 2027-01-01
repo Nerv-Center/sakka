@@ -14,13 +14,15 @@ pub async fn capture(
         json.len() <= 64 * 1024 * 1024,
         "Owned exports exceed build limits"
     );
+    let mut tx = crate::begin_write(pool).await?;
     sqlx::query(sq(
         "INSERT INTO space_export_generations(generation,snapshot_json) VALUES($1,$2)",
     ))
     .bind(generation)
     .bind(json)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -37,14 +39,15 @@ pub async fn get(pool: &Pool, generation: &str) -> anyhow::Result<Option<OwnedSn
 
 /// Called while holding the output writer, after recovering the active receipt.
 pub async fn retain_active(pool: &Pool, generation: Option<&str>) -> Result<(), sqlx::Error> {
+    let mut tx = crate::begin_write(pool).await?;
     sqlx::query(sq(
         "DELETE FROM space_export_generations WHERE generation<>$1 OR $2 IS NULL",
     ))
     .bind(generation)
     .bind(generation)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
-    Ok(())
+    tx.commit().await
 }
 
 /// A single reference scan; the content graph removes non-public or absent entries.

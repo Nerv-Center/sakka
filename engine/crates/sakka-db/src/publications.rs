@@ -256,9 +256,11 @@ pub async fn any_pending(pool: &Pool) -> Result<bool> {
 }
 
 pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
+    let mut tx = crate::begin_write(pool).await?;
     let changed = sqlx::query(crate::sq("UPDATE publication_operations SET status='building',generation=$1,updated_at=$2 WHERE id=$3 AND status='queued'"))
-        .bind(generation).bind(sakka_content::dates::now_millis()).bind(id).execute(pool).await?;
+        .bind(generation).bind(sakka_content::dates::now_millis()).bind(id).execute(&mut **tx).await?;
     ensure!(changed.rows_affected() == 1, "Publication was not queued");
+    tx.commit().await?;
     Ok(())
 }
 
@@ -323,8 +325,8 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
         sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
             .bind(sakka_content::dates::now_millis()).bind(id).execute(&mut **tx).await?;
         posts::reconcile_routes(&mut tx).await?;
+        prune(&mut tx).await?;
         tx.commit().await?;
-        prune(pool).await?;
         return Ok(Some(succeeded));
     }
     let sql = match op.resource_kind.as_str() {
@@ -364,8 +366,8 @@ pub async fn succeed(pool: &Pool, id: &str) -> Result<Option<SucceededPost>> {
     } else {
         crate::content_dependencies::promote(&mut tx, &op.resource_kind, op.resource_id).await?;
     }
+    prune(&mut tx).await?;
     tx.commit().await?;
-    prune(pool).await?;
     Ok(None)
 }
 
@@ -396,15 +398,16 @@ pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Res
         if kind=="space_page" {crate::space_pages::reserve(&mut tx,resource).await?;}
     }
     posts::reconcile_routes(&mut tx).await?;
+    prune(&mut tx).await?;
     tx.commit().await?;
-    prune(pool).await
+    Ok(())
 }
 
-async fn prune(pool: &Pool) -> Result<()> {
+async fn prune(tx: &mut sqlx::Transaction<'_, Db>) -> Result<()> {
     // Active snapshots survive pruning. Retain 100 completed operations across
     // resources, including deleted resources, rather than growing per page.
     sqlx::query(crate::sq("DELETE FROM publication_operations WHERE id IN (SELECT id FROM publication_operations WHERE status NOT IN ('queued','building') ORDER BY updated_at DESC,id DESC LIMIT 2147483647 OFFSET 100)"))
-        .execute(pool).await?;
+        .execute(&mut **tx).await?;
     Ok(())
 }
 

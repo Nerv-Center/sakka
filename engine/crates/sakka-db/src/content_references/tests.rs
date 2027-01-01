@@ -549,3 +549,40 @@ async fn ending_a_publication_waits_for_a_long_writer() {
     .await
     .unwrap();
 }
+
+/// The publication is unknown, so `start` reports that it is not queued.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn the_records_of_a_build_wait_for_a_long_writer() {
+    use crate::{publications, space_exports};
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::test_support::concurrent_pool(dir.path()).await;
+    let impatient = impatient_pool(&pool).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let writer = crate::begin_write(&pool).await.unwrap();
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let records = tokio::spawn(async move {
+            let _ = started_tx.send(());
+            let snapshots = Default::default();
+            tokio::join!(
+                publications::start(&impatient, "missing", "generation"),
+                space_exports::capture(&impatient, "generation", &snapshots),
+                space_exports::retain_active(&impatient, None),
+            )
+        });
+        started.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(!records.is_finished(), "no record waited");
+        writer.commit().await.unwrap();
+        let (queued, captured, retained) = records.await.unwrap();
+        assert_eq!(
+            queued.unwrap_err().to_string(),
+            "Publication was not queued"
+        );
+        captured.unwrap();
+        retained.unwrap();
+    })
+    .await
+    .unwrap();
+}
