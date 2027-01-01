@@ -453,8 +453,13 @@ pub async fn import_settings(
                 Some(&detail),
             )
             .await?;
-        operation.finish(writer.commit().await).await?;
-        let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
+        let guard = operation.finish_and_hold(writer.commit().await).await?;
+        // Publish crawler settings in the same writer order as their commits.
+        state.reload_crawler_cache().await;
+        if let Err(error) = crate::serve::crawler_observer::refresh_config(&state).await {
+            tracing::warn!(%error, "imported observation settings; retaining last known runtime configuration until refresh succeeds");
+        }
+        drop(guard);
 
         // An import can silently write any subset of the reputation/geoip keys
         // (v1 batch-writes everything non-secret; v2's `settings` map does too,
@@ -464,12 +469,6 @@ pub async fn import_settings(
         // deliberate: figuring out which of the 11 keys an import actually
         // touched isn't worth it when the rebuild itself is cheap.
         rebuild_ip_reputation(&state).await;
-        // The same holds for the crawler policy and its custom rules, and for
-        // the crawler observation settings.
-        state.reload_crawler_cache().await;
-        if let Err(error) = crate::serve::crawler_observer::refresh_config(&state).await {
-            tracing::warn!(%error, "imported observation settings; retaining last known runtime configuration until refresh succeeds");
-        }
 
         // An import can also change what the public pages show: manifest keys
         // flagged `RebuildRequired`, and `extra` keys the manifest does not
