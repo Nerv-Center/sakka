@@ -46,6 +46,25 @@ async function importUseAuth(signal: AbortSignal) {
 }
 
 describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure', () => {
+  it.each([
+    ['the server cannot answer', () => new Response('{"error":"Busy"}', { status: 503 })],
+    ['the answer cannot be read', () => new Response('<html>', { status: 200 })],
+    ['the network fails', () => { throw new TypeError('Failed to fetch') }],
+  ])('asks again after signing in when %s, although it knew before that nobody was signed in', async (_name, failure) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{"error":"Unauthorized"}', { status: 401 }))
+      .mockImplementationOnce(async () => failure())
+      .mockResolvedValueOnce(okUser())
+    vi.stubGlobal('fetch', fetchMock)
+    const { user, ensureLoaded, loadUser } = (await import('./useAuth')).useAuth()
+    await ensureLoaded()
+    await loadUser()
+    expect(user.value).toBeNull()
+    await ensureLoaded()
+    expect(user.value?.id).toBe(1)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
   it('retries after a network error instead of poisoning the session with a null user', async ({ signal }) => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new Error('network down'))                     // first attempt throws

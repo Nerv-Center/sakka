@@ -34,6 +34,13 @@ async function errorText(res: Response): Promise<string | null> {
   return body !== null && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : null
 }
 
+/** The check gave no answer, so the next `ensureLoaded` asks again, also when an earlier check had one. */
+function checkFailed(failure: SignInCheckFailure): void {
+  user.value = null
+  checkFailure.value = failure
+  loaded = false
+}
+
 export function useAuth() {
   async function loadUser(): Promise<void> {
     let res: Response
@@ -42,19 +49,15 @@ export function useAuth() {
         credentials: 'include',
       })
     } catch {
-      // Transient network error — leave `loaded` false so the next
-      // ensureLoaded() retries instead of permanently caching a null user,
-      // which would bounce a valid session to /login until reload.
-      user.value = null
-      checkFailure.value = { kind: 'network' }
+      // Transient network error. Caching a null user would bounce a valid
+      // session to /login until reload.
+      checkFailed({ kind: 'network' })
       return
     }
     if (res.status >= 500 || res.status === 429) {
       // The server could not answer now (a 503 while it cannot check the
-      // session). That is not a sign-out: leave `loaded` false so the next
-      // ensureLoaded() asks again, as after a network error.
-      user.value = null
-      checkFailure.value = { kind: 'server', status: res.status, error: await errorText(res) }
+      // session). That is not a sign-out.
+      checkFailed({ kind: 'server', status: res.status, error: await errorText(res) })
       return
     }
     try {
@@ -79,10 +82,8 @@ export function useAuth() {
         user.value = null
       }
     } catch {
-      // A 200 whose body is not JSON (a proxy's HTML page): not an answer
-      // either, so leave `loaded` false as above.
-      user.value = null
-      checkFailure.value = { kind: 'unreadable' }
+      // A 200 whose body is not JSON (a proxy's HTML page).
+      checkFailed({ kind: 'unreadable' })
       return
     }
     // Got a definitive answer (authenticated, 401 = logged out, or a
