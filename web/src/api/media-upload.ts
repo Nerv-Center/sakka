@@ -76,7 +76,7 @@ export function uploadMediaFile(request: MediaFileUpload, signal?: AbortSignal):
       request.onProgress?.(total, total)
     }
     xhr.onload = () => settle(() => {
-      if (xhr.status === 401) reject(signedOutBy(jsonBody(xhr.responseText)))
+      if (xhr.status === 401) reject(signedOutBy(jsonBody(xhr.responseText), 'POST'))
       else if (xhr.status < 200 || xhr.status > 299) reject(httpError(xhr.status, xhr.responseText))
       else {
         try { resolve(storedEntry(xhr.status, xhr.responseText)) } catch (error) { reject(error) }

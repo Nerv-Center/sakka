@@ -2,13 +2,15 @@ import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
 import { UserInfo as UserInfoSchema } from '@/api/generated'
 import { validateResponse } from '@/api/validate'
+import { apiFetch, nameAppUser } from '@/api/http-request'
+import { UserChangedError } from '@/api/http-error'
 import { Value } from '@sinclair/typebox/value'
 import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
-// Uses raw fetch() instead of request() to avoid circular dependency with
-// router and to prevent infinite redirect loops (request() redirects to
-// /login on 401, but useAuth is called from the login flow itself).
+// /api/auth/me is asked with raw fetch(), not apiFetch(): it asks who is signed
+// in now, so it must not name a user the server would compare with, and a 401
+// must not open the sign-in page, which asks it too.
 /** Who is signed in, as `currentUser` gives it. */
 export type SignedInUser = { id: string; name: string; username: string }
 
@@ -84,7 +86,10 @@ export function useAuth() {
       return
     }
     // Got a definitive answer (authenticated, 401 = logged out, or a
-    // drifted 200): cache it so we don't refetch on every navigation.
+    // drifted 200): cache it so we don't refetch on every navigation. Requests
+    // name this user from now on. After a check that failed they keep naming
+    // the last one: the page on screen is still that user's.
+    nameAppUser(user.value ? String(user.value.id) : null)
     checkFailure.value = null
     loaded = true
   }
@@ -100,13 +105,19 @@ export function useAuth() {
 
   /** `currentUserId` with the name to show: the display name, or the username when there is none. */
   async function currentUser(): Promise<SignedInUser | null> {
+    const who = await whoIsSignedIn()
+    return typeof who === 'object' ? who : null
+  }
+
+  /** `currentUser`, which also tells "nobody" from an answer that could not be had or read ("unknown"). */
+  async function whoIsSignedIn(): Promise<SignedInUser | 'nobody' | 'unknown'> {
     try {
       const res = await fetch('/api/auth/me', { credentials: 'include' })
-      if (!res.ok) return null
+      if (!res.ok) return res.status === 401 ? 'nobody' : 'unknown'
       const json: unknown = await res.json()
-      return Value.Check(UserInfoSchema, json) ? { id: String(json.id), name: json.display_name || json.username, username: json.username } : null
+      return Value.Check(UserInfoSchema, json) ? { id: String(json.id), name: json.display_name || json.username, username: json.username } : 'unknown'
     } catch {
-      return null
+      return 'unknown'
     }
   }
 
@@ -132,10 +143,10 @@ export function useAuth() {
     for (const hook of logoutHooks) {
       try { await hook() } catch (error) { console.error('A logout step failed', error) }
     }
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'include',
-    }).catch(() => {})
+    try { await apiFetch('/auth/logout', { method: 'POST' }) } catch (error) {
+      // Another user is signed in since this page opened: their session and their unsaved text stay.
+      if (error instanceof UserChangedError) return
+    }
     // Unsaved post text kept in this browser must not stay readable after sign-out. Loaded on demand,
     // so the app's first page carries none of it.
     try {
@@ -148,6 +159,7 @@ export function useAuth() {
     // Notify cache modules to clear user-specific data before routing away.
     window.dispatchEvent(new Event('sakka:logout'))
     user.value = null
+    nameAppUser(null)
     loaded = false
     // Dynamic import avoids a circular dependency between composable ↔ router.
     import('../router').then(m => m.router.push('/login')).catch(() => {})
@@ -157,5 +169,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, checkFailure, checkFailedOnPage, loadUser, currentUserId, currentUser, ensureLoaded, logout, onBeforeLogout, onLogout }
+  return { user, isAdmin, checkFailure, checkFailedOnPage, loadUser, currentUserId, currentUser, whoIsSignedIn, ensureLoaded, logout, onBeforeLogout, onLogout }
 }

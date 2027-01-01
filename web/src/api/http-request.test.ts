@@ -1,12 +1,12 @@
-import { afterEach, expect, it, vi } from 'vitest'
-import { expectSignedInUser, keepPageOpenWhenSignedOut, requestResponse } from './http-request'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { apiFetch, expectSignedInUser, keepPageOpenWhenSignedOut, nameAppUser, onUserChanged, requestResponse } from './http-request'
 import { SignedOutError, UserChangedError } from './http-error'
 import { removeToken } from '@/utils/auth'
 
 const routing = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }))
 vi.mock('../router', () => ({ router: { push: vi.fn(async () => {}), currentRoute: { get value() { return { meta: routing.meta } } } } }))
 vi.mock('@/utils/auth', () => ({ removeToken: vi.fn() }))
-afterEach(() => { routing.meta = {}; vi.unstubAllGlobals(); vi.clearAllMocks() })
+afterEach(() => { routing.meta = {}; nameAppUser(null); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
 async function signedOutSave() {
   vi.clearAllMocks()
@@ -74,4 +74,76 @@ it('names the expected user on every request while a page registers one, the lat
   expect(await named()).toBe('7')
   release()
   expect(await named()).toBeNull()
+})
+
+it("names the app's user when no page registers one, and the page's user when one does", async () => {
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) => new Response('{}', { status: 200 }))
+  vi.stubGlobal('fetch', fetch)
+  const named = async (send: () => Promise<Response>) => {
+    await send()
+    return new Headers(fetch.mock.calls.at(-1)![1].headers).get('X-Sakka-Expected-User')
+  }
+  const form = new FormData()
+  nameAppUser('3')
+  expect(await named(() => requestResponse('/settings', { method: 'PUT' }))).toBe('3')
+  expect(await named(() => apiFetch('/media', { method: 'POST', body: form }))).toBe('3')
+  expect(fetch.mock.calls.at(-1)![1]).toMatchObject({ method: 'POST', credentials: 'include', body: form })
+  const release = expectSignedInUser('7')
+  expect(await named(() => apiFetch('/profile'))).toBe('7')
+  release()
+  expect(await named(() => apiFetch('/profile'))).toBe('3')
+  nameAppUser(null)
+  expect(await named(() => apiFetch('/profile'))).toBeNull()
+})
+
+describe('an answer that says another user is signed in', () => {
+  const changed = () => new Response(JSON.stringify({ error: 'A different user is signed in.', code: 'user_changed' }), { status: 401 })
+  async function pushed() {
+    await vi.dynamicImportSettled()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    return vi.mocked((await import('../router')).router.push).mock.calls.length
+  }
+
+  it('goes to the app with the method, and no sign-in page opens', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => changed()))
+    const methods: string[] = [], stop = onUserChanged(method => methods.push(method))
+    try {
+      await expect(requestResponse('/spaces')).rejects.toBeInstanceOf(UserChangedError)
+      await expect(requestResponse('/settings', { method: 'PUT' })).rejects.toBeInstanceOf(UserChangedError)
+      await expect(apiFetch('/themes/import', { method: 'POST' })).rejects.toBeInstanceOf(UserChangedError)
+      expect(methods).toEqual(['GET', 'PUT', 'POST'])
+      expect(await pushed()).toBe(0)
+    } finally { stop() }
+  })
+
+  it('stays with a page that registers its own user', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => changed()))
+    const told = vi.fn(), stop = onUserChanged(told), page = expectSignedInUser('7'), keep = keepPageOpenWhenSignedOut()
+    try {
+      await expect(requestResponse('/post-documents/post', { method: 'PUT' })).rejects.toBeInstanceOf(UserChangedError)
+      expect(told).not.toHaveBeenCalled()
+      expect(await pushed()).toBe(0)
+    } finally { stop(); page(); keep() }
+  })
+
+  it('opens the sign-in page when nothing handles it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => changed()))
+    onUserChanged(() => {})()
+    await expect(requestResponse('/spaces')).rejects.toBeInstanceOf(UserChangedError)
+    expect(await pushed()).toBe(1)
+  })
+})
+
+it('apiFetch gives every other answer to its caller, an ended session included', async () => {
+  const told = vi.fn(), stop = onUserChanged(told)
+  try {
+    for (const [status, body] of [[401, '{"error":"Unauthorized"}'], [401, 'not json'], [404, '{"error":"Not found"}'], [200, '{}']] as const) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status })))
+      const res = await apiFetch('/profile')
+      expect(res.status).toBe(status)
+      expect(await res.text()).toBe(body)
+    }
+    expect(told).not.toHaveBeenCalled()
+    expect((await import('../router')).router.push).not.toHaveBeenCalled()
+  } finally { stop() }
 })
