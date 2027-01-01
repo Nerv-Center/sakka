@@ -6,7 +6,7 @@ use crate::{
         ApiError, REQUEST_TIMEOUT, ROUTE_TIMEOUT, STORAGE_ROUTE_TIMEOUT, UPLOAD_ROUTE_TIMEOUT,
         route_timeout, web_host::SakkaWebHost,
     },
-    serve::AppState,
+    serve::{AppState, stopped},
 };
 use kiban::{
     axum::{
@@ -53,7 +53,7 @@ async fn end_slow_requests(
     }
     let late = async {
         if limit == STORAGE_ROUTE_TIMEOUT {
-            let _ = state.stopping.subscribe().wait_for(|stop| *stop).await;
+            stopped(state.stopping.subscribe()).await;
         }
         tokio::time::sleep(ROUTE_TIMEOUT).await;
     };
