@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use git2::{Commit, Cred, Oid, Repository, Signature};
 use serde::{Deserialize, Serialize};
 
+use crate::mirror::mirror_files;
 use sakka_content::config::SiteConfig;
 
 /// Per-repo lock map. Each repo path gets its own mutex so commits to
@@ -21,6 +22,7 @@ fn repo_lock(repo_path: &Path) -> Arc<StdMutex<()>> {
 }
 
 mod history;
+mod mirror;
 mod staging;
 pub use history::{
     DiffLine, GitCommitMeta, VersionEntry, codename_file_at_version, codename_file_diff,
@@ -359,30 +361,6 @@ fn open_or_init_codename(repo_path: &Path) -> Result<Repository> {
     Ok(repo)
 }
 
-/// Copy changed files from content/ to the codename repo directory.
-/// Paths in `changed_files` are relative to project root (e.g. "content/blog/general/hello.typ").
-/// They're mirrored into repo_path with "content/" stripped (e.g. "blog/general/hello.typ").
-fn mirror_files(project_dir: &Path, repo_path: &Path, changed_files: &[&str]) -> Result<()> {
-    for rel_path in changed_files {
-        let src = project_dir.join(rel_path);
-        let inner = rel_path.strip_prefix("content/").unwrap_or(rel_path);
-        let dst = repo_path.join(inner);
-
-        if src.exists() {
-            if let Some(parent) = dst.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::copy(&src, &dst)?;
-        } else {
-            // File was deleted — remove from mirror too
-            if dst.exists() {
-                std::fs::remove_file(&dst)?;
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Mirror an entire space directory from content/ to a codename repo.
 /// Used when a space is first assigned to a codename.
 pub fn full_mirror_space(project_dir: &Path, codename: &str, space_slug: &str) -> Result<()> {
@@ -414,7 +392,7 @@ pub fn full_mirror_space(project_dir: &Path, codename: &str, space_slug: &str) -
 /// Commit content changes to a codename repo.
 ///
 /// 1. Ensures `.repos/{codename}/` has an initialized git repo
-/// 2. Mirrors `changed_files` from `content/` to `.repos/{codename}/`
+/// 2. Mirrors changed files and category directories from `content/` to `.repos/{codename}/`
 /// 3. Stages all changes and commits
 ///
 /// `changed_files` are paths relative to project root (e.g. `content/blog/general/hello.typ`).

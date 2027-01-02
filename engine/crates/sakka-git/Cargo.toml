@@ -20,7 +20,10 @@ anyhow    = { workspace = true }
 serde     = { workspace = true }
 schemars  = { workspace = true }
 tokio     = { workspace = true, features = ["rt", "sync", "time"] }
+tempfile  = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
 
 [dev-dependencies]
 tokio    = { workspace = true, features = ["rt", "macros", "sync", "time"] }
-tempfile = { workspace = true }

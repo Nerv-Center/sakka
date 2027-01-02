@@ -4,6 +4,7 @@ use super::*;
 use std::sync::{Arc, Barrier};
 use tempfile::TempDir;
 
+mod mirror;
 mod mutation_store;
 mod queue;
 
