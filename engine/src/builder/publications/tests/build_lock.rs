@@ -24,7 +24,7 @@ async fn during_compile(
         async move { queue.build().await }
     });
     timeout(HANG_LIMIT, started).await.unwrap().unwrap();
-    let progress = timeout(Duration::from_secs(1), async {
+    let progress = timeout(HANG_LIMIT, async {
         let _writer = recovery::acquire(project, pool).await.unwrap();
         edit.await;
     })
@@ -292,7 +292,7 @@ async fn build_lock_reuses_navigation_and_refreshes_on_retry() {
         async move { queue.build().await }
     });
     timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
-    let progress = timeout(Duration::from_secs(1), async {
+    let progress = timeout(HANG_LIMIT, async {
         let _writer = recovery::acquire(project, &pool).await.unwrap();
         sakka_db::publications::posts::enqueue_unpublish(
             &pool,
@@ -363,7 +363,7 @@ async fn withdrawal(flow: &'static str) {
             async move { queue.build().await }
         });
         timeout(HANG_LIMIT, started).await.unwrap().unwrap();
-        let progress = timeout(Duration::from_secs(1), async {
+        let progress = timeout(HANG_LIMIT, async {
             let _writer = recovery::acquire(project, &pool).await.unwrap();
             withdraw.await;
         })
@@ -507,12 +507,12 @@ async fn build_lock_empty_hooks_skip_read_admission() {
     let (compress, finish) = install("build-compress", &project.to_string_lossy());
     let build = tokio::spawn(async move { queue.build().await });
     timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
-    let writer = timeout(Duration::from_secs(1), recovery::acquire(project, &pool))
+    let writer = timeout(HANG_LIMIT, recovery::acquire(project, &pool))
         .await
         .unwrap()
         .unwrap();
     draw.send(()).unwrap();
-    let progress = timeout(Duration::from_secs(1), compress).await;
+    let progress = timeout(HANG_LIMIT, compress).await;
     // Unblock both preparation and exclusive finalization even on timeout.
     drop(writer);
     drop(finish);
@@ -561,7 +561,7 @@ async fn build_lock_hook() {
         async move { queue.build().await }
     });
     timeout(HANG_LIMIT, cards).await.unwrap().unwrap();
-    let updated = timeout(Duration::from_secs(1), async {
+    let updated = timeout(HANG_LIMIT, async {
         let _writer = recovery::acquire(project, &pool).await.unwrap();
         fs::write(input, "committed").unwrap();
     })

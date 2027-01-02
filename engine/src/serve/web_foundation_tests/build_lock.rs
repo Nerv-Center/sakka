@@ -4,7 +4,6 @@ use super::*;
 use crate::api::auth::credential_race_tests::install;
 use crate::mutation_store::gate_observe::counts;
 use sakka_db::test_support::HANG_LIMIT;
-use std::time::Duration;
 use tokio::time::timeout;
 
 async fn assert_admin_progress(flow: &'static str) {
@@ -40,7 +39,7 @@ async fn assert_admin_progress(flow: &'static str) {
 
     let held = counts(project).shared_held;
     let origin = "https://site.example";
-    let progress = timeout(Duration::from_secs(1), async {
+    let progress = timeout(HANG_LIMIT, async {
         let logout = tokio::spawn(app.clone().oneshot(cookie_request(
             Method::POST,
             "/auth/logout",

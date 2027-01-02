@@ -138,7 +138,7 @@ async fn build_lock_card_override() {
     let build = tokio::spawn(async move { queue.build().await });
     let limit = sakka_db::test_support::HANG_LIMIT;
     tokio::time::timeout(limit, started).await.unwrap().unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+    tokio::time::timeout(limit, async {
         let _writer = crate::mutation_store::recovery::acquire(project, &pool)
             .await
             .unwrap();

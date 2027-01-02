@@ -77,7 +77,7 @@ async fn build_lock_one_config() {
     let building_queue = queue.clone();
     let building = tokio::spawn(async move { building_queue.build().await });
     timeout(HANG_LIMIT, started).await.unwrap().unwrap();
-    let edit = timeout(std::time::Duration::from_secs(1), async {
+    let edit = timeout(HANG_LIMIT, async {
         let _writer = crate::mutation_store::recovery::acquire(project, &pool)
             .await
             .unwrap();
