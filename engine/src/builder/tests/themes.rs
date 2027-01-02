@@ -4,6 +4,89 @@ use super::*;
 
 mod identity;
 
+#[tokio::test]
+async fn build_requires_a_listed_theme_for_homepage_and_space() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    fs::write(
+        root.join("sakka.toml"),
+        "title = 'Test'\nbase_url = 'https://example.com'\n",
+    )
+    .unwrap();
+    crate::commands::restore_default_theme(root).unwrap();
+    let themes = root.join("themes");
+    let base = themes.join("vanilla-base/theme.toml");
+    let manifest = fs::read_to_string(&base).unwrap();
+    fs::write(
+        base,
+        format!("{manifest}\n[background]\neffect = 'stars'\n"),
+    )
+    .unwrap();
+    for dir in [root.join("outside"), themes.join("Editorial")] {
+        fs::create_dir(&dir).unwrap();
+        fs::write(
+            dir.join("theme.toml"),
+            "inherits = 'vanilla-base'\n[background]\neffect = 'snow'\n[components.cards]\nimage_style = 'gallery'\n",
+        )
+        .unwrap();
+    }
+
+    let pool = sakka_db::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name,space_type) VALUES('news','News','blog')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let articles = root.join("content/news/articles");
+    fs::create_dir_all(&articles).unwrap();
+    fs::write(
+        articles.join("hello.typ"),
+        "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\n= Hello",
+    )
+    .unwrap();
+
+    let output = root.join("public");
+    let queue = crate::builder::BuildQueue::new(root.into(), output.clone(), pool.clone());
+    for name in ["../outside", "editorial"] {
+        sakka_db::settings::set(&pool, "site.homepage_theme", name)
+            .await
+            .unwrap();
+        sakka_db::theme_assignments::set(&pool, "space.news", name)
+            .await
+            .unwrap();
+        let report = queue.build().await.unwrap();
+        let site = crate::publication::Snapshot::open(&output).unwrap();
+        let js = fs::read_to_string(site.path().join("static/bg-config.js")).unwrap();
+        let scopes: serde_json::Value = serde_json::from_str(
+            js.strip_prefix("window.__sakka_bg_scopes=")
+                .unwrap()
+                .strip_suffix(';')
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(scopes["homepage"]["effect"], "stars", "{name}");
+        let html = fs::read_to_string(site.path().join("blogs/news/index.html")).unwrap();
+        assert!(html.contains("News") && !html.contains(&format!("/static/themes/{name}/")));
+        assert!(report.theme_exclusions.iter().any(|entry| {
+            entry.theme == name
+                && entry.reason.contains("space.news")
+                && entry.reason.contains("missing")
+        }));
+        let (theme, card, _) = resolve_space_theme(
+            &pool,
+            &themes,
+            "space.news",
+            "vanilla-base",
+            &mut Default::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(theme.as_deref(), Some("vanilla-base"));
+        assert_eq!(card.as_deref(), Some("dominant"));
+    }
+    drop(queue);
+    sakka_db::test_support::cleanup(pool).await;
+}
+
 #[test]
 fn nested_theme_assets_overlay_all_ancestors() {
     let tmp = TempDir::new().unwrap();

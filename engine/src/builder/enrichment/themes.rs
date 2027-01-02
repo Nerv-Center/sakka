@@ -22,7 +22,8 @@ struct Defaults {
 pub(super) struct ThemeInputs {
     directories: HashSet<String>,
     manifests: HashMap<String, Defaults>,
-    availability: HashMap<String, bool>,
+    links: HashSet<String>,
+    selected: HashSet<String>,
     used: HashSet<String>,
     structure_overrides: HashMap<String, Structure>,
     cards: HashMap<String, Option<String>>,
@@ -41,9 +42,14 @@ impl ThemeInputs {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            if needed(&name) && entry.file_type()?.is_dir() {
-                files.directories.insert(name.clone());
-                files.load_manifest(&entry.path(), &name, true);
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                if needed(&name) {
+                    files.load_manifest(&entry.path(), &name, true);
+                }
+                files.directories.insert(name);
+            } else if kind.is_symlink() && entry.path().is_dir() {
+                files.links.insert(name);
             }
         }
         Ok(files)
@@ -65,18 +71,15 @@ impl ThemeInputs {
         }
     }
 
-    // Availability follows metadata on the assigned path, including directory
-    // links and case-insensitive matches. Structure keys come from read_dir
-    // and only include ordinary directories, as in the original preload.
+    // Match site_themes::theme_exists by exact directory entry name. Directory
+    // links provide card defaults, but only ordinary folders supply structure.
     pub(super) fn select(&mut self, themes: &Path, selected: HashSet<String>) {
-        for name in selected {
-            let path = themes.join(&name);
-            let present = path.is_dir();
-            if present && !self.directories.contains(&name) {
-                self.load_manifest(&path, &name, false);
+        for name in &selected {
+            if self.links.contains(name) {
+                self.load_manifest(&themes.join(name), name, false);
             }
-            self.availability.insert(name, present);
         }
+        self.selected = selected;
     }
 
     pub(super) fn include_structures(&mut self, names: Vec<&str>, pages: &[String]) {
@@ -97,7 +100,7 @@ impl ThemeInputs {
     }
 
     pub(super) fn available(&self, name: &str) -> bool {
-        self.availability.get(name).copied().unwrap_or(false)
+        self.directories.contains(name) || self.links.contains(name)
     }
 
     pub(super) async fn space(
@@ -189,18 +192,18 @@ impl ThemeInputs {
     }
 
     pub(super) fn unchanged(&self, themes: &Path) -> Result<bool> {
-        if self
-            .availability
-            .iter()
-            .any(|(name, present)| themes.join(name).is_dir() != *present)
-        {
-            return Ok(false);
-        }
         let mut now = Self::read_matching(themes, |name| {
             self.used.contains(name) || self.manifest_cards.contains(name)
         })?;
+        if self
+            .selected
+            .iter()
+            .any(|name| now.available(name) != self.available(name))
+        {
+            return Ok(false);
+        }
         for name in &self.manifest_cards {
-            if !now.directories.contains(name) && self.available(name) {
+            if now.links.contains(name) {
                 now.load_manifest(&themes.join(name), name, false);
             }
         }
@@ -270,6 +273,51 @@ pub(in crate::builder) async fn resolve_structure_by_theme(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn build_lock_listing_rejects_paths_during_both_theme_checks() {
+        let project = tempfile::tempdir().unwrap();
+        let themes = project.path().join("themes");
+        fs::create_dir(&themes).unwrap();
+        let outside = project.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let mut captured = ThemeInputs::read(&themes).unwrap();
+        captured.select(
+            &themes,
+            HashSet::from(["../outside".into(), "Editorial".into()]),
+        );
+        assert!(!captured.available("../outside"));
+        assert!(captured.unchanged(&themes).unwrap());
+        fs::remove_dir(&outside).unwrap();
+        assert!(captured.unchanged(&themes).unwrap());
+        fs::create_dir(themes.join("Editorial")).unwrap();
+        assert!(!captured.unchanged(&themes).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_lock_listing_keeps_directory_links_out_of_structure_keys() {
+        let project = tempfile::tempdir().unwrap();
+        let themes = project.path().join("themes");
+        let target = project.path().join("linked");
+        fs::create_dir(&themes).unwrap();
+        fs::create_dir(&target).unwrap();
+        std::os::unix::fs::symlink(&target, themes.join("Editorial")).unwrap();
+        let manifest = target.join("theme.toml");
+        fs::write(&manifest, "[components.cards]\nimage_style = 'gallery'\n").unwrap();
+        let mut captured = ThemeInputs::read(&themes).unwrap();
+        captured.select(&themes, HashSet::from(["Editorial".into()]));
+        captured.manifest_cards.insert("Editorial".into());
+        assert!(captured.available("Editorial"));
+        assert!(!captured.directories.contains("Editorial"));
+        assert_eq!(
+            captured.card("Editorial").map(String::as_str),
+            Some("gallery")
+        );
+        assert!(captured.unchanged(&themes).unwrap());
+        fs::write(&manifest, "[components.cards]\nimage_style = 'banner'\n").unwrap();
+        assert!(!captured.unchanged(&themes).unwrap());
+    }
 
     #[tokio::test]
     async fn build_lock_unrelated_themes_and_overridden_values_do_not_force_retries() {
