@@ -14,6 +14,17 @@ type Completion = std::result::Result<BuildReport, String>;
 
 pub(crate) const BUILD_ATTEMPTS: u32 = 3;
 
+/// A theme file write need not request a build. Only the last attempt for a
+/// real ticket or publication can ask the worker to capture the new theme.
+#[derive(Debug)]
+pub(super) struct ThemeFollowUp;
+
+impl std::fmt::Display for ThemeFollowUp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Theme inputs changed before rendering")
+    }
+}
+
 #[derive(Default)]
 struct Requests {
     next: u64,
@@ -325,7 +336,7 @@ impl BuildQueue {
             };
             let (result, needs_follow_up) = match result {
                 Ok(completed) => (Ok(completed.report), completed.needs_follow_up),
-                Err(error) => (Err(format!("{error:#}")), false),
+                Err(error) => (Err(format!("{error:#}")), error.is::<ThemeFollowUp>()),
             };
             // Accepted jobs from a previous process have no in-memory waiter.
             // Drain them too, without opening a second concurrent worker.

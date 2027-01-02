@@ -53,7 +53,7 @@ pub(super) async fn build_in_generation(
     pool: sakka_db::Pool,
     local_media_backends: Option<std::collections::HashSet<String>>,
     input: Option<sakka_db::publications::Input>,
-    policy: sakka_db::build_revision::Policy,
+    build_policy: sakka_db::build_revision::Policy,
 ) -> Result<Completed> {
     let sources = crate::mutation_store::recovery::read(&project_dir, &pool)
         .await
@@ -67,7 +67,7 @@ pub(super) async fn build_in_generation(
     // Initialize persistent defaults before capturing public inputs. The reads
     // below must still invalidate the build if another writer changes them.
     prepare_build_settings(&pool).await?;
-    let capture = sakka_db::build_revision::capture(&pool, policy).await?;
+    let capture = sakka_db::build_revision::capture(&pool, build_policy).await?;
     let output_dir = generation.path().to_path_buf();
     let mut post_override = None;
     let mut post_removal = None;
@@ -437,10 +437,10 @@ pub(super) async fn build_in_generation(
                 let metadata = loaded.page_metadata(&home, &standalone_pages, &shared_sidebars);
                 let compiled = compilation::compile(loaded, &spoiler_labels_json, &video_variants);
                 let sources = stages::resume_render(
-                    &cover_rows.handle,
+                    &cover_rows,
                     &proj_for_build,
-                    &cover_rows.pool,
                     capture,
+                    build_policy,
                     themes,
                     compiled.as_ref().ok(),
                     metadata.as_ref().ok(),

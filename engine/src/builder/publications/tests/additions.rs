@@ -512,7 +512,8 @@ async fn veto(change: Change, late: bool) {
     // Send before unpausing: a regression that renders must leave a signal.
     let (mut pages, draw) = race.pause("build-pages");
     draw.send(()).unwrap();
-    let fourth = pending.as_ref().map(|_| race.pause("build-source-capture"));
+    let fourth =
+        (pending.is_some() || change == Change::Theme).then(|| race.pause("build-source-capture"));
     resume.send(()).unwrap();
     let drain = if let Some(fourth) = fourth {
         Some(race.reached(fourth, 4).await)
@@ -555,7 +556,36 @@ async fn veto(change: Change, late: bool) {
         Change::Edit => assert!(fs::read_to_string(old).unwrap().contains("Admitted change")),
         _ => {}
     }
-    if let Some(resume) = drain {
+    if change == Change::Theme {
+        drain.unwrap().send(()).unwrap();
+        race.idle().await;
+        assert_eq!((race.queue.requested(), race.queue.attempts()), (1, 4));
+        let current = race.site();
+        assert_ne!(current.path(), previous);
+        assert_eq!(added_pages(&current), [true; 3]);
+        let page = fs::read_to_string(
+            current
+                .path()
+                .join("blogs/news/articles/addition-3/index.html"),
+        )
+        .unwrap();
+        assert!(page.contains("data-density=\"compact\""));
+        assert_eq!(race.status(&ticket.id), BuildStatus::Failed);
+        assert_eq!(
+            sakka_db::publications::get(&race.pool, &selected.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "failed"
+        );
+        assert!(
+            !current
+                .path()
+                .join("blogs/news/articles/selected/index.html")
+                .exists()
+        );
+    } else if let Some(resume) = drain {
         assert!(
             !sakka_db::build_revision::public_pages_ready(&race.pool)
                 .await
@@ -604,6 +634,47 @@ async fn withdrawal_keeps_public_pages_closed() {
 #[tokio::test]
 async fn theme_change_still_vetoes_reentry() {
     veto(Change::Theme, false).await;
+}
+
+#[tokio::test]
+async fn repeated_theme_edits_stop_after_one_automatic_round() {
+    let race = Race::new().await;
+    race.add(0).await;
+    let project = race.project.path();
+    let manifest = project.join("themes/vanilla-base/theme.toml");
+    let original = fs::read_to_string(&manifest).unwrap();
+    let changed = original.replace("default = \"comfy\"", "default = \"compact\"");
+    assert_ne!(original, changed);
+    let first = race.pause("build-before-theme-recheck");
+    let ticket = race.queue.start_tracked().unwrap();
+    let mut resume = race.reached(first, 1).await;
+    for attempt in 1..=6 {
+        {
+            let _writer = recovery::acquire(project, &race.pool).await.unwrap();
+            fs::write(
+                &manifest,
+                if attempt % 2 == 0 {
+                    &original
+                } else {
+                    &changed
+                },
+            )
+            .unwrap();
+        }
+        if attempt == 4 {
+            assert_eq!(race.status(&ticket.id), BuildStatus::Failed);
+        }
+        if attempt < 6 {
+            let next = race.pause("build-before-theme-recheck");
+            resume.send(()).unwrap();
+            resume = race.reached(next, attempt + 1).await;
+        }
+    }
+    resume.send(()).unwrap();
+    race.idle().await;
+    assert_eq!((race.queue.requested(), race.queue.attempts()), (1, 6));
+    assert_eq!(race.status(&ticket.id), BuildStatus::Failed);
+    sakka_db::test_support::cleanup(race.pool).await;
 }
 
 #[tokio::test]

@@ -11,13 +11,12 @@ use crate::media_read::DbMediaRows;
 use crate::publication::{BuildGeneration, PreparedGeneration};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
-use tokio::runtime::Handle;
 
 pub(super) fn resume_render(
-    handle: &Handle,
+    rows: &DbMediaRows,
     project: &Path,
-    pool: &sakka_db::Pool,
     capture: sakka_db::build_revision::Capture,
+    policy: sakka_db::build_revision::Policy,
     mut themes: ThemeInputs,
     compiled: Option<&compilation::Compiled>,
     metadata: Option<&compilation::PageMetadata>,
@@ -28,8 +27,15 @@ pub(super) fn resume_render(
             themes.include_structures(result.graph.unique_themes(), &pages.themes);
         }
     }
-    let guard = handle
-        .block_on(crate::mutation_store::recovery::read(project, pool))
+    #[cfg(test)]
+    rows.handle
+        .block_on(crate::api::auth::credential_race_tests::pause(
+            "build-before-theme-recheck",
+            &project.to_string_lossy(),
+        ));
+    let guard = rows
+        .handle
+        .block_on(crate::mutation_store::recovery::read(project, &rows.pool))
         .map_err(mutation_error)?;
     // The input-keyed cache remains usable even if this generation is stale.
     if let Some(result) = compiled {
@@ -42,12 +48,20 @@ pub(super) fn resume_render(
     } else {
         capture.strict()
     };
-    handle.block_on(sakka_db::build_revision::check_capture(
-        pool,
-        policy_capture,
-    ))?;
+    rows.handle
+        .block_on(sakka_db::build_revision::check_capture(
+            &rows.pool,
+            policy_capture,
+        ))?;
     if compiled.is_some() && !themes.unchanged(&project.join("themes"))? {
-        return Err(sakka_db::build_revision::PublicInputChanged.into());
+        let changed = anyhow::Error::new(sakka_db::build_revision::PublicInputChanged);
+        // Only a final attempt with real work may schedule another round.
+        // Do not turn a page validation error into a background retry.
+        if metadata.is_some() && matches!(policy, sakka_db::build_revision::Policy::AllowAdditions)
+        {
+            return Err(changed.context(crate::builder::queue::ThemeFollowUp));
+        }
+        return Err(changed);
     }
     Ok(guard)
 }
