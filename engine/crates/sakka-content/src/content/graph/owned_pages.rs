@@ -5,6 +5,7 @@ use crate::{
     navigation::{
         ContentKey, NavigationSnapshot,
         identity::{self, ContentKind, OwnedSnapshots, ReferenceAddress},
+        private_links::{self, PrivateSpaceLink},
         resolve::{DestinationKind, PublishedDestination, PublishedDestinationIndex},
     },
     space_page::SpacePageSnapshot,
@@ -19,8 +20,11 @@ pub(super) struct OwnedContent {
     snapshots: OwnedSnapshots,
     /// References the build left out (see [`identity::left_out`]). They
     /// match nothing in the build, but exports carry them for links to
-    /// that content.
+    /// that content. Those of private spaces are not kept.
     left_out_references: Vec<ReferenceAddress>,
+    /// The links taken out of `snapshots` because they lead into a private
+    /// space.
+    private_links: Vec<PrivateSpaceLink>,
     index: PublishedDestinationIndex,
     owners: HashMap<String, ContentKey>,
     navigation_lookup: HashMap<String, usize>,
@@ -45,10 +49,37 @@ impl ContentGraph {
     pub fn owner_key(&self, space: &str) -> Option<&ContentKey> {
         self.owned.owners.get(space)
     }
+    /// The key that "this space" stands for in a document of `space`, which
+    /// can be private: a page outside every space's folder can belong to one.
+    pub fn link_owner(&self, space: &str) -> Option<&ContentKey> {
+        self.owner_key(space)
+            .or_else(|| self.owned.index.private().space_key(space))
+    }
     /// Addresses of left-out content that published links pointed at. The
     /// links were dropped; the list grows as pages render.
     pub fn links_to_left_out(&self) -> Vec<String> {
         self.owned.index.unlinked()
+    }
+    /// Links that were taken out of the published menus, Portals and pages
+    /// of public spaces because they lead into a private space.
+    pub fn links_to_private_spaces(&self) -> &[PrivateSpaceLink] {
+        &self.owned.private_links
+    }
+    /// The links of another public document, called `name`, into private
+    /// spaces. Rendering leaves them out. `space` is the space the document
+    /// belongs to.
+    pub fn private_links_in(
+        &self,
+        document: &crate::page_document::PageDocument,
+        space: Option<&str>,
+        name: &str,
+    ) -> Result<Vec<PrivateSpaceLink>> {
+        let private = self.owned.index.private();
+        if private.is_empty() {
+            return Ok(Vec::new());
+        }
+        let owner = space.and_then(|slug| self.link_owner(slug));
+        private_links::take_from_document(&mut document.clone(), private, owner, name)
     }
     pub fn reference_addresses(&self) -> &[ReferenceAddress] {
         &self.owned.snapshots.references
@@ -99,11 +130,14 @@ impl ContentGraph {
         // Links to them are dropped from the site, so keep each one's address
         // for the report, and keep the references for the exports.
         let left_out = identity::left_out(&snapshots.references);
-        let (left_out_references, references): (Vec<_>, Vec<_>) =
+        let private = self.space_access.private_spaces(&snapshots.references);
+        let (mut left_out_references, references): (Vec<_>, Vec<_>) =
             std::mem::take(&mut snapshots.references)
                 .into_iter()
                 .partition(|r| left_out.contains_key(&r.key));
         snapshots.references = references;
+        left_out_references.retain(|r| !private.has_key(&r.key));
+        let private_links = private_links::take_from_snapshots(&mut snapshots, &private)?;
         let mut refs = HashMap::new();
         let mut addresses = std::collections::HashSet::new();
         for reference in &snapshots.references {
@@ -131,6 +165,7 @@ impl ContentGraph {
         let mut owners = HashMap::new();
         let mut index = PublishedDestinationIndex::default();
         index.set_left_out(left_out);
+        index.set_private(private);
         for reference in snapshots
             .references
             .iter()
@@ -281,6 +316,7 @@ impl ContentGraph {
         self.owned = OwnedContent {
             snapshots,
             left_out_references,
+            private_links,
             index,
             owners,
             navigation_lookup,

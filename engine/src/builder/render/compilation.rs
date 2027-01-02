@@ -1,10 +1,10 @@
 //! Capture the complete graph, helper sources and cache before compiling.
 //! Compilation uses only owned source data. Cache persistence belongs to the caller.
 use crate::builder::PageData;
+use crate::builder::hooks::run_hooks;
 use crate::builder::markup::{
     extract_wikilink_targets, resolve_wikilinks_in_html, rewrite_video_variants,
 };
-use crate::builder::render::run_hooks;
 use crate::cache::{BuildCache, multi_hash};
 use crate::compiler_process::{
     CompileRequest,
@@ -40,6 +40,76 @@ pub(in crate::builder) struct Loaded {
     lib_sources: Vec<(String, String)>,
     #[cfg(all(test, feature = "serve"))]
     pause: Option<(tokio::runtime::Handle, String)>,
+}
+
+pub(in crate::builder) struct PageMetadata {
+    pub themes: Vec<String>,
+    pub links_to_private_spaces: Vec<sakka_content::navigation::private_links::PrivateSpaceLink>,
+}
+
+impl Loaded {
+    /// Resolve page themes and private destinations from the same captured
+    /// documents. Both the CLI and the server use this graph for rendering.
+    pub(in crate::builder) fn page_metadata(
+        &self,
+        home: &sakka_content::page_document::PageDocument,
+        standalone_pages: &[PageData],
+        shared_sidebars: &sakka_content::render::pages::SharedSidebars,
+    ) -> Result<PageMetadata> {
+        use sakka_content::sidebar_document::SidebarTarget;
+
+        let graph = &self.graph;
+        let mut links_to_private_spaces = graph.links_to_private_spaces().to_vec();
+        links_to_private_spaces.extend(graph.private_links_in(
+            home,
+            home.space.as_deref(),
+            "home page",
+        )?);
+
+        let mut page_themes = Vec::new();
+        let mut pages_of_private_spaces = std::collections::HashMap::new();
+        for page in standalone_pages
+            .iter()
+            .filter(|page| page.mode == "sections")
+        {
+            let document: sakka_content::page_document::PageDocument =
+                serde_json::from_str(&page.body)?;
+            document.validate(&page.slug)?;
+            links_to_private_spaces.extend(graph.private_links_in(
+                &document,
+                document.space.as_deref(),
+                &format!("page {}", page.slug),
+            )?);
+            if let Some(space) = document.space
+                && graph.published_destinations().private().has_space(&space)
+            {
+                pages_of_private_spaces.insert(page.slug.as_str(), space);
+            }
+            if let Some(theme) = document.theme {
+                page_themes.push(theme);
+            }
+        }
+        for sidebar in shared_sidebars.snapshots() {
+            // "This space" is the space of the page the sidebar is on.
+            let space = sidebar
+                .draft
+                .targets
+                .iter()
+                .find_map(|target| match target {
+                    SidebarTarget::Page { slug } => pages_of_private_spaces.get(slug.as_str()),
+                    SidebarTarget::Space { .. } => None,
+                });
+            links_to_private_spaces.extend(graph.private_links_in(
+                &sidebar.draft.document,
+                space.map(String::as_str),
+                &format!("sidebar {}", sidebar.slug),
+            )?);
+        }
+        Ok(PageMetadata {
+            themes: page_themes,
+            links_to_private_spaces,
+        })
+    }
 }
 
 pub(in crate::builder) struct Compiled {

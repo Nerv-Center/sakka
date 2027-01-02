@@ -60,3 +60,34 @@ async fn startup_configuration_waits_for_recovery_before_parsing() {
     let (config, _gate) = loaded.unwrap();
     assert_eq!(config.title, "Restored");
 }
+
+/// Recovery compares the mode of a file with the one recorded before the
+/// crash, so the start may only close the secrets file afterwards.
+#[cfg(unix)]
+#[tokio::test]
+async fn startup_recovers_the_secrets_file_and_then_closes_it_to_other_accounts() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("sakka.toml"),
+        "title='Test'\nbase_url='https://example.test'\n",
+    )
+    .unwrap();
+    let secrets = project.path().join(".secrets.toml");
+    std::fs::write(&secrets, "[git]\ntoken = 'before'\n").unwrap();
+    std::fs::set_permissions(&secrets, std::fs::Permissions::from_mode(0o644)).unwrap();
+    crate::mutation_store::test_support::leave_pending_write(
+        project.path(),
+        ".secrets.toml",
+        b"[git]\ntoken = 'after'\n",
+    );
+    let pool = sakka_db::test_support::pool().await;
+
+    let (config, _gate) = super::load_configuration(project.path(), &pool)
+        .await
+        .unwrap();
+
+    assert_eq!(config.git.token.as_deref(), Some("before"));
+    let mode = std::fs::metadata(&secrets).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}

@@ -13,6 +13,7 @@ import type { SpaceInfo, PermissionEntry, UserEntry, GitRemoteInfo } from '@/api
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { useSpaceCategories } from '@/composables/useSpaceCategories'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -114,6 +115,7 @@ function fillForm(data: SpaceInfo) {
   savedSettings = formSettings()
 }
 const { isDirty, takeSnapshot, editSnapshot } = useFormSnapshot(() => Object.values(formSettings()))
+reportUnsavedWork(() => isDirty.value)
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])

@@ -3,17 +3,15 @@ import { preview as apiPreview } from '@/api/client'
 import { toErrorMessage } from '@/utils/error'
 import { buildMediaLineMap, injectMediaLineAttrs } from '@/editor/mediaLineMap'
 import { buildBlockMap, type SourceBlock } from '@/editor/blockMap'
-
-const DB_NAME = 'sakka-preview-cache'
-const STORE_NAME = 'previews'
+import { PREVIEW_DATABASE, PREVIEW_STORE } from '@/editor/visual/recovery-purge'
 
 // ── IndexedDB helpers ──────────────────────────────────────────────────
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1)
+    const req = indexedDB.open(PREVIEW_DATABASE, 1)
     req.onupgradeneeded = () => {
-      req.result.createObjectStore(STORE_NAME)
+      req.result.createObjectStore(PREVIEW_STORE)
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -24,9 +22,9 @@ async function idbGet(key: string): Promise<{ source: string; html: string } | u
   try {
     const db = await openDB()
     return new Promise((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readonly')
+      const tx = db.transaction(PREVIEW_STORE, 'readonly')
       tx.oncomplete = tx.onabort = () => db.close()
-      const req = tx.objectStore(STORE_NAME).get(key)
+      const req = tx.objectStore(PREVIEW_STORE).get(key)
       req.onsuccess = () => resolve(req.result ?? undefined)
       req.onerror = () => resolve(undefined)
     })
@@ -38,9 +36,9 @@ const MAX_CACHED_POSTS = 20
 async function idbSet(key: string, value: { source: string; html: string }): Promise<void> {
   try {
     const db = await openDB()
-    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const tx = db.transaction(PREVIEW_STORE, 'readwrite')
     tx.oncomplete = tx.onabort = () => db.close()
-    const store = tx.objectStore(STORE_NAME)
+    const store = tx.objectStore(PREVIEW_STORE)
     store.put(value, key)
 
     // Keep the cache bounded; key order is sufficient for a disposable cache.
@@ -65,18 +63,18 @@ async function idbSet(key: string, value: { source: string; html: string }): Pro
 async function idbDelete(key: string): Promise<void> {
   try {
     const db = await openDB()
-    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const tx = db.transaction(PREVIEW_STORE, 'readwrite')
     tx.oncomplete = tx.onabort = () => db.close()
-    tx.objectStore(STORE_NAME).delete(key)
+    tx.objectStore(PREVIEW_STORE).delete(key)
   } catch { /* ignore */ }
 }
 
 async function idbClearAll(): Promise<void> {
   try {
     const db = await openDB()
-    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const tx = db.transaction(PREVIEW_STORE, 'readwrite')
     tx.oncomplete = tx.onabort = () => db.close()
-    tx.objectStore(STORE_NAME).clear()
+    tx.objectStore(PREVIEW_STORE).clear()
   } catch { /* ignore */ }
 }
 

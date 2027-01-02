@@ -653,22 +653,14 @@ pub async fn import(
                 None,
             )
             .await?;
-        operation.finish(authority.commit().await).await?;
+        let guard = operation.finish_and_hold(authority.commit().await).await?;
+        let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
+        drop(guard);
 
         state
             .commit_queue
-            .commit(format!("Import theme {slug}"))
-            .await;
+            .commit_fire_and_forget(format!("Import theme {slug}"));
         let build_id = super::catalog::start_site_rebuild(&state);
-
-        let _sources =
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-        let palette = crate::api::themes::palette::load_one(
-            state.project_dir.join("themes"),
-            &slug,
-            &state.pool,
-        )
-        .await;
         Ok(Json(ThemeInfo {
             slug,
             templates: installed.templates,

@@ -269,13 +269,7 @@ pub fn setup(project_dir: &Path) -> Result<()> {
 #[cfg(feature = "serve")]
 pub fn setup_totp(project_dir: &Path, username: &str) -> Result<()> {
     // Opening the database would create one in the wrong folder.
-    let config = project_dir.join("sakka.toml");
-    if !config.is_file() {
-        return Err(anyhow!(
-            "{} not found. Run this command in the project folder.",
-            config.display()
-        ));
-    }
+    require_settings(project_dir)?;
     let _maintenance_lease = crate::maintenance::exclusive(project_dir)?;
     let rt = tokio::runtime::Runtime::new()?;
     // The first process of a container ends on Ctrl+C only if it asks to.

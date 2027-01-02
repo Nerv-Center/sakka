@@ -117,4 +117,6 @@ pub(crate) mod endpoint_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
+mod save_tests;
+#[cfg(test)]
 mod tests;

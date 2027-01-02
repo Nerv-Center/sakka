@@ -434,24 +434,19 @@ pub(super) async fn build_in_generation(
                     runtime: Some(&cover_rows.handle),
                 })?;
                 drop(sources);
+                let metadata = loaded.page_metadata(&home, &standalone_pages, &shared_sidebars);
                 let compiled = compilation::compile(loaded, &spoiler_labels_json, &video_variants);
-                let page_themes = crate::builder::render::page_themes(&standalone_pages);
-                if let Ok(result) = &compiled {
-                    themes.retain_space_cards(&result.graph);
-                    if let Ok(names) = &page_themes {
-                        themes.include_structures(result.graph.unique_themes(), names);
-                    }
-                }
                 let sources = stages::resume_render(
                     &cover_rows.handle,
                     &proj_for_build,
                     &cover_rows.pool,
                     capture,
-                    &themes,
-                    compiled.as_ref().ok().map(|result| &result.cache),
+                    themes,
+                    compiled.as_ref().ok(),
+                    metadata.as_ref().ok(),
                 )?;
                 let compiled = compiled?;
-                let page_themes = page_themes?;
+                let metadata = metadata?;
                 let rendered = render_pages(
                     compiled,
                     PageInputs {
@@ -465,7 +460,7 @@ pub(super) async fn build_in_generation(
                         cover_rows: &cover_rows,
                         shared_sidebars,
                         portal_snippets: &snippets,
-                        page_themes,
+                        metadata,
                         synchronous: false,
                         #[cfg(test)]
                         runtime: Some(&cover_rows.handle),

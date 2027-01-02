@@ -16,9 +16,12 @@
 # new section with an explicit range while keeping Cocogitto's commit formatter.
 disable_changelog = true
 
-# Update metadata, then execute the current Woodpecker release checks locally.
-# A failed check aborts the bump before its version commit and tag are created.
+# The version commit and its tag come before the release check, which reads
+# GitHub's result for exactly that commit. Until it has passed, the pre-push hook
+# keeps the tag off Codeberg, so the first hook stops the bump where that hook
+# would not run.
 pre_bump_hooks = [
+    "python scripts/_release_clone.py",
     "python scripts/_changelog.py {{version}}",
     # Sync the workspace + web/package.json versions so the artifacts
     # CI rebuilds against the new version. A version whose tag CI failed is
@@ -27,7 +30,6 @@ pre_bump_hooks = [
     "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
     "cargo update --workspace",
     """cd web && pnpm version "{{version}}" --no-git-tag-version --allow-same-version""",
-    "just check release",
 ]
 
 [changelog]

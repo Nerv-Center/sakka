@@ -43,6 +43,8 @@ mod mutation_store;
 mod page_controls;
 mod project_lock;
 mod publication;
+#[cfg(unix)]
+mod server_account;
 #[cfg(feature = "serve")]
 mod site_config;
 #[cfg(feature = "serve")]
@@ -108,6 +110,8 @@ fn main() -> Result<()> {
         print_warnings_to_stderr();
     }
 
+    #[cfg(unix)]
+    server_account::enter(&project_dir, &cli.command)?;
     match cli.command {
         Command::Init { name } => commands::init(&project_dir, name),
         Command::New { kind } => commands::new(&project_dir, kind),

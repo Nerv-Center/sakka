@@ -2,11 +2,11 @@
 //! compiler jobs before it enters recovery and checks the captured inputs.
 use crate::builder::{
     enrichment::themes::ThemeInputs,
+    hooks::run_hooks,
     pipeline,
     publications::mutation_error,
-    render::{CardInputs, compilation, run_hooks},
+    render::{CardInputs, compilation},
 };
-use crate::cache::BuildCache;
 use crate::media_read::DbMediaRows;
 use crate::publication::{BuildGeneration, PreparedGeneration};
 use anyhow::Result;
@@ -18,19 +18,26 @@ pub(super) fn resume_render(
     project: &Path,
     pool: &sakka_db::Pool,
     capture: sakka_db::build_revision::Capture,
-    themes: &ThemeInputs,
-    cache: Option<&BuildCache>,
+    mut themes: ThemeInputs,
+    compiled: Option<&compilation::Compiled>,
+    metadata: Option<&compilation::PageMetadata>,
 ) -> Result<crate::mutation_store::ReadGate> {
+    if let Some(result) = compiled {
+        themes.retain_space_cards(&result.graph);
+        if let Some(pages) = metadata {
+            themes.include_structures(result.graph.unique_themes(), &pages.themes);
+        }
+    }
     let guard = handle
         .block_on(crate::mutation_store::recovery::read(project, pool))
         .map_err(mutation_error)?;
     // The input-keyed cache remains usable even if this generation is stale.
-    if let Some(cache) = cache {
-        compilation::save(cache, project);
+    if let Some(result) = compiled {
+        compilation::save(&result.cache, project);
     }
     // A writer may have already corrected the source that failed compilation.
     // Failed attempts need only the revision check and never render pages.
-    let policy_capture = if cache.is_some() {
+    let policy_capture = if compiled.is_some() {
         capture
     } else {
         capture.strict()
@@ -39,7 +46,7 @@ pub(super) fn resume_render(
         pool,
         policy_capture,
     ))?;
-    if cache.is_some() && !themes.unchanged(&project.join("themes"))? {
+    if compiled.is_some() && !themes.unchanged(&project.join("themes"))? {
         return Err(sakka_db::build_revision::PublicInputChanged.into());
     }
     Ok(guard)

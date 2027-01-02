@@ -243,14 +243,16 @@ pub async fn upload_font(
             operation.write(&fonts_dir.join(&safe_name), &data).await?;
             uploaded.push(safe_name);
         }
-        operation.finish(writer.commit().await).await?;
+        let guard = operation.finish_and_hold(writer.commit().await).await?;
+        let fonts = tokio::task::spawn_blocking(move || scan_theme_fonts(&theme_dir)).await;
+        drop(guard);
 
         let msg = if uploaded.len() == 1 {
             format!("Add font {} to theme {}", uploaded[0], name)
         } else {
             format!("Add {} fonts to theme {}", uploaded.len(), name)
         };
-        state.commit_queue.commit(msg).await;
+        state.commit_queue.commit_fire_and_forget(msg);
 
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause(
@@ -259,16 +261,7 @@ pub async fn upload_font(
         )
         .await;
 
-        let sources =
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-
-        Ok(Json(
-            tokio::task::spawn_blocking(move || {
-                let _sources = sources;
-                scan_theme_fonts(&theme_dir)
-            })
-            .await?,
-        ))
+        Ok(Json(fonts?))
     })
     .await
 }

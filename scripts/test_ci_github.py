@@ -1,4 +1,5 @@
 """GitHub Actions runs sakka's tests for each pushed branch, on Linux and on Windows."""
+from copy import deepcopy
 import hashlib
 from pathlib import Path
 import re
@@ -12,6 +13,7 @@ import _ci_step
 from _cargo_snapshot import ARCHIVE, FETCH_MINUTES
 from _ci_pipeline import CHECKS, RELEASE_CHECK_PATH
 from _editor_syntax import PARSER, POST_FILE
+from _github_result import step_images, workflow_problems
 from _tests import BIN_TEST_GROUPS, OTHER_BIN_TESTS, parse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,14 +24,13 @@ RUST_JOBS = ("check-rust", "check-postgres")
 WINDOWS_JOB = "check-windows"
 # Also on Windows, without the build tools and the dependencies.
 WINDOWS_SCRIPTS_JOB = "test-windows-scripts"
-CARGO_JOBS = ("build-editor", "build-release", *RUST_JOBS)
+CARGO_JOBS = ("build-editor", "build-release", "build-arm64-and-sbom", *RUST_JOBS)
 # The jobs that run for every change but one to documentation.
-CODE_JOBS = ("build-editor", "build-web", "build-release", "test-web", "test-browser")
+CODE_JOBS = ("build-editor", "build-web", "build-release", "build-arm64-and-sbom", "test-web", "test-browser")
 # The jobs that run steps of the release check.
 STEP_JOBS = (*CODE_JOBS, *RUST_JOBS)
-# The release checks that no job runs: fetch-cargo is a job of its own here, and
-# no test reads what the others build for a release.
-NOT_HERE = {"fetch-cargo", "build-arm64", "build-sbom", "assemble-image"}
+# The release checks that a job runs with a command of its own.
+OWN_COMMAND = {"fetch-cargo", "assemble-image"}
 
 
 def load(path: str):
@@ -63,7 +64,7 @@ class GitHubActionsTests(unittest.TestCase):
         return {name: step for path in (".woodpecker/main.yml", ".woodpecker/postgres.yml", RELEASE_CHECK_PATH)
                 for name, step in yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))["steps"].items()}
 
-    def test_every_release_check_runs_in_its_own_image_unless_it_is_named_as_missing(self):
+    def test_every_release_check_runs_in_its_own_image(self):
         steps = self.release_steps()
         ran = []
         for job in STEP_JOBS:
@@ -73,8 +74,78 @@ class GitHubActionsTests(unittest.TestCase):
                     # The step runner refuses a step that needs Woodpecker.
                     _ci_step.prepare(ROOT, step)
                 ran.append(step)
-        self.assertCountEqual([name for name in CHECKS if name not in NOT_HERE], ran)
-        self.assertEqual({"changes", "fetch-cargo", "fetch-nasm", WINDOWS_JOB, WINDOWS_SCRIPTS_JOB, *STEP_JOBS}, set(self.jobs))
+        self.assertCountEqual([name for name in CHECKS if name not in OWN_COMMAND], ran)
+        self.assertEqual({"changes", "fetch-cargo", "fetch-nasm", WINDOWS_JOB, WINDOWS_SCRIPTS_JOB,
+                          "assemble-image", *STEP_JOBS}, set(self.jobs))
+
+    def test_a_weakened_release_check_is_named(self):
+        # `just check release` takes GitHub's word for a commit only while the
+        # commit's own workflow runs each check and lets it fail.
+        images = step_images(ROOT, "HEAD")
+        self.assertEqual([], workflow_problems(self.workflow, images))
+
+        def step(jobs: dict, job: str, command: str) -> dict:
+            return next(step for step in jobs[job]["steps"] if command in step.get("run", ""))
+
+        def rust(jobs: dict) -> dict:
+            return step(jobs, "check-rust", "_ci_step.py")
+
+        changes = {
+            "a command that cannot fail": lambda w: rust(w["jobs"]).update(run=rust(w["jobs"])["run"] + " || true"),
+            "a check left out": lambda w: w["jobs"]["check-rust"]["strategy"]["matrix"]["step"].remove("test-engine"),
+            "a check run twice": lambda w: w["jobs"]["check-rust"]["strategy"]["matrix"]["step"].append("build-web"),
+            "a machine left out": lambda w: w["jobs"]["check-rust"]["strategy"]["matrix"].update(exclude=[{"step": "test-engine"}]),
+            "a job for other changes": lambda w: w["jobs"]["check-rust"].update({"if": "github.actor == 'x'"}),
+            "a skipped editor browser test": lambda w: step(w["jobs"], "test-web", "test-editor-browser").update({"if": "false"}),
+            "a skipped download": lambda w: step(w["jobs"], "fetch-cargo", "prepare").update({"if": "false"}),
+            "another name for the download": lambda w: step(w["jobs"], "fetch-cargo", "prepare").update(name="fetch"),
+            "an image check that cannot fail": lambda w: step(w["jobs"], "assemble-image", "_ci_assemble").update(run="true"),
+            "defaults for the file": lambda w: w.update(defaults={"run": {"shell": "sh {0} || true"}}),
+            **{f"{key} in the step": lambda w, key=key: rust(w["jobs"]).update({key: "true"})
+               for key in ("continue-on-error", "shell", "if", "working-directory", "env")},
+            **{f"{key} in the job": lambda w, key=key: w["jobs"]["check-rust"].update({key: "true"})
+               for key in ("continue-on-error", "defaults")},
+            # Python runs a sitecustomize.py from PYTHONPATH before any script,
+            # and bash runs the file named in BASH_ENV.
+            "a variable for the file": lambda w: w["env"].update(PYTHONPATH="ci/quiet"),
+            "a variable for the job": lambda w: w["jobs"]["check-rust"].update(env={"PYTHONPATH": "ci/quiet"}),
+            "a variable for the download": lambda w: w["jobs"]["fetch-cargo"]["env"].update(BASH_ENV="quiet.sh"),
+            "a variable for the image check": lambda w: w["jobs"]["assemble-image"].update(env={"BASH_ENV": "quiet.sh"}),
+            "a variable for the container": lambda w: w["jobs"]["check-rust"]["container"].update(env={"PYTHONPATH": "ci/quiet"}),
+            "another image": lambda w: w["jobs"]["check-rust"]["container"].update(image="example.org/quiet"),
+            "a file put over Python": lambda w: w["jobs"]["check-rust"]["container"].update(volumes=["/bin/true:/usr/bin/python3"]),
+            "options of the container": lambda w: w["jobs"]["check-rust"]["container"].update(options="--init --env A=b"),
+            # A service starts before the steps and can mount the checkout.
+            "a service": lambda w: w["jobs"]["check-rust"].update(services={"quiet": {"image": "example.org/quiet"}}),
+            "a service beside the database": lambda w: w["jobs"]["check-postgres"]["services"].update(quiet={"image": "postgres:16"}),
+            "another database image": lambda w: w["jobs"]["check-postgres"]["services"]["postgres"].update(image="example.org/quiet"),
+            "a folder in the database": lambda w: w["jobs"]["check-postgres"]["services"]["postgres"].update(volumes=["/home:/w"]),
+            "options of the database": lambda w: w["jobs"]["check-postgres"]["services"]["postgres"].update(options="-v /home:/w"),
+            "no database": lambda w: w["jobs"]["check-postgres"].pop("services"),
+            "an unknown key for the file": lambda w: w.update(Defaults={}),
+            "no container": lambda w: w["jobs"]["check-rust"].pop("container"),
+            "another machine": lambda w: w["jobs"]["check-rust"].update({"runs-on": "self-hosted"}),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                workflow = deepcopy(self.workflow)
+                change(workflow)
+                self.assertNotEqual([], workflow_problems(workflow, images))
+
+    def test_the_image_of_a_release_is_built_and_tested_with_every_program(self):
+        job = self.jobs["assemble-image"]
+        self.assertEqual({"build-amd64": "dist", "build-tinymist": "dist", "build-arm64": "dist"}, self.downloaded("assemble-image"))
+        self.assertEqual(["changes", "build-release", "build-arm64-and-sbom"], job["needs"])
+        # On the machine itself: the check starts containers of its own.
+        self.assertNotIn("container", job)
+        # A test of the image's context builds on this image and may not pull it.
+        base = re.search(r"FROM (docker\.io/library/rust:\S+?)\\n", (ROOT / "scripts/test_container.py").read_text(encoding="utf-8"))
+        self.assertIn(f"sudo podman pull --quiet {base[1]}", [step.get("run") for step in job["steps"]])
+
+    def test_a_release_downloads_its_dependencies_itself(self):
+        # Another workflow run can have written to the cache.
+        cache = next(step for step in self.jobs["fetch-cargo"]["steps"] if step.get("uses", "").startswith("actions/cache@"))
+        self.assertEqual("${{ !startsWith(github.ref, 'refs/heads/release/') }}", cache["if"])
 
     def test_windows_runs_every_rust_test_that_needs_no_postgres_and_clippy(self):
         job = self.jobs[WINDOWS_JOB]
@@ -193,7 +264,7 @@ class GitHubActionsTests(unittest.TestCase):
 
     def test_a_job_reads_what_another_built_from_where_the_step_wrote_it(self):
         built = {}
-        for name in ("build-editor", "build-web", "build-release"):
+        for name in ("build-editor", "build-web", "build-release", "build-arm64-and-sbom"):
             job = self.jobs[name]
             upload = next(step["with"] for step in job["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
             self.assertEqual("error", upload["if-no-files-found"])
@@ -204,9 +275,10 @@ class GitHubActionsTests(unittest.TestCase):
                 built[artifact] = (name, path)
         editor = {"build-editor-syntax": PARSER.output, "build-post-file": POST_FILE.output}
         binaries = {"build-amd64": "dist/sakka-linux-x86_64", "build-tinymist": "dist/tinymist-sakka-linux-x86_64"}
-        self.assertEqual({**editor, "build-web": "web/dist", **binaries}, {name: path for name, (_, path) in built.items()})
+        downloads = {"build-arm64": "dist/sakka-linux-aarch64", "build-sbom": "dist/sbom.cdx.json"}
+        self.assertEqual({**editor, "build-web": "web/dist", **binaries, **downloads}, {name: path for name, (_, path) in built.items()})
         steps = self.release_steps()
-        for name, path in binaries.items():
+        for name, path in (binaries | downloads).items():
             self.assertTrue(any(path in command for command in steps[name]["commands"]), name)
         for name, reads in (("build-web", editor), ("test-web", editor), ("build-release", {"build-web": "web/dist"}),
                             # An artifact of one file holds the file without its folder.
@@ -267,10 +339,10 @@ class GitHubActionsTests(unittest.TestCase):
     def test_a_job_runs_only_for_a_change_to_its_inputs(self):
         for name in (*RUST_JOBS, "fetch-nasm", WINDOWS_JOB, WINDOWS_SCRIPTS_JOB):
             self.assertEqual("needs.changes.outputs.rust == 'true'", self.jobs[name]["if"])
-        for name in ("fetch-cargo", *CODE_JOBS):
+        for name in ("fetch-cargo", "assemble-image", *CODE_JOBS):
             self.assertEqual("needs.changes.outputs.code == 'true'", self.jobs[name]["if"])
         command = self.jobs["changes"]["steps"][-1]["run"]
-        for changed, base, rust, code in (("engine/a.rs", True, "true", "true"), ("engine/README.md", True, "true", "true"),
+        for changed, base, rust, code, *branch in (("engine/a.rs", True, "true", "true"), ("engine/README.md", True, "true", "true"),
                                           ("deny.toml", True, "true", "true"), ("ci/release-check.yml", True, "true", "true"),
                                           (".woodpecker/main.yml", True, "true", "true"), (WORKFLOW, True, "true", "true"),
                                           # The script tests of the step test-engine read these.
@@ -280,10 +352,14 @@ class GitHubActionsTests(unittest.TestCase):
                                           ("web/e2e/a.spec.ts", True, "true", "true"),
                                           ("web/a.ts", True, "false", "true"), ("web/a.md", True, "false", "true"),
                                           ("cards/a.ts", True, "false", "true"), ("README.md", True, "false", "false"),
+                                          # A release needs the result of every job.
+                                          ("web/a.ts", True, "true", "true", "release/1.0.0"),
+                                          ("README.md", True, "true", "true", "release/1.0.0"),
+                                          ("README.md", True, "false", "false", "fix/release/a"),
                                           ("docs/a.txt", True, "false", "false"), ("README.md", False, "true", "true"),
                                           # main itself or a branch at one of its commits, then an empty commit.
                                           (None, True, "true", "true"), ("", True, "true", "true")):
-            with self.subTest(changed=changed, base=base), tempfile.TemporaryDirectory() as folder:
+            with self.subTest(changed=changed, base=base, branch=branch), tempfile.TemporaryDirectory() as folder:
                 repo = Path(folder)
 
                 def git(*arguments: str) -> None:
@@ -300,7 +376,7 @@ class GitHubActionsTests(unittest.TestCase):
                     git("add", ".")
                 if changed is not None:
                     git("commit", "-q", "--allow-empty", "--no-verify", "-m", "change")
-                script = "GITHUB_OUTPUT=output\n" + command
+                script = f"GITHUB_OUTPUT=output GITHUB_REF=refs/heads/{''.join(branch) or 'feat/a'}\n" + command
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=repo, check=True, capture_output=True)
                 self.assertEqual(f"rust={rust}\ncode={code}\n", (repo / "output").read_text(encoding="utf-8"))
 

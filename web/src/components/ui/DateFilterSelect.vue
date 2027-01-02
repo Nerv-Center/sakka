@@ -100,9 +100,9 @@ const dateInput = 'flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-
     <div class="mt-2.5 pt-2 border-t border-admin-border">
       <div class="text-[11px] text-admin-muted font-medium mb-1.5">{{ rangeLabel }}</div>
       <div class="flex items-center gap-1.5">
-        <input v-model="customFrom" type="date" :class="dateInput" @change="props.filter.applyCustomRange()">
+        <input v-model="customFrom" data-search type="date" :class="dateInput" @change="props.filter.applyCustomRange()">
         <span class="text-admin-muted text-[10px]">–</span>
-        <input v-model="customTo" type="date" :class="dateInput" @change="props.filter.applyCustomRange()">
+        <input v-model="customTo" data-search type="date" :class="dateInput" @change="props.filter.applyCustomRange()">
       </div>
     </div>
   </div>
@@ -150,9 +150,9 @@ const dateInput = 'flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-
         <div class="px-2.5 pb-1">
           <div class="text-[11px] text-admin-muted font-medium mb-1.5">{{ rangeLabel }}</div>
           <div class="flex items-center gap-1.5">
-            <input v-model="customFrom" type="date" :class="dateInput" @change="onCustomRangeChange">
+            <input v-model="customFrom" data-search type="date" :class="dateInput" @change="onCustomRangeChange">
             <span class="text-admin-muted text-[10px]">–</span>
-            <input v-model="customTo" type="date" :class="dateInput" @change="onCustomRangeChange">
+            <input v-model="customTo" data-search type="date" :class="dateInput" @change="onCustomRangeChange">
           </div>
         </div>
       </div>

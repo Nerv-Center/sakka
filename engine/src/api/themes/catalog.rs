@@ -109,23 +109,15 @@ pub async fn create(
                 None,
             )
             .await?;
-        operation.finish(authority.commit().await).await?;
+        let guard = operation.finish_and_hold(authority.commit().await).await?;
+        let templates = tokio::task::spawn_blocking(move || list_templates(&target)).await;
+        let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
+        drop(guard);
 
         let build_id = start_site_rebuild(&state);
-
-        let sources = std::sync::Arc::new(
-            crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?,
-        );
-        let capture = sources.clone();
-        let templates = tokio::task::spawn_blocking(move || {
-            let _sources = capture;
-            list_templates(&target)
-        })
-        .await?;
-        let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
         Ok(Json(ThemeInfo {
             slug,
-            templates,
+            templates: templates?,
             palette,
             build_id,
         }))

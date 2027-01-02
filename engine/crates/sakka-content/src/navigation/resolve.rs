@@ -1,10 +1,13 @@
 //! Resolve typed destinations against one validated public content snapshot.
-use crate::navigation::{ContentKey, Destination, LinkDestination, NavigationDraft, SpaceSelector};
+use crate::navigation::{
+    ContentKey, Destination, LinkDestination, NavigationDraft, SpaceSelector,
+    private_spaces::PrivateSpaces,
+};
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 
@@ -35,6 +38,8 @@ pub struct PublishedDestinationIndex {
     /// Addresses of left-out content that links pointed at. Clones share it,
     /// so links resolved while rendering are recorded once for the build.
     unlinked: Arc<Mutex<BTreeSet<String>>>,
+    /// Private spaces and everything in them.
+    private: PrivateSpaces,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ResolvedLink {
@@ -84,6 +89,14 @@ impl PublishedDestinationIndex {
         self.left_out = left_out;
     }
 
+    pub fn set_private(&mut self, private: PrivateSpaces) {
+        self.private = private;
+    }
+
+    pub fn private(&self) -> &PrivateSpaces {
+        &self.private
+    }
+
     /// Addresses of left-out content that links pointed at, sorted.
     pub fn unlinked(&self) -> Vec<String> {
         self.unlinked
@@ -97,12 +110,17 @@ impl PublishedDestinationIndex {
     /// [`Self::resolve`], except that a destination the build left out, or
     /// one in a left-out space, gives `None` instead of an error and its
     /// address is recorded, so the link is dropped and the build goes on.
+    /// A destination in a private space also gives `None`, and its address is
+    /// not recorded because the report is not private.
     pub fn resolve_published(
         &self,
         target: &Destination,
         current: Option<&ContentKey>,
         section: Option<&str>,
     ) -> Result<Option<String>> {
+        if self.private.is_reached_by(target, current) {
+            return Ok(None);
+        }
         if let Some(address) = super::identity::left_out_target(&self.left_out, target, current) {
             self.unlinked
                 .lock()
@@ -229,7 +247,8 @@ fn public_path(value: &str) -> Result<String> {
 const MARKER: &str = "#sakka-link-";
 
 /// Inert fragment markers live in authored HTML; sidecars carry their authority.
-/// A link to content the build left out keeps its text and loses its href.
+/// A link to content the build left out, or into a private space, keeps its
+/// text and loses its href.
 /// The HTML parser decodes attributes before the resolver sees them. Sanitizing
 /// and escaping happen before serialization, including new-tab rel protection.
 pub fn resolve_rich_text(
@@ -250,6 +269,60 @@ pub fn resolve_rich_text(
         })
         .collect();
     rewrite_rich_text(body, resolved)
+}
+
+/// `body` without the hrefs of the `hidden` links, and the text of each of
+/// those links, in order. The other markers stay. The result is sanitized
+/// like the body the site shows.
+pub fn unlink_rich_text(
+    body: &str,
+    links: &BTreeMap<String, LinkDestination>,
+    hidden: &BTreeSet<String>,
+) -> Result<(String, Vec<String>)> {
+    let kept = links
+        .keys()
+        .map(|id| {
+            let marker = (!hidden.contains(id)).then(|| format!("{MARKER}{id}"));
+            (id.clone(), Ok(marker))
+        })
+        .collect();
+    Ok((rewrite_rich_text(body, kept)?, link_texts(body, hidden)))
+}
+
+/// The plain text of each link in `body` whose marker is in `ids`.
+fn link_texts(body: &str, ids: &BTreeSet<String>) -> Vec<String> {
+    // With every other tag removed, the serialized text has `<` only where
+    // a link starts or ends, and escapes `&`, `<`, `>` and the no-break
+    // space.
+    let links = ammonia::Builder::default()
+        .tags(["a"].into())
+        .generic_attributes(HashSet::new())
+        .tag_attributes([("a", ["href"].into())].into())
+        .link_rel(None)
+        .clean(body)
+        .to_string();
+    links
+        .split("<a")
+        .skip(1)
+        .filter_map(|link| {
+            let (attributes, rest) = link.split_once('>')?;
+            let id = attributes
+                .trim()
+                .strip_prefix("href=\"")?
+                .strip_suffix('"')?
+                .strip_prefix(MARKER)?;
+            let text = rest.split("</a>").next()?;
+            ids.contains(id).then(|| {
+                text.replace("&nbsp;", " ")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&amp;", "&")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        })
+        .collect()
 }
 
 /// Save validates marker/sidecar correspondence without rewriting legacy text.
@@ -296,7 +369,7 @@ fn rewrite_rich_text(
                 };
                 return match result {
                     Ok(Some(url)) => Some(Cow::Owned(url)),
-                    // A link to left-out content keeps its text and loses its href.
+                    // A dropped link keeps its text and loses its href.
                     Ok(None) => None,
                     Err(e) => {
                         *callback_error.lock().expect("link validation lock") = Some(e);

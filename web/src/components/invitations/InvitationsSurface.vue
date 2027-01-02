@@ -230,6 +230,7 @@ function copyLink(url: string) {
                 <div class="i-carbon-search absolute left-2 top-1/2 -translate-y-1/2 text-xs text-admin-muted" aria-hidden="true" />
                 <input
                   v-model="table.search.value"
+                  data-search
                   class="input-base pl-7 py-1 text-xs"
                   :aria-label="t('search')"
                   :placeholder="t('searchPlaceholder')"

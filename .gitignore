@@ -41,7 +41,7 @@ web/playwright-report
 web/e2e/.auth/
 
 # Secrets (tokens, keys — never commit)
-.secrets.toml
+.secrets.toml*
 
 # Logs
 *.log

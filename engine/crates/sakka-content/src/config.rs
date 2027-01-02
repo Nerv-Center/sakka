@@ -815,7 +815,8 @@ impl SiteConfig {
         Ok(config)
     }
 
-    /// Save config: non-secret fields → `sakka.toml`, secrets → `.secrets.toml`.
+    /// Save config: non-secret fields → `sakka.toml`, secrets → `.secrets.toml`,
+    /// which only its owner can read.
     pub fn save(&self, project_dir: &Path) -> Result<()> {
         let secrets = SecretsConfig::from_config(self);
 
@@ -835,18 +836,25 @@ impl SiteConfig {
         }
 
         let toml_str = toml::to_string_pretty(&public_config)?;
-        std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
 
-        // Write secrets to .secrets.toml
+        // Opened before the secrets are replaced, so that they stay if this file
+        // cannot be written. A new token is shown only after the save, and its
+        // hash would already have taken the place of the old one.
+        let settings_path = project_dir.join("sakka.toml");
+        let failed = || format!("Failed to write {}", settings_path.display());
+        let mut settings =
+            crate::private_file::open_to_overwrite(&settings_path).with_context(failed)?;
+
+        // Write secrets to .secrets.toml first: `sakka.toml` may hold the only
+        // copy of one, and the write below removes it.
         let secrets_path = project_dir.join(".secrets.toml");
         if !secrets.is_empty() {
             let secrets_str = toml::to_string_pretty(&secrets)?;
-            std::fs::write(&secrets_path, secrets_str)?;
+            crate::private_file::write(&secrets_path, secrets_str.as_bytes())?;
         } else if secrets_path.exists() {
             std::fs::remove_file(&secrets_path)?;
         }
-
-        Ok(())
+        crate::private_file::overwrite(&mut settings, toml_str.as_bytes()).with_context(failed)
     }
 
     pub fn theme(&self) -> &str {

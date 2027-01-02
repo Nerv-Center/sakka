@@ -1,5 +1,6 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 
 export interface LeaveGuardOptions {
   /** Whether leaving now would lose edits. */
@@ -47,6 +48,7 @@ export function useLeaveGuard(options: LeaveGuardOptions) {
   }
 
   onBeforeRouteLeave(confirmLeave)
+  reportUnsavedWork(options.isDirty)
   onBeforeRouteUpdate(confirmLeave)
   onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
   onUnmounted(() => {

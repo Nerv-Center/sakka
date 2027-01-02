@@ -2,6 +2,7 @@ import { ref, computed, watch, onBeforeUnmount, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { toErrorMessage } from '@/utils/error'
 
 // The engine behind the card style editor. A card style is a theme sub-resource
@@ -192,6 +193,7 @@ export function useStyleEditor<Spec extends StyleSpec<Slot>, Slot>(
     if (isNew.value) return !keyError.value
     return snapshot.value !== baseline.value
   })
+  reportUnsavedWork(() => isDirty.value)
 
   // ── Load (factored so a route-param change can re-run it) ────────────────────
   async function load() {

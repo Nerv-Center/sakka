@@ -916,8 +916,8 @@ pub use metadata::{get_metadata, set_metadata};
 pub use tags::{MediaTagOptionsResponse, MediaTagsResponse};
 pub use tags::{get_media_tags, media_tag_options, set_media_tags};
 pub(crate) use upload::limits::{load_floor, load_limits, sees_site_totals, upload_limits_error};
-pub(crate) use upload::remove_unfinished_uploads;
 pub use upload::upload;
+pub(crate) use upload::{remove_unfinished_uploads, video_previews_off_message};
 #[allow(
     unused_imports,
     reason = "the schema exporter consumes this binary-crate re-export in test builds"

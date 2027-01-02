@@ -10,8 +10,7 @@ use crate::builder::markup::finalize_card_videos;
 use crate::builder::markup::generate_search_index;
 use crate::builder::og_images::{CardColors, generate_og_images};
 use crate::compiler_process::supervisor;
-use anyhow::Context;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::type_prefix;
 use sakka_content::content::graph::{ContentGraph, SpaceId};
@@ -103,6 +102,7 @@ pub(super) fn render_with_portals(
         #[cfg(all(test, feature = "serve"))]
         runtime,
     })?;
+    let metadata = loaded.page_metadata(home, standalone_pages, &shared_sidebars);
     let compiled = compilation::compile(loaded, spoiler_labels_json, video_variants)?;
     let rendered = render_pages(
         compiled,
@@ -117,7 +117,7 @@ pub(super) fn render_with_portals(
             cover_rows,
             shared_sidebars,
             portal_snippets,
-            page_themes: page_themes(standalone_pages)?,
+            metadata: metadata?,
             synchronous: true,
             #[cfg(all(test, feature = "serve"))]
             runtime,
@@ -137,7 +137,7 @@ pub(super) struct PageInputs<'a> {
     pub cover_rows: &'a dyn crate::media_read::LoadMediaRows,
     pub shared_sidebars: std::sync::Arc<pages::SharedSidebars>,
     pub portal_snippets: &'a [sakka_content::page_document::ManagedSnippet],
-    pub page_themes: Vec<String>,
+    pub metadata: compilation::PageMetadata,
     pub synchronous: bool,
     #[cfg(all(test, feature = "serve"))]
     pub runtime: Option<&'a tokio::runtime::Handle>,
@@ -191,21 +191,6 @@ pub(super) struct Rendered {
     pub owned_exports: sakka_content::navigation::identity::OwnedSnapshots,
 }
 
-pub(super) fn page_themes(standalone_pages: &[PageData]) -> Result<Vec<String>> {
-    let mut page_themes = Vec::new();
-    for page in standalone_pages
-        .iter()
-        .filter(|page| page.mode == "sections")
-    {
-        let document: sakka_content::page_document::PageDocument =
-            serde_json::from_str(&page.body)?;
-        document.validate(&page.slug)?;
-        if let Some(theme) = document.theme {
-            page_themes.push(theme);
-        }
-    }
-    Ok(page_themes)
-}
 pub(super) fn render_pages(
     compiled: compilation::Compiled,
     input: PageInputs<'_>,
@@ -227,7 +212,11 @@ pub(super) fn render_pages(
         cover_rows,
         shared_sidebars,
         portal_snippets,
-        page_themes,
+        metadata:
+            compilation::PageMetadata {
+                themes: page_themes,
+                links_to_private_spaces,
+            },
         synchronous,
         #[cfg(all(test, feature = "serve"))]
         runtime,
@@ -695,6 +684,7 @@ pub(super) fn render_pages(
         invalid_addresses: graph.invalid_addresses().to_vec(),
         // Read after rendering: pages record the links they dropped.
         links_to_left_out: graph.links_to_left_out(),
+        links_to_private_spaces,
     };
 
     Ok(Rendered {
@@ -726,43 +716,6 @@ fn apply_library_media(
         let html = apply_to_html(&original, addresses, facts);
         if html != original {
             std::fs::write(entry.path(), html)?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn run_hooks(
-    hooks: &[String],
-    label: &str,
-    project_dir: &Path,
-    output_dir: &Path,
-) -> Result<()> {
-    if hooks.is_empty() {
-        return Ok(());
-    }
-    let output_dir = crate::builder::pipeline::tool_path(output_dir)?;
-    for cmd in hooks {
-        println!("  [{}] {}", label, cmd);
-        #[cfg(windows)]
-        let status = {
-            use std::os::windows::process::CommandExt;
-            // cmd.exe parses a shell command, not a normal Windows argv item.
-            // Ordinary argument escaping changes embedded quotes into literals.
-            std::process::Command::new("cmd")
-                .raw_arg(format!("/D /S /C \"{cmd}\""))
-                .current_dir(project_dir)
-                .env("SAKKA_OUTPUT_DIR", &output_dir)
-                .status()
-        };
-        #[cfg(not(windows))]
-        let status = std::process::Command::new("sh")
-            .args(["-c", cmd])
-            .current_dir(project_dir)
-            .env("SAKKA_OUTPUT_DIR", &output_dir)
-            .status();
-        let status = status.with_context(|| format!("{} hook failed to start: {}", label, cmd))?;
-        if !status.success() {
-            anyhow::bail!("{} hook exited with {}: {}", label, status, cmd);
         }
     }
     Ok(())

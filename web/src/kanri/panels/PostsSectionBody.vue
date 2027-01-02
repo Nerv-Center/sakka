@@ -336,6 +336,7 @@ function onTitleChange(raw: string) {
           <input
             ref="pickerInputEl"
             v-model="pickerQuery"
+            data-search
             type="text"
             :placeholder="t('kanri.panels.postsSectionBody.searchPosts')"
             data-testid="posts-picker-input"

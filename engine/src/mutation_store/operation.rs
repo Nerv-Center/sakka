@@ -149,6 +149,16 @@ impl Operation {
         Ok(())
     }
 
+    /// Writes a file that only its owner can open.
+    pub(crate) async fn write_private(&self, path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
+        let (path, bytes) = (self.relative(path)?, bytes.to_vec());
+        self.change(move |journal| journal.write_private(&path, &bytes))
+            .await?;
+        #[cfg(test)]
+        self.pause("filesystem-write-applied").await;
+        Ok(())
+    }
+
     pub(crate) async fn create_file(&self, path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
         let (path, bytes) = (self.relative(path)?, bytes.to_vec());
         self.change(move |journal| journal.create_file(&path, &bytes))
@@ -225,10 +235,13 @@ impl Operation {
             .await
     }
 
-    async fn resolve(&self, known: Option<Outcome>) -> Result<Option<Outcome>, ApiError> {
+    async fn resolve(
+        &self,
+        known: Option<Outcome>,
+    ) -> Result<(Option<Outcome>, Option<gate::WriteGate>), ApiError> {
         let mut state = self.inner.state.lock().await;
         if state.phase == Phase::Resolved {
-            return Ok(state.outcome);
+            return Ok((state.outcome, None));
         }
         // An enlistment may have failed after creating only part of its header.
         // Reloading from disk also handles a panicking worker that owned Journal.
@@ -258,18 +271,36 @@ impl Operation {
         };
         state.phase = Phase::Resolved;
         state.outcome = outcome;
-        state.gate = None;
-        Ok(outcome)
+        Ok((outcome, state.gate.take()))
     }
 
     pub(crate) async fn finish<E: Into<anyhow::Error> + Send>(
         &self,
         result: Result<(), E>,
     ) -> Result<(), ApiError> {
+        drop(self.finish_inner(result).await?);
+        Ok(())
+    }
+
+    /// Finalize a committed write and transfer its original project guard to the caller.
+    pub(crate) async fn finish_and_hold<E: Into<anyhow::Error> + Send>(
+        &self,
+        result: Result<(), E>,
+    ) -> Result<gate::WriteGate, ApiError> {
+        self.finish_inner(result).await?.ok_or_else(|| {
+            ApiError::internal_fault(anyhow::anyhow!("Filesystem guard already released"))
+        })
+    }
+
+    async fn finish_inner<E: Into<anyhow::Error> + Send>(
+        &self,
+        result: Result<(), E>,
+    ) -> Result<Option<gate::WriteGate>, ApiError> {
         let error = result.err().map(Into::into);
         let known = error.is_none().then_some(Outcome::Committed);
-        match self.resolve(known).await? {
-            Some(Outcome::Committed) => Ok(()),
+        let (outcome, gate) = self.resolve(known).await?;
+        match outcome {
+            Some(Outcome::Committed) => Ok(gate),
             Some(Outcome::Aborted) => Err(error
                 .unwrap_or_else(|| anyhow::anyhow!("Filesystem transaction unexpectedly aborted"))
                 .into()),
@@ -310,7 +341,7 @@ where
         let operation = Operation::new(project, pool, gate);
         let owned = operation.clone();
         let result = tokio::spawn(async move { work(owned).await }).await;
-        let recovery = operation.resolve(None).await;
+        let recovery = operation.resolve(None).await.map(drop);
         match result {
             Err(error) if error.is_panic() => {
                 if recovery.is_err() {

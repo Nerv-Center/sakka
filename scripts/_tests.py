@@ -26,7 +26,7 @@ one group of BIN_TEST_GROUPS:
     python scripts/_tests.py engine --bin-tests read-access-walk
     python scripts/_tests.py engine --bin-tests other   # every test no named group runs
 
-`just check release` runs the groups as steps of their own after the first
+`just check release local` runs the groups as steps of their own after the first
 part, from its build. In the postgres scope --database-tests builds and runs
 only the database tests; CI runs them beside --no-bin-tests, each step in its
 own target directory.

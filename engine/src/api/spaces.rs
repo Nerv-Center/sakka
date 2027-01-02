@@ -951,6 +951,8 @@ mod inflight_update_tests;
 #[cfg(test)]
 mod name_tests;
 #[cfg(test)]
+mod private_link_tests;
+#[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
 mod tests;

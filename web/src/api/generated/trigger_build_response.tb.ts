@@ -64,6 +64,28 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
               description:
                 "Addresses of left-out content that published menus, buttons or links\npointed at; those links were dropped from the site.",
             }),
+            links_to_private_spaces: Type.Array(
+              Type.Object(
+                {
+                  document: Type.String({
+                    description:
+                      'The public document with the link, such as "header menu of news".',
+                  }),
+                  label: Type.String({
+                    description:
+                      "The link's text. A link without text has the name of its image, slide\nor section, and a list of posts has its title.",
+                  }),
+                },
+                {
+                  description:
+                    "A link left out of the site because it leads into a private space. People\nwithout a role in that space read the report, so this names the public\ndocument and the link's own text, and nothing of the private space.",
+                }
+              ),
+              {
+                description:
+                  "Links in public menus, pages, Portals and sidebars that were left out\nof the site because they lead into a private space, and lists there\nwhose posts were left out because they are in one.",
+              }
+            ),
             theme_exclusions: Type.Array(
               Type.Object(
                 { reason: Type.String(), theme: Type.String() },
@@ -143,6 +165,29 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
             type: "array",
             items: { type: "string" },
           },
+          links_to_private_spaces: {
+            description:
+              "Links in public menus, pages, Portals and sidebars that were left out\nof the site because they lead into a private space, and lists there\nwhose posts were left out because they are in one.",
+            type: "array",
+            items: {
+              description:
+                "A link left out of the site because it leads into a private space. People\nwithout a role in that space read the report, so this names the public\ndocument and the link's own text, and nothing of the private space.",
+              type: "object",
+              properties: {
+                document: {
+                  description:
+                    'The public document with the link, such as "header menu of news".',
+                  type: "string",
+                },
+                label: {
+                  description:
+                    "The link's text. A link without text has the name of its image, slide\nor section, and a list of posts has its title.",
+                  type: "string",
+                },
+              },
+              required: ["document", "label"],
+            },
+          },
           theme_exclusions: {
             type: "array",
             items: {
@@ -162,6 +207,7 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
           "invalid_publish_times",
           "invalid_addresses",
           "links_to_left_out",
+          "links_to_private_spaces",
         ],
       },
       BuildStatus: {
@@ -201,6 +247,24 @@ export const BuildOperation = /* @__PURE__ */ (() => (Type.Object(
           },
         },
         required: ["post", "publish_at"],
+      },
+      PrivateSpaceLink: {
+        description:
+          "A link left out of the site because it leads into a private space. People\nwithout a role in that space read the report, so this names the public\ndocument and the link's own text, and nothing of the private space.",
+        type: "object",
+        properties: {
+          document: {
+            description:
+              'The public document with the link, such as "header menu of news".',
+            type: "string",
+          },
+          label: {
+            description:
+              "The link's text. A link without text has the name of its image, slide\nor section, and a list of posts has its title.",
+            type: "string",
+          },
+        },
+        required: ["document", "label"],
       },
       ThemeExclusion: {
         description:

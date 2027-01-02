@@ -1,11 +1,12 @@
 # sakka's tests on Linux and Windows, for every branch pushed to Codeberg.
 #
 # Codeberg pushes a copy of this repository to GitHub, whose runners are free
-# for public repositories. The steps of `just check release` run here through
+# for public repositories. The steps of the release check run here through
 # scripts/_ci_step.py, which reads a step's commands and environment from
-# .woodpecker/ and ci/release-check.yml. Left out are the arm64 build, the SBOM
-# and the assembly of the release's image, which no test here reads.
-# No step of the release check runs on Windows. Here check-windows runs the Rust
+# .woodpecker/ and ci/release-check.yml. `just check release` accepts the result
+# for a release, so scripts/_github_result.py names the command of each check and
+# refuses a workflow that runs it differently.
+# None of those steps runs on Windows. Here check-windows runs the Rust
 # tests and clippy there, and test-windows-scripts the tests of the web scripts.
 # Left out on Windows are the PostgreSQL tests, the web and browser tests, which
 # run in a Linux container on a developer's PC too, and the other script tests.
@@ -38,7 +39,8 @@ jobs:
   # Says what the branch changes: `rust` for anything the Rust checks read,
   # `code` for anything but documentation. Without a difference to compare,
   # everything runs: for main, for a branch with the files of its merge base,
-  # and for a branch that has no merge base with main.
+  # for a branch that has no merge base with main, and for a release, which
+  # needs the result of every job.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -61,6 +63,7 @@ jobs:
           rust=true
           code=true
           base="$(git merge-base origin/main HEAD || true)"
+          case "$GITHUB_REF" in refs/heads/release/*) base= ;; esac
           if [ -n "$base" ] && ! git diff --quiet "$base" HEAD; then
             if git diff --quiet "$base" HEAD -- engine Cargo.toml Cargo.lock rust-toolchain.toml .cargo clippy.toml \
                 deny.toml supply-chain scripts '.woodpecker*' .github ci .githooks just minisign.pub \
@@ -95,12 +98,15 @@ jobs:
         with:
           persist-credentials: false
       - run: apt-get update -qq && apt-get install -yqq --no-install-recommends python3
+      # A release downloads them itself: another run can have written the cache.
       - id: sources
+        if: ${{ !startsWith(github.ref, 'refs/heads/release/') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/ci-cargo-sources.zip
           key: cargo-sources-${{ hashFiles('Cargo.lock', 'scripts/_cargo_snapshot.py') }}
-      - if: steps.sources.outputs.cache-hit != 'true'
+      - name: fetch-cargo
+        if: steps.sources.outputs.cache-hit != 'true'
         run: python3 scripts/_cargo_snapshot.py prepare
       # Every job reads this artifact. The cache only spares the next run the
       # download: GitHub can remove a cache during a run, and a Windows machine
@@ -241,6 +247,67 @@ jobs:
           path: ${{ matrix.output }}
           if-no-files-found: error
           retention-days: 1
+
+  # The other files of a release. A job of its own, so that the browser tests do
+  # not wait for it.
+  build-arm64-and-sbom:
+    needs: [changes, fetch-cargo, build-web]
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - step: build-arm64
+            output: dist/sakka-linux-aarch64
+          - step: build-sbom
+            output: dist/sbom.cdx.json
+    runs-on: ubuntu-24.04
+    container:
+      image: rust:1.100.0-bookworm
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *step_runner
+      - *trust_checkout
+      - *download_sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-web
+          path: web/dist
+      - run: python3 scripts/_ci_step.py ${{ matrix.step }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.step }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # The container image of a release, built as for publishing but pushed
+  # nowhere, then started and tested. Podman runs as root, as in the local check.
+  assemble-image:
+    needs: [changes, build-release, build-arm64-and-sbom]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - run: sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends python3-yaml
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-amd64
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-tinymist
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-arm64
+          path: dist
+      # A test of the build context uses this image and does not pull it.
+      - run: sudo podman pull --quiet docker.io/library/rust:1.100.0-bookworm
+      - name: assemble-image
+        run: sudo python3 scripts/_ci_assemble.py
 
   test-browser:
     needs: [changes, build-release]

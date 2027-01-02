@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSettingCommit } from '@/composables/useSettingCommit'
+import { reportUnsavedWork } from '@/utils/unsaved-work'
 import { INSTANCE_SCOPE } from '@/settings/scope'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -37,6 +38,7 @@ const { stored, state, error, busy, commit, clear } = useSettingCommit({
 })
 const serialized = computed(() => JSON.stringify(rows.value.map(row => row.link)))
 const dirty = computed(() => serialized.value !== stored.value)
+reportUnsavedWork(() => dirty.value)
 const validationError = ref(false)
 
 function _handleAdd() {

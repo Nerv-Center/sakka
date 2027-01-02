@@ -54,6 +54,13 @@
             "type": "string"
           }
         },
+        "links_to_private_spaces": {
+          "description": "Links in public menus, pages, Portals and sidebars that were left out\nof the site because they lead into a private space, and lists there\nwhose posts were left out because they are in one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PrivateSpaceLink"
+          }
+        },
         "theme_exclusions": {
           "type": "array",
           "items": {
@@ -65,7 +72,8 @@
         "theme_exclusions",
         "invalid_publish_times",
         "invalid_addresses",
-        "links_to_left_out"
+        "links_to_left_out",
+        "links_to_private_spaces"
       ]
     },
     "BuildStatus": {
@@ -111,6 +119,24 @@
       "required": [
         "post",
         "publish_at"
+      ]
+    },
+    "PrivateSpaceLink": {
+      "description": "A link left out of the site because it leads into a private space. People\nwithout a role in that space read the report, so this names the public\ndocument and the link's own text, and nothing of the private space.",
+      "type": "object",
+      "properties": {
+        "document": {
+          "description": "The public document with the link, such as \"header menu of news\".",
+          "type": "string"
+        },
+        "label": {
+          "description": "The link's text. A link without text has the name of its image, slide\nor section, and a list of posts has its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "document",
+        "label"
       ]
     },
     "ThemeExclusion": {

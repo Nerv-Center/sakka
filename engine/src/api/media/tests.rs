@@ -4,6 +4,8 @@ mod closed_names;
 mod listing_filters;
 mod listing_storages;
 mod listing_usage;
+#[cfg(target_os = "linux")]
+mod lock_errors;
 mod refused_visibility;
 mod revocation;
 pub(super) mod taken_over;

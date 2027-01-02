@@ -26,3 +26,55 @@ pub(super) async fn after(
     })
     .await
 }
+
+/// Commit the saved source and return its verified new revision. The caller
+/// holds the project write guard for the commit and the history update.
+pub(super) async fn commit_saved(
+    project: &Path,
+    codename: &str,
+    relative: String,
+    message: String,
+    before: Option<&String>,
+) -> Option<String> {
+    let (project, codename, before) = (project.to_path_buf(), codename.to_owned(), before.cloned());
+    crate::blocking::run(move || {
+        let verify = || -> anyhow::Result<Option<String>> {
+            let repo_relative = relative.strip_prefix("content/").ok_or_else(|| {
+                anyhow::anyhow!("Saved post path is outside the content directory")
+            })?;
+            let Some(revision) =
+                sakka_git::commit_to_codename(&project, &codename, &[&relative], &message)?
+            else {
+                return Ok(None);
+            };
+            let revision = revision.to_string();
+            if before.as_ref() == Some(&revision)
+                || sakka_git::codename_head_oid(&project, &codename).as_ref() != Some(&revision)
+            {
+                return Ok(None);
+            }
+            let history = sakka_git::codename_file_history_since(
+                &project,
+                &codename,
+                repo_relative,
+                &revision,
+                1,
+            )?;
+            let changes_post = history
+                .first()
+                .is_some_and(|entry| entry.full_id == revision);
+            Ok(changes_post.then_some(revision))
+        };
+        match verify() {
+            Ok(revision) => revision,
+            Err(error) => {
+                tracing::warn!(
+                    %error, %codename, %relative,
+                    "saved post mirror commit or verification failed"
+                );
+                None
+            }
+        }
+    })
+    .await
+}

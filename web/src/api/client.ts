@@ -1,4 +1,4 @@
-import { API_BASE, request } from './http-request'
+import { apiFetch, request, requestResponse } from './http-request'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   MovePost,
@@ -46,7 +46,6 @@ import type {
 import type {
   SpaceInfo, PostLight, PostFull, UserProfileResponse,
 } from './types'
-import { removeToken } from '@/utils/auth'
 import { downloadBlob } from '@/utils/download'
 import { Type, type Static } from '@sinclair/typebox'
 import { validateResponse, noContent, unvalidated } from './validate'
@@ -291,23 +290,17 @@ export async function fetchContributors(
   category: string,
   slug:     string,
 ): Promise<ContributorsResponse> {
-  const res = await fetch(
-    `${API_BASE}/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`,
-    { credentials: 'include' },
-  )
+  const res = await apiFetch(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`)
   if (!res.ok) throw new Error('Could not load contributors. Try again.')
   const json = await res.json()
   return validateResponse<ContributorsResponse>(ContributorsResponseSchema, json,
     `/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`)
 }
 
-// fetchUserProfile — raw fetch keeps its 404 sentinel; validation moves to
+// fetchUserProfile — apiFetch keeps its 404 sentinel; validation moves to
 // the shared policy helper (dev-throw / prod-log-and-continue).
 export async function fetchUserProfile(identity: string): Promise<UserProfileResponse> {
-  const res = await fetch(
-    `${API_BASE}/users/${e(identity)}`,
-    { credentials: 'include' },
-  )
+  const res = await apiFetch(`/users/${e(identity)}`)
   if (res.status === 404) throw new Error('not-found')
   if (!res.ok) throw new Error('Could not load the profile. Try again.')
   const json = await res.json()
@@ -316,11 +309,10 @@ export async function fetchUserProfile(identity: string): Promise<UserProfileRes
 
 /** Toggle the caller's public_contributions flag on their own profile. */
 export async function patchProfilePublicContributions(value: boolean): Promise<void> {
-  const res = await fetch(`${API_BASE}/profile`, {
-    method:      'PATCH',
-    credentials: 'include',
-    headers:     { 'Content-Type': 'application/json' },
-    body:        JSON.stringify({ public_contributions: value }),
+  const res = await apiFetch('/profile', {
+    method:  'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ public_contributions: value }),
   })
   if (!res.ok) throw new Error('Could not save the setting. Try again.')
 }
@@ -330,11 +322,10 @@ export async function patchProfilePublicContributions(value: boolean): Promise<v
  *  showing the username). Returns the server's normalized value so the
  *  caller doesn't have to guess how trimming/clearing resolved. */
 export async function patchProfileDisplayName(value: string): Promise<{ display_name: string | null }> {
-  const res = await fetch(`${API_BASE}/profile`, {
-    method:      'PATCH',
-    credentials: 'include',
-    headers:     { 'Content-Type': 'application/json' },
-    body:        JSON.stringify({ display_name: value }),
+  const res = await apiFetch('/profile', {
+    method:  'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ display_name: value }),
   })
   if (!res.ok) {
     // Surface the server's actual validation message (e.g. "Display name
@@ -451,9 +442,8 @@ export async function importTheme(file: File): Promise<ThemeInfo> {
   const form = new FormData()
   form.append('file', file)
 
-  const res = await fetch(`${API_BASE}/themes/import`, {
+  const res = await apiFetch('/themes/import', {
     method: 'POST',
-    credentials: 'include',
     body: form,
   })
 
@@ -472,10 +462,7 @@ export async function importTheme(file: File): Promise<ThemeInfo> {
  * session cookie and saved through a temporary anchor.
  */
 export async function exportTheme(name: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/themes/${e(name)}/export`, {
-    method: 'POST',
-    credentials: 'include',
-  })
+  const res = await apiFetch(`/themes/${e(name)}/export`, { method: 'POST' })
 
   if (!res.ok) {
     const body: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
@@ -739,9 +726,8 @@ export async function uploadThemeFont(theme: string, file: File): Promise<FontFa
   const form = new FormData()
   form.append('file', file)
 
-  const res = await fetch(`${API_BASE}/themes/${e(theme)}/fonts`, {
+  const res = await apiFetch(`/themes/${e(theme)}/fonts`, {
     method: 'POST',
-    credentials: 'include',
     body: form,
   })
 
@@ -1214,13 +1200,6 @@ export async function login(username: string, password: string): Promise<LoginRe
   }, LoginResultSchema)
 }
 
-export async function logout(): Promise<void> {
-  await fetch(`${API_BASE}/auth/logout`, {
-    method: 'POST',
-    credentials: 'include',
-  }).catch(() => {})
-}
-
 export function getMe(): Promise<import('./types').UserInfo> {
   return request('/auth/me', {}, UserInfoSchema)
 }
@@ -1551,29 +1530,17 @@ export const deleteCard = (theme: string, key: string): Promise<{ ok: boolean }>
  *  so the preview reflects unsaved edits — including a brand-new card. Returns the
  *  response **text** (a self-contained HTML page) for an iframe `srcdoc`.
  *
- *  `request()` is JSON-oriented (it `res.json()`s the body), so this does a direct
- *  fetch and returns `res.text()`, mirroring `request()`'s base path + credentials
- *  + 401 handling. */
+ *  `request()` is JSON-oriented (it `res.json()`s the body), so this calls
+ *  `requestResponse()` and returns `res.text()`. */
 export async function cardPreview(
   theme: string,
   key: string,
   body: { spec: CardSpec; css: string },
 ): Promise<string> {
-  const res = await fetch(`${API_BASE}/themes/${e(theme)}/card-preview`, {
+  const res = await requestResponse(`/themes/${e(theme)}/card-preview`, {
     method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key, ...body }),
   })
-  if (!res.ok) {
-    if (res.status === 401) {
-      removeToken()
-      import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Your session has ended. Sign in again.')
-    }
-    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    throw new Error(err.error)
-  }
   return res.text()
 }
 

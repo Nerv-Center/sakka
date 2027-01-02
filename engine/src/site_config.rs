@@ -45,12 +45,16 @@ pub(crate) async fn save_journaled(
         .await?;
     let path = project_dir.join(".secrets.toml");
     if let Some(secrets) = secrets {
-        operation.write(&path, &secrets).await?;
+        operation.write_private(&path, &secrets).await?;
     } else if tokio::fs::try_exists(&path).await? {
         operation.remove(&path).await?;
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[cfg(unix)]
+mod secrets_file_tests;
 
 #[cfg(all(test, unix))]
 mod tests {
