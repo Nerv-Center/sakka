@@ -18,6 +18,7 @@ use tower::ServiceExt;
 
 mod categories;
 mod posts;
+mod spaces;
 mod themes;
 
 async fn next_writer_queued(project: &Path) {

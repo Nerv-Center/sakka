@@ -107,6 +107,11 @@ pub async fn delete_assignment(
     if let Some(error) = settings_scope_error(&scope) {
         return Err(error);
     }
+    let _sources = if scope.starts_with("space.") {
+        Some(crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?)
+    } else {
+        None
+    };
     require_scope(&state.pool, &actor, &scope).await?;
 
     let mut writer =

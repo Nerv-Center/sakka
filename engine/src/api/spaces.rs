@@ -689,11 +689,12 @@ pub async fn update_authorized(
     // remote that never received the space. The build is armed only once the
     // save committed.
     let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
-    let (project_dir, slug) = (state.project_dir.clone(), space.clone());
+    let commits = state.commit_queue.clone();
+    let project_dir = state.project_dir.clone();
     let actor_id = auth_user.account_id();
     #[cfg(test)]
     let username = auth_user.username.clone();
-    let (row, rebuild, private_files) = crate::api::mutation::run_owned(async move {
+    crate::api::mutation::run_owned(async move {
         let private_files = match writer.save(&row, theme_change, actor_id).await {
             Ok(private_files) => private_files,
             Err(error) => {
@@ -706,8 +707,11 @@ pub async fn update_authorized(
         rebuild.changed();
         #[cfg(test)]
         crate::api::auth::credential_race_tests::pause("space-update-saved", &username).await;
+        let theme = resolve_space_theme(&pool, &row.slug).await;
+        let count = sakka_db::categories::count(&pool, &row.slug).await;
         match row.git_remote.clone() {
             Some(codename) if row.git_remote != old_git_remote => {
+                let slug = row.slug.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     let _mutation = mutation;
                     #[cfg(test)]
@@ -723,26 +727,14 @@ pub async fn update_authorized(
             }
             _ => drop(mutation),
         }
-        Ok((row, rebuild, private_files))
+        commits.commit_fire_and_forget(format!("Update space {}", row.slug));
+        drop(rebuild);
+
+        let mut info = space_info_from_row(row, theme, count?, true);
+        info.private_files = private_files;
+        Ok(Json(info))
     })
-    .await?;
-
-    state
-        .commit_queue
-        .commit(format!("Update space {}", space))
-        .await;
-
-    // A space's theme / type / layout / visibility all change rendered output;
-    // rebuild so the edit shows on the site (parity with /theme-assignments,
-    // which already rebuilds — the space editor previously did not).
-    drop(rebuild);
-
-    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-    let theme = resolve_space_theme(&state.pool, &row.slug).await;
-    let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
-    let mut info = space_info_from_row(row, theme, count, true);
-    info.private_files = private_files;
-    Ok(Json(info))
+    .await
 }
 
 #[cfg(test)]

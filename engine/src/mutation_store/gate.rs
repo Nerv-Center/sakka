@@ -118,7 +118,11 @@ pub(crate) async fn exclusive(path: &Path) -> Result<WriteGate> {
 
 pub(crate) async fn shared(path: &Path) -> Result<ReadGate> {
     let project = project(path).await?;
+    #[cfg(test)]
+    let waiting = observe::Counted::shared_waiting(&project);
     let local = queue(&project).read_owned().await;
+    #[cfg(test)]
+    drop(waiting);
     let file = wait(open(&project).await?, false).await?;
     Ok(ReadGate {
         #[cfg(test)]

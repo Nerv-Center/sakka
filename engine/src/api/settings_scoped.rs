@@ -101,7 +101,7 @@ pub async fn read_scope(
 ) -> Result<ScopeSettings, ApiError> {
     match scope {
         ScopeRef::Instance => read_instance(state, include_private).await,
-        ScopeRef::Space(slug) => read_space(state, slug).await,
+        ScopeRef::Space(slug) => read_space(&state.pool, slug).await,
         ScopeRef::User(user_id) => read_user(state, user_id).await,
     }
 }
@@ -249,11 +249,11 @@ pub(crate) fn toml_field(key: &str, config: &SiteConfig) -> Option<String> {
 /// `spaces::resolve_space_theme` — the same helper the space settings write
 /// path already reads back after a save, so the `space.{slug}` scope string
 /// is only ever built in one place.
-async fn read_space(state: &AppState, slug: &str) -> Result<ScopeSettings, ApiError> {
-    let row = sakka_db::spaces::get(&state.pool, slug)
+async fn read_space(pool: &sakka_db::Pool, slug: &str) -> Result<ScopeSettings, ApiError> {
+    let row = sakka_db::spaces::get(pool, slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;
-    let theme = crate::api::spaces::resolve_space_theme(&state.pool, slug).await;
+    let theme = crate::api::spaces::resolve_space_theme(pool, slug).await;
 
     let mut values = serde_json::Map::new();
     for def in MANIFEST.iter().filter(|d| d.scope == SettingScope::Space) {
@@ -707,15 +707,10 @@ pub async fn get_space_settings(
 }
 
 /// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the
-/// patch against the manifest, applies it with its
-/// `audit::actions::SPACE_UPDATE` row in the same transaction, triggers the
-/// commit/rebuild pipeline (mirroring `spaces.rs`'s `update_settings`
-/// handler — the legacy per-space settings endpoint this one parallels,
-/// including its persist-then-commit-then-rebuild ordering), then returns a
-/// fresh `read_scope`. A cover change requires space administration before
-/// its media lookup. A missing space answers 404 before anything is written. Space settings
-/// never require a restart, but the response shape stays `PatchResponse` for
-/// consistency with the instance/user endpoints.
+/// patch against the manifest and saves it with the space update audit row.
+/// Captures the saved settings while holding the project guard, then queues
+/// the Git commit and rebuild. A cover change requires space administration
+/// before its media lookup. A missing space answers 404 before any write.
 pub async fn patch_space_settings_authorized(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,
@@ -765,29 +760,11 @@ pub async fn patch_space_settings_authorized(
         }
     }
     read_scope(&state, ScopeRef::Space(&space), false).await?;
-    let (rebuild, private_files) = apply_space_authorized(
+    apply_space_authorized(
         &state, &auth_user, &headers, &space, &query, entries, mutation,
     )
-    .await?;
-
-    // Space settings (theme, name, sections, cover, ...) shape the rendered
-    // static site — persisting them to the DB alone would leave the public
-    // site stale. Mirrors `spaces.rs`'s `update_settings` legacy handler:
-    // commit the change, then kick a background rebuild.
-    state
-        .commit_queue
-        .commit(format!("Update space settings {}", space))
-        .await;
-    let build = rebuild.request_tracked();
-
-    let _sources = crate::mutation_store::recovery::read(&state.project_dir, &state.pool).await?;
-    let mut settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
-    settings.private_files = private_files;
-    Ok(Json(PatchResponse {
-        settings,
-        restart_required: Vec::new(),
-        build_id: build.map(|operation| operation.id),
-    }))
+    .await
+    .map(Json)
 }
 
 #[cfg(test)]
@@ -825,7 +802,7 @@ async fn apply_space_authorized(
     query: &space_files::SpaceSaveQuery,
     entries: Vec<ValidatedEntry>,
     mutation: crate::mutation_store::WriteGate,
-) -> Result<(crate::builder::RebuildOnChange, Option<i64>), ApiError> {
+) -> Result<PatchResponse, ApiError> {
     use sakka_db::grant_authority::GrantActor;
     use sakka_db::spaces::authorized_write::{BeginSpaceWrite, ThemeChange};
 
@@ -897,8 +874,12 @@ async fn apply_space_authorized(
     // own, so a dropped request cannot come between its commit and the
     // build request, and the build is armed only once the save committed.
     let (queue, pool) = (state.build_queue.clone(), state.pool.clone());
+    let commits = state.commit_queue.clone();
+    let slug = slug.to_owned();
     let actor_id = auth_user.account_id();
-    let saved = crate::api::mutation::run_owned(async move {
+    #[cfg(test)]
+    let pause_key = format!("{}:{slug}", state.project_dir.display());
+    crate::api::mutation::run_owned(async move {
         let private_files = match writer.save(&row, theme, actor_id).await {
             Ok(private_files) => private_files,
             Err(error) => {
@@ -907,19 +888,24 @@ async fn apply_space_authorized(
                 return Err(ApiError::from(error));
             }
         };
-        drop(mutation);
         let mut rebuild = crate::builder::RebuildOnChange::new(&queue);
         rebuild.changed();
-        Ok::<_, ApiError>((rebuild, private_files))
+        let settings = read_space(&pool, &slug).await.map(|mut settings| {
+            settings.private_files = private_files;
+            settings
+        });
+        drop(mutation);
+        #[cfg(test)]
+        crate::api::auth::credential_race_tests::pause("space-scope-committed", &pause_key).await;
+        commits.commit_fire_and_forget(format!("Update space settings {slug}"));
+        let build = rebuild.request_tracked();
+        Ok(PatchResponse {
+            settings: settings?,
+            restart_required: Vec::new(),
+            build_id: build.map(|operation| operation.id),
+        })
     })
-    .await?;
-    #[cfg(test)]
-    crate::api::auth::credential_race_tests::pause(
-        "space-scope-committed",
-        &format!("{}:{slug}", state.project_dir.display()),
-    )
-    .await;
-    Ok(saved)
+    .await
 }
 
 #[cfg(test)]

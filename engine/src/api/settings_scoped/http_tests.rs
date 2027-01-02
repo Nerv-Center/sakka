@@ -809,31 +809,8 @@ async fn patch_space_settings_cover_remix_id_zero_clears_like_legacy_handler() {
     );
 }
 
-/// Space settings (theme, name, sections, cover, ...) shape the rendered
-/// static site, so a PATCH must not just persist to the DB — it has to
-/// push the change out. `state.commit_queue` and `state.build_queue` in
-/// tests are the real types (`test_app_state` wires up a genuine
-/// `sakka_git::CommitQueue` flushing against `tmp`, not a no-op double),
-/// so the commit side effect is directly observable — with one wrinkle:
-/// the queue's flush loop only actually touches git when
-/// `SiteConfig.git.enabled` is true (`sakka-git::try_commit` gates on
-/// it), and `admin_state`'s minimal `sakka.toml` fixture leaves that
-/// false by default, so this test turns it on first, the same way
-/// `custom_snippets_keeps_js_when_allowed` above flips
-/// `allow_custom_js`. With git enabled, `commit_queue` lazily `git
-/// init`s `project_dir` on its first-ever request, and `.commit(..)
-/// .await` only resolves once the queue's flush loop has actually
-/// processed that request — so seeing the repo appear after the awaited
-/// call proves the commit was really enqueued and run, not just that the
-/// line was reached.
-///
-/// `build_queue.build_background()` is fire-and-forget (spawns a
-/// detached task, no join handle, no completion signal): this test
-/// exercises it — the call runs inline in the handler and the handler
-/// still resolves `Ok` — but does not assert its outcome, since doing so
-/// without a real content/theme fixture would mean either polling on a
-/// timer (flaky) or adding new test-only instrumentation to `BuildQueue`
-/// (out of scope for this fix).
+/// The PATCH registers a tracked build and submits a root commit. The Git
+/// worker creates the repository when it processes the request.
 #[tokio::test]
 async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -844,13 +821,14 @@ async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
     config.git.enabled = true;
     config.save(&state.project_dir).unwrap();
 
-    assert!(
-        !tmp.path().join(".git").exists(),
-        "no commit has been enqueued yet — the repo must not exist before the PATCH"
-    );
+    assert!(!tmp.path().join(".git").exists());
 
-    let _ = patch_space_settings(
-        State(state),
+    let source = "lib/fixture.typ";
+    std::fs::create_dir_all(tmp.path().join("lib")).unwrap();
+    std::fs::write(tmp.path().join(source), "// Git fixture\n").unwrap();
+
+    let Json(response) = patch_space_settings(
+        State(state.clone()),
         Extension(admin_auth()),
         Path("blog".to_string()),
         Json(patch_body(&[(
@@ -860,13 +838,21 @@ async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
     )
     .await
     .unwrap();
+    let id = response.build_id.expect("expected a tracked build");
+    assert!(state.build_queue.operation(&id).is_some());
 
-    assert!(
-        tmp.path().join(".git").exists(),
-        "space settings PATCH must enqueue a commit — the site otherwise silently \
-         never picks up the change (commit_queue.commit(..).await only returns after \
-         the queue's flush loop has actually run against project_dir)"
-    );
+    let commit = tokio::time::timeout(sakka_db::test_support::HANG_LIMIT, async {
+        loop {
+            let history = sakka_git::file_history(tmp.path(), source, 1).unwrap();
+            if let Some(commit) = history.into_iter().next() {
+                break commit;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the Git worker must process the settings save");
+    assert_eq!(commit.message, "Update space settings blog");
 }
 
 /// Authority over a space is checked again inside the settings write. A

@@ -20,11 +20,18 @@ pub(crate) struct GateCounts {
     pub(crate) exclusive_waiting: usize,
 }
 
-static COUNTS: LazyLock<Mutex<HashMap<PathBuf, GateCounts>>> = LazyLock::new(Mutex::default);
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct ObservedGate {
+    counts: GateCounts,
+    shared_waiting: usize,
+}
+
+static COUNTS: LazyLock<Mutex<HashMap<PathBuf, ObservedGate>>> = LazyLock::new(Mutex::default);
 
 #[derive(Clone, Copy)]
 enum Side {
     SharedHeld,
+    SharedWaiting,
     ExclusiveHeld,
     ExclusiveWaiting,
 }
@@ -39,11 +46,12 @@ fn update(project: &Path, side: Side, change: impl FnOnce(&mut usize)) {
     let mut counts = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
     let entry = counts.entry(project.to_owned()).or_default();
     change(match side {
-        Side::SharedHeld => &mut entry.shared_held,
-        Side::ExclusiveHeld => &mut entry.exclusive_held,
-        Side::ExclusiveWaiting => &mut entry.exclusive_waiting,
+        Side::SharedHeld => &mut entry.counts.shared_held,
+        Side::SharedWaiting => &mut entry.shared_waiting,
+        Side::ExclusiveHeld => &mut entry.counts.exclusive_held,
+        Side::ExclusiveWaiting => &mut entry.counts.exclusive_waiting,
     });
-    if *entry == GateCounts::default() {
+    if *entry == ObservedGate::default() {
         counts.remove(project);
     }
 }
@@ -60,6 +68,11 @@ impl Counted {
     /// Count an owner of the shared side of the canonical `project`.
     pub(super) fn shared_held(project: &Path) -> Self {
         Self::new(project, Side::SharedHeld)
+    }
+
+    /// Count a caller joining the local shared queue of the canonical `project`.
+    pub(super) fn shared_waiting(project: &Path) -> Self {
+        Self::new(project, Side::SharedWaiting)
     }
 
     /// Count an owner of the exclusive side of the canonical `project`.
@@ -82,8 +95,17 @@ impl Drop for Counted {
 /// Current counts for the project at `path`. A path that cannot be
 /// canonicalized has no gate and reports zero.
 pub(crate) fn counts(path: &Path) -> GateCounts {
+    observed(path).counts
+}
+
+/// Current waiters in the project's local shared queue.
+pub(crate) fn shared_waiting(path: &Path) -> usize {
+    observed(path).shared_waiting
+}
+
+fn observed(path: &Path) -> ObservedGate {
     let Ok(project) = path.canonicalize() else {
-        return GateCounts::default();
+        return ObservedGate::default();
     };
     COUNTS
         .lock()
