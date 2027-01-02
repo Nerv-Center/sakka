@@ -258,7 +258,16 @@ mod mirror_heads {
         });
         let path = held_path("held-head-move");
         let request = move_post(State(state.clone()), Extension(user), path, headers, body);
-        let _moved = assert_opens_off_runtime(&config, request).await.unwrap();
+        // The source removal can open Git after the move has answered. Keep
+        // servicing the config FIFO until that worker has finished too.
+        let commits = state.commit_queue.clone();
+        let _moved = assert_opens_off_runtime(&config, async move {
+            let result = request.await;
+            commits.commit("Drain Git queue".into()).await;
+            result
+        })
+        .await
+        .unwrap();
         let start =
             sakka_db::posts::history_start_oid(&state.pool, "held-head-move", "archive", "held")
                 .await

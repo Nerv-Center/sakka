@@ -1,16 +1,15 @@
-//! Category saves count listed posts before a queued writer can take the gate.
+//! Category saves keep their response snapshot and mirror renamed sources.
 
 use super::*;
 use crate::api::rbac_http_test::{grant_space_role, put_request, seed_space};
 use sakka_content::content::frontmatter::parse_frontmatter;
 use sakka_db::categories::CategoryRow;
-use std::time::Duration;
 
 const SPACE: &str = "news";
 const CATEGORY: &str = "articles";
 const ROUTE: &str = "/spaces/news/categories/articles";
 const MIRROR: &str = "fixture";
-const LISTED_PATH: &str = "news/articles/listed.typ";
+const POST_SLUGS: [&str; 4] = ["listed", "private", "draft", "refused"];
 const DESCRIPTION: &str = "Short reports from the field";
 
 async fn seed_category(state: &AppState, author: i64) {
@@ -88,16 +87,15 @@ async fn renamed_category_counts_only_listed_posts() {
     .await
     .unwrap();
 
-    let source = format!("content/{LISTED_PATH}");
-    let previous = sakka_git::commit_to_codename(tmp.path(), MIRROR, &[&source], "Seed mirror")
-        .unwrap()
-        .unwrap()
-        .to_string();
-    // A category save passes an empty changed-file list. The queue still commits
-    // changes already in the mirror's working tree.
-    let mirror_file = tmp.path().join(".repos").join(MIRROR).join(LISTED_PATH);
-    let seeded = std::fs::read_to_string(&mirror_file).unwrap();
-    std::fs::write(&mirror_file, format!("{seeded}\nMirror edit\n")).unwrap();
+    let sources = POST_SLUGS.map(|slug| format!("content/{SPACE}/{CATEGORY}/{slug}.typ"));
+    let previous = sakka_git::commit_to_codename(
+        tmp.path(),
+        MIRROR,
+        &sources.each_ref().map(String::as_str),
+        "Seed mirror",
+    )
+    .unwrap()
+    .unwrap();
 
     let request = put_request(
         ROUTE,
@@ -112,31 +110,34 @@ async fn renamed_category_counts_only_listed_posts() {
             .is_file()
     );
     assert!(!tmp.path().join("content/news/articles").exists());
-    assert_eq!(
-        sakka_git::codename_head_oid(tmp.path(), MIRROR).as_deref(),
-        Some(previous.as_str())
-    );
+    let repo = git2::Repository::open(tmp.path().join(".repos").join(MIRROR)).unwrap();
+    assert_eq!(repo.head().unwrap().target(), Some(previous));
     drop(next);
 
-    let head = timeout(HANG_LIMIT, async {
-        loop {
-            if let Some(head) = sakka_git::codename_head_oid(tmp.path(), MIRROR)
-                && head != previous
-            {
-                break head;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
+    timeout(
+        HANG_LIMIT,
+        state.commit_queue.commit("Drain Git queue".into()),
+    )
     .await
-    .expect("the category rename did not reach the mirror commit queue");
-    let revisions = sakka_git::codename_file_history(tmp.path(), MIRROR, LISTED_PATH, 1).unwrap();
-    let [revision] = revisions.as_slice() else {
-        panic!("the mirror did not record the changed file");
-    };
-    assert_eq!(revision.full_id, head);
+    .expect("the Git queue did not drain");
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    let tree = head.tree().unwrap();
     assert_eq!(
-        revision.message,
+        tree.get_path(Path::new("news/articles"))
+            .err()
+            .map(|error| error.code()),
+        Some(git2::ErrorCode::NotFound),
+        "the mirror HEAD still contains the original category folder"
+    );
+    for slug in POST_SLUGS {
+        let path = format!("news/field-reports/{slug}.typ");
+        assert!(
+            sakka_git::codename_head_matches_source(tmp.path(), MIRROR, &path),
+            "the mirror HEAD does not match the renamed source {path}"
+        );
+    }
+    assert_eq!(
+        head.message().unwrap(),
         "Rename category news/articles to news/field-reports"
     );
 }

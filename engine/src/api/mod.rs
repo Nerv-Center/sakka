@@ -132,25 +132,31 @@ mod schema_export;
 
 type ApiState = Arc<AppState>;
 
-/// Resolve a space's codename and commit content to the correct repo.
-/// For spaces with a codename: commits to .repos/{codename}/.
-/// For local-only spaces (no codename): no git operation.
+async fn space_remote(pool: &sakka_db::Pool, space: &str) -> Option<String> {
+    match sakka_db::spaces::get(pool, space).await {
+        Ok(row) => row.and_then(|row| row.git_remote),
+        Err(error) => {
+            tracing::warn!(%space, %error, "could not look up the space mirror");
+            None
+        }
+    }
+}
+
+/// Submit mirror work before answering. The worker takes its own project lease.
 pub(crate) async fn commit_for_space(
     state: &AppState,
     space_slug: &str,
     changed_files: Vec<String>,
     message: String,
 ) {
-    commit_to_space(
-        &state.pool,
-        &state.commit_queue,
-        space_slug,
-        changed_files,
-        message,
-    )
-    .await;
+    if let Some(codename) = space_remote(&state.pool, space_slug).await {
+        state
+            .commit_queue
+            .commit_to_codename_fire_and_forget(codename, changed_files, message);
+    }
 }
 
+/// Upgrades and fixtures need the mirror to be ready before they continue.
 pub(crate) async fn commit_to_space(
     pool: &sakka_db::Pool,
     queue: &sakka_git::CommitQueue,
@@ -158,14 +164,10 @@ pub(crate) async fn commit_to_space(
     changed_files: Vec<String>,
     message: String,
 ) {
-    let codename = sakka_db::spaces::get(pool, space_slug)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|s| s.git_remote);
-
-    if let Some(cn) = codename {
-        queue.commit_to_codename(cn, changed_files, message).await;
+    if let Some(codename) = space_remote(pool, space_slug).await {
+        queue
+            .commit_to_codename(codename, changed_files, message)
+            .await;
     }
 }
 

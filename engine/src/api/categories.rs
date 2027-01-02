@@ -409,11 +409,6 @@ pub async fn update(
             operation.move_path(&old_dir, &new_dir).await?;
         }
         let guard = operation.finish_and_hold(tx.commit().await).await?;
-        let codename = sakka_db::spaces::get(&state.pool, &space)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|row| row.git_remote);
         let post_count = async {
             let refused = RefusedPosts::in_space(&state.pool, &space).await?;
             tokio::task::spawn_blocking(move || count_posts(&new_dir, &new_slug, &refused))
@@ -423,17 +418,20 @@ pub async fn update(
         .await;
         drop(guard);
 
-        // The committed update needs its mirror request even if the response count failed.
-        if let Some(codename) = codename {
-            let message = if renamed {
-                format!("Rename category {space}/{slug} to {space}/{}", row.slug)
-            } else {
-                format!("Update category {space}/{slug}")
-            };
-            state
-                .commit_queue
-                .commit_to_codename_fire_and_forget(codename, vec![], message);
-        }
+        let message = if renamed {
+            format!("Rename category {space}/{slug} to {space}/{}", row.slug)
+        } else {
+            format!("Update category {space}/{slug}")
+        };
+        let changed_files = if renamed {
+            vec![
+                format!("content/{space}/{slug}"),
+                format!("content/{space}/{}", row.slug),
+            ]
+        } else {
+            vec![]
+        };
+        super::commit_for_space(&state, &space, changed_files, message).await;
 
         Ok(Json(info_from_row(&row, post_count?)))
     })

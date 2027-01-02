@@ -15,7 +15,7 @@ const BOLD: &[u8] = include_bytes!(
 const CINZEL: &[u8] =
     include_bytes!("../../../../scaffold/themes/vanilla-base/static/fonts/Cinzel-Regular.woff2");
 
-fn enable_git(project: &Path) {
+pub(super) fn enable_git(project: &Path) {
     let path = project.join("sakka.toml");
     let mut config = std::fs::read_to_string(&path).unwrap();
     config.push_str("\n[git]\nenabled = true\n");
@@ -134,7 +134,7 @@ async fn finish_build(state: &AppState, id: &str) {
     assert_eq!(status, BuildStatus::Succeeded);
 }
 
-async fn assert_root_commit(project: &Path, path: &str, message: &str) {
+pub(super) async fn assert_root_commit(project: &Path, path: &str, message: &str) {
     timeout(HANG_LIMIT, async {
         loop {
             let history = sakka_git::file_history(project, path, 2).unwrap();

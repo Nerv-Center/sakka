@@ -231,8 +231,7 @@ pub async fn put_card(
 
         state
             .commit_queue
-            .commit(format!("Update theme {name}: card style {key}"))
-            .await;
+            .commit_fire_and_forget(format!("Update theme {name}: card style {key}"));
 
         Ok(Json(OkKeyResponse { ok: true, key }))
     })
@@ -322,8 +321,7 @@ pub async fn delete_card(
         operation.finish(writer.commit().await).await?;
         state
             .commit_queue
-            .commit(format!("Update theme {name}: remove card style {key}"))
-            .await;
+            .commit_fire_and_forget(format!("Update theme {name}: remove card style {key}"));
 
         Ok(Json(OkResponse { ok: true }))
     })
@@ -594,8 +592,7 @@ pub async fn put_section(
 
         state
             .commit_queue
-            .commit(format!("Update theme {name}: section style {key}"))
-            .await;
+            .commit_fire_and_forget(format!("Update theme {name}: section style {key}"));
 
         Ok(Json(OkKeyResponse { ok: true, key }))
     })
@@ -665,8 +662,7 @@ pub async fn delete_section(
         operation.finish(writer.commit().await).await?;
         state
             .commit_queue
-            .commit(format!("Update theme {name}: remove section style {key}"))
-            .await;
+            .commit_fire_and_forget(format!("Update theme {name}: remove section style {key}"));
 
         Ok(Json(OkResponse { ok: true }))
     })
@@ -853,8 +849,7 @@ pub async fn update_file(
 
         state
             .commit_queue
-            .commit(format!("Update theme {}: {}", name, file_path))
-            .await;
+            .commit_fire_and_forget(format!("Update theme {}: {}", name, file_path));
 
         Ok(Json(SavedPath { saved: file_path }))
     })

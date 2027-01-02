@@ -371,6 +371,12 @@ async fn a_legacy_restore_that_cuts_the_slug_commits_with_both_addresses() {
     stored_long_legacy(&author, &slug, false).await;
     let (status, body) = trash_and_restore_legacy(&author, "general", &slug).await;
     assert_eq!(status, StatusCode::OK, "restore: {body}");
+    tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        author.state.commit_queue.commit("Drain Git queue".into()),
+    )
+    .await
+    .unwrap();
     let history = sakka_git::codename_file_history(
         tmp.path(),
         "mirror",
@@ -378,10 +384,9 @@ async fn a_legacy_restore_that_cuts_the_slug_commits_with_both_addresses() {
         10,
     )
     .unwrap();
-    assert_eq!(
-        history.first().map(|entry| entry.message.trim_end()),
-        Some(format!("Restore news/general/{slug} as news/general/{cut}").as_str())
-    );
+    // Trash and restore may share a commit when both requests arrive together.
+    let restore = format!("Restore news/general/{slug} as news/general/{cut}");
+    assert!(history[0].message.lines().any(|line| line == restore));
 }
 
 #[tokio::test]

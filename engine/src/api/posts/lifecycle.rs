@@ -239,7 +239,7 @@ pub(crate) async fn move_post_core(
     } else if has_file {
         operation.move_path(&src_path, &dest_path).await?;
     }
-    operation.finish(tx.commit().await).await?;
+    let guard = operation.finish_and_hold(tx.commit().await).await?;
     let old_rel = format!("content/{}/{}/{}.typ", from.space, from.category, from.slug);
     let msg = format!(
         "Move {}/{}/{} to {}/{}/{}",
@@ -253,7 +253,19 @@ pub(crate) async fn move_post_core(
                 .await;
         let new_rel = format!("content/{}/{}/{}.typ", to.space, to.category, to.slug);
         crate::api::commit_for_space(state, &from.space, vec![old_rel], msg.clone()).await;
-        crate::api::commit_for_space(state, &to.space, vec![new_rel], msg).await;
+        // The destination revision establishes the writer's readable history.
+        // Record it under this guard before a later writer can change the file.
+        if let Some(codename) = target_codename.clone() {
+            let project = state.project_dir.clone();
+            crate::blocking::run(move || {
+                if let Err(error) =
+                    sakka_git::commit_to_codename(&project, &codename, &[&new_rel], &msg)
+                {
+                    tracing::warn!(%error, %codename, "moved post mirror commit failed");
+                }
+            })
+            .await;
+        }
         if let Some(codename) = target_codename.as_deref()
             && let Some(author_id) = author_id
         {
@@ -278,6 +290,7 @@ pub(crate) async fn move_post_core(
             }
         }
     }
+    drop(guard);
     state.build_queue.build_background();
     Ok(Ok(PostEntry {
         status: Some(sakka_db::post_documents::file_status(

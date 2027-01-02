@@ -312,8 +312,7 @@ pub async fn delete_font(
 
         state
             .commit_queue
-            .commit(format!("Remove font {} from theme {}", filename, name))
-            .await;
+            .commit_fire_and_forget(format!("Remove font {} from theme {}", filename, name));
 
         Ok(Json(DeletedName { deleted: filename }))
     })

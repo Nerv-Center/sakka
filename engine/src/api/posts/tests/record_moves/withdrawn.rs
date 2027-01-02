@@ -266,8 +266,9 @@ async fn the_mirror_of_the_space_loses_the_file_of_a_withdrawn_post_that_is_move
         .execute(&site.state.pool)
         .await
         .unwrap();
-    crate::api::commit_for_space(
-        &site.state,
+    crate::api::commit_to_space(
+        &site.state.pool,
+        &site.state.commit_queue,
         "news",
         vec!["content/news/general/entry.typ".into()],
         "Publish news/general/entry".into(),
@@ -277,6 +278,12 @@ async fn the_mirror_of_the_space_loses_the_file_of_a_withdrawn_post_that_is_move
     assert!(mirror.join("general/entry.typ").is_file());
     let response = site.relocate(Move::Category).await;
     assert_eq!(response.status(), StatusCode::OK);
+    tokio::time::timeout(
+        sakka_db::test_support::HANG_LIMIT,
+        site.state.commit_queue.commit("Drain Git queue".into()),
+    )
+    .await
+    .unwrap();
     assert!(!mirror.join("general/entry.typ").exists());
     assert!(!mirror.join("extra/entry.typ").exists());
     let history =

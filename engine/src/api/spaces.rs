@@ -424,8 +424,7 @@ pub async fn create(
 
         state
             .commit_queue
-            .commit(format!("Create space {}", slug))
-            .await;
+            .commit_fire_and_forget(format!("Create space {}", slug));
 
         let theme = resolve_space_theme(&state.pool, &row.slug).await;
         let count = sakka_db::categories::count(&state.pool, &row.slug).await?;

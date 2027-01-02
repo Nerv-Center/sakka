@@ -140,9 +140,15 @@ async fn restore_reads_the_version_off_the_runtime_thread() {
         }),
     );
     let config = tmp.path().join(".repos/fixture/.git/config");
-    let restored = crate::test_fifo::assert_opens_off_runtime(&config, request)
-        .await
-        .unwrap();
+    // Keep the FIFO available for the mirror commit queued by the restore.
+    let commits = state.commit_queue.clone();
+    let restored = crate::test_fifo::assert_opens_off_runtime(&config, async move {
+        let result = request.await;
+        commits.commit("Drain Git queue".into()).await;
+        result
+    })
+    .await
+    .unwrap();
     assert!(restored.0.restored);
     assert!(
         std::fs::read_to_string(&path)

@@ -139,8 +139,7 @@ pub async fn update(
 
         state
             .commit_queue
-            .commit(format!("Update lib module: {}", name))
-            .await;
+            .commit_fire_and_forget(format!("Update lib module: {}", name));
 
         let exports = parse_exports(&payload.content);
 
@@ -189,8 +188,7 @@ pub async fn delete(
 
         state
             .commit_queue
-            .commit(format!("Delete lib module: {}", name))
-            .await;
+            .commit_fire_and_forget(format!("Delete lib module: {}", name));
 
         Ok(Json(DeletedName { deleted: name }))
     })

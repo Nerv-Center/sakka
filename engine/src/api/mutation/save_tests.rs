@@ -18,6 +18,7 @@ use tower::ServiceExt;
 
 mod categories;
 mod posts;
+mod queues;
 mod spaces;
 mod themes;
 

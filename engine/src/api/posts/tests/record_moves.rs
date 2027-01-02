@@ -199,8 +199,9 @@ async fn legacy_move_of_a_published_record_moves_the_file_and_commits() {
         .execute(&state.pool)
         .await
         .unwrap();
-    crate::api::commit_for_space(
-        &state,
+    crate::api::commit_to_space(
+        &state.pool,
+        &state.commit_queue,
         "news",
         vec!["content/news/general/entry.typ".into()],
         "Publish news/general/entry".into(),
