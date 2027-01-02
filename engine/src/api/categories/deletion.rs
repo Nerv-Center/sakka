@@ -256,7 +256,7 @@ pub async fn delete(
                 moved_to_general,
                 moved_to_target,
             } => {
-                after_end(&state, &job, moved_to_target, false).await;
+                after_end(&state, &job, moved_to_general, moved_to_target, false).await;
                 Ok(Json(CategoryDeleteResponse {
                     deleted: slug,
                     moved_to_target: moved_to_target as usize,
@@ -285,13 +285,30 @@ pub async fn delete(
 pub(crate) async fn after_end(
     state: &AppState,
     job: &sakka_db::category_deletions::Deletion,
+    moved_to_general: i64,
     moved_to_target: i64,
     kept: bool,
 ) {
+    let target = job
+        .target_space
+        .as_deref()
+        .zip(job.target_category.as_deref())
+        .filter(|_| moved_to_target > 0);
+    let mut source_paths = vec![format!("content/{}/{}", job.space, job.category)];
+    if moved_to_general > 0 {
+        source_paths.push(format!("content/{}/general", job.space));
+    }
+    if let Some((space, category)) = target
+        && space == job.space
+        && (category != "general" || moved_to_general == 0)
+    {
+        source_paths.push(format!("content/{space}/{category}"));
+    }
+
     crate::api::commit_for_space(
         state,
         &job.space,
-        vec![],
+        source_paths,
         if kept {
             format!("Move posts out of category {}/{}", job.space, job.category)
         } else {
@@ -299,14 +316,13 @@ pub(crate) async fn after_end(
         },
     )
     .await;
-    if let Some(target_space) = job.target_space.as_deref()
-        && target_space != job.space.as_str()
-        && moved_to_target > 0
+    if let Some((space, category)) = target
+        && space != job.space
     {
         crate::api::commit_for_space(
             state,
-            target_space,
-            vec![],
+            space,
+            vec![format!("content/{space}/{category}")],
             format!("Move posts from {}/{}", job.space, job.category),
         )
         .await;

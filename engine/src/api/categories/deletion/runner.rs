@@ -98,12 +98,14 @@ pub(crate) async fn run_batch(
                         }
                     }
                     Ok(step::StepDone::Finished {
-                        moved_to_target, ..
+                        moved_to_general,
+                        moved_to_target,
                     }) => {
                         if !finish_batch(&state, &operation, tx, id, now).await? {
                             Ok(BatchResult::Stopped)
                         } else {
-                            after_end(&state, &job, moved_to_target, false).await;
+                            after_end(&state, &job, moved_to_general, moved_to_target, false)
+                                .await;
                             Ok(BatchResult::Finished)
                         }
                     }

@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+mod mirror_tests;
+
 const BATCH_LIMITS: BatchLimits = BatchLimits {
     posts: 2,
     journal_bytes: 2 * 1024 * 1024,

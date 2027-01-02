@@ -125,7 +125,14 @@ pub async fn keep_deletion(
         )
         .await?;
         operation.finish(tx.commit().await).await?;
-        super::after_end(&state, &job, job.moved_to_target, true).await;
+        super::after_end(
+            &state,
+            &job,
+            job.moved_to_general,
+            job.moved_to_target,
+            true,
+        )
+        .await;
         view(&state, job.id).await
     })
     .await
